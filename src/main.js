@@ -218,9 +218,101 @@ const hatch = (() => {
   x.stroke();
   return mapCtx.createPattern(t, 'repeat');
 })();
-const fillOf = (iso, player) => (player && iso === player.stats.iso3 ? PLAYER_FILL : byIso.has(iso) ? colorOf[byIso.get(iso).index] : '#999');
+const fillOf = (iso, player) => (player && iso === player.stats.iso3 ? PLAYER_FILL : byIso.has(iso) ? byIso.get(iso).color ?? colorOf[byIso.get(iso).index] : '#999');
 function warSignature(game) {
-  return `${game.activeWars.map((w) => `${w.id}:${Math.round(w.progress / 4)}`).join(',')}|${game.mapChanges.length}`;
+  return `${game.activeWars.map((w) => `${w.id}:${Math.round(w.progress / 4)}`).join(',')}|${game.mapChanges.map((c) => c.newIso || c.type[0]).join('')}`;
+}
+
+// ---- New countries born during a game: a region carved out of an old one ----
+const born = new Map(); // iso -> country, like the entries of `countries`
+let bornGame = null;
+let bornBorders = null;
+/** Where a taken region lies: a disc on the side facing whoever took it, in map pixels. */
+function regionDisc(victim, taker, f) {
+  const [vx, vy] = projection(geoCentroid(victim.feature));
+  const [tx, ty] = taker ? projection(geoCentroid(taker.feature)) : [vx, vy];
+  if (Math.abs(tx - vx) > TEX_W / 2) return null;
+  const areaPx = mapPath.area(victim.feature);
+  const r = Math.sqrt((f * areaPx) / Math.PI) * 1.4;
+  const len = Math.hypot(tx - vx, ty - vy) || 1;
+  const reachPx = Math.min(len, Math.sqrt(areaPx / Math.PI));
+  return { cx: vx + ((tx - vx) / len) * reachPx, cy: vy + ((ty - vy) / len) * reachPx, r };
+}
+/** Clip a ring (lon, lat; first point repeated last) to a convex polygon (Sutherland-Hodgman). */
+function clipRing(ring, clip) {
+  const area = clip.reduce((a, p, i) => { const q = clip[(i + 1) % clip.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0);
+  const sign = Math.sign(area) || 1;
+  let out = ring.slice(0, -1);
+  for (let i = 0; i < clip.length && out.length; i++) {
+    const a = clip[i];
+    const b = clip[(i + 1) % clip.length];
+    const inside = (p) => sign * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) >= 0;
+    const cross = (p, q) => {
+      const d1 = [q[0] - p[0], q[1] - p[1]];
+      const d2 = [b[0] - a[0], b[1] - a[1]];
+      const den = d1[0] * d2[1] - d1[1] * d2[0];
+      const t = den ? ((a[0] - p[0]) * d2[1] - (a[1] - p[1]) * d2[0]) / den : 0;
+      return [p[0] + d1[0] * t, p[1] + d1[1] * t];
+    };
+    const inp = out;
+    out = [];
+    for (let j = 0; j < inp.length; j++) {
+      const p = inp[j];
+      const q = inp[(j + 1) % inp.length];
+      if (inside(q)) { if (!inside(p)) out.push(cross(p, q)); out.push(q); } else if (inside(p)) out.push(cross(p, q));
+    }
+  }
+  return out.length >= 3 ? [...out, out[0]] : null;
+}
+function makeBorn(game, ch) {
+  const n = game.diplomacy.nations[ch.newIso];
+  const victim = byIso.get(ch.iso);
+  if (!n || !victim) return;
+  const disc = regionDisc(victim, byIso.get(ch.by), ch.f);
+  let coords = [];
+  if (disc) {
+    const [lon, lat] = projection.invert([disc.cx, disc.cy]);
+    const rd = (disc.r * 360) / TEX_W; // equirectangular: same degrees per pixel both ways
+    const circle = Array.from({ length: 72 }, (_, i) => [lon + rd * Math.cos((i / 72) * Math.PI * 2), lat - rd * Math.sin((i / 72) * Math.PI * 2)]);
+    const g = victim.feature.geometry;
+    const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+    for (const poly of polys) { const r = clipRing(poly[0], circle); if (r) coords.push([r]); }
+    if (!coords.length) coords = [[[...circle, circle[0]]]];
+  }
+  if (!coords.length) return;
+  const feature = { type: 'Feature', properties: { name: n.name }, geometry: { type: 'MultiPolygon', coordinates: coords } };
+  if (geoArea(feature) > 2 * Math.PI) for (const p of coords) for (const r of p) r.reverse(); // wound the wrong way
+  const used = new Set([fillOf(ch.iso, null), PLAYER_FILL, '#e9c46a', '#f4a261']); // nothing close to your own gold
+  const color = PALETTE.find((p, i) => !used.has(p) && i % 3 === born.size % 3) || PALETTE.find((p) => !used.has(p));
+  const parentName = STATS_NAME[ch.iso] || ch.iso;
+  const c = {
+    index: -1, feature, name: n.name, status: `Independent country, formerly part of ${parentName}`, area: geoArea(feature),
+    bounds: geoBounds(feature), anchor: geoCentroid(largestPolygon(feature)), stats: n.stats, playable: true, born: true, color,
+  };
+  born.set(ch.newIso, c);
+  byIso.set(ch.newIso, c);
+  STATS_NAME[ch.newIso] = n.name;
+  const geo = game.diplomacy.newGeo?.[ch.newIso];
+  if (geo) geo.c = c.anchor; // the real centre, for distances
+}
+/** Keep the new countries in step with the game: build new ones, and forget them for a new game. */
+function syncBorn(game) {
+  if (bornGame !== game) {
+    for (const iso of born.keys()) { byIso.delete(iso); delete STATS_NAME[iso]; }
+    born.clear();
+    bornGame = game;
+  }
+  if (!game) return;
+  let changed = false;
+  for (const ch of game.mapChanges) if (ch.type === 'split' && !born.has(ch.newIso)) { makeBorn(game, ch); changed = true; }
+  if (changed || (!born.size && bornBorders?.geometry.attributes.position)) {
+    if (!bornBorders) {
+      bornBorders = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x2b2b2b, transparent: true, opacity: 0.85 }));
+      scene.add(bornBorders);
+    }
+    bornBorders.geometry.dispose();
+    bornBorders.geometry = born.size ? pathsToSegments([...born.values()].flatMap((c) => featureRings(c.feature)), 1.0006) : new THREE.BufferGeometry();
+  }
 }
 /** How much of the defender the attacker holds right now, as a share of its land. */
 const CLAIM_MAX = { territory: 0.3, regime: 0.8, annex: 0.9 };
@@ -253,7 +345,18 @@ function claimOf(w, player) {
 let warSig = '';
 function drawWarLayer(game, player) {
   warSig = warSignature(game);
+  syncBorn(game);
   for (const ch of game.mapChanges) {
+    if (ch.type === 'split') {
+      const c = born.get(ch.newIso);
+      const n = game.diplomacy.nations[ch.newIso];
+      if (!c) continue;
+      mapCtx.beginPath();
+      mapPath(c.feature);
+      mapCtx.fillStyle = mapMode === 'relations' && n ? relationColor(n.relation) : c.color;
+      mapCtx.fill();
+      continue;
+    }
     const victim = byIso.get(ch.iso);
     if (!victim) continue;
     const color = fillOf(ch.by, player);
@@ -265,16 +368,9 @@ function drawWarLayer(game, player) {
       continue;
     }
     // A taken region: a disc of the right size, on the side facing the conqueror, clipped to the victim.
-    const taker = byIso.get(ch.by);
-    const [vx, vy] = projection(geoCentroid(victim.feature));
-    const [tx, ty] = taker ? projection(geoCentroid(taker.feature)) : [vx, vy];
-    if (Math.abs(tx - vx) > TEX_W / 2) continue;
-    const areaPx = mapPath.area(victim.feature);
-    const r = Math.sqrt((ch.f * areaPx) / Math.PI) * 1.4;
-    const len = Math.hypot(tx - vx, ty - vy) || 1;
-    const reachPx = Math.min(len, Math.sqrt(areaPx / Math.PI));
-    const cx = vx + ((tx - vx) / len) * reachPx;
-    const cy = vy + ((ty - vy) / len) * reachPx;
+    const disc = regionDisc(victim, byIso.get(ch.by), ch.f);
+    if (!disc) continue;
+    const { cx, cy, r } = disc;
     mapCtx.save();
     mapCtx.beginPath();
     mapPath(victim.feature);
@@ -426,6 +522,9 @@ function pickCountry(clientX, clientY) {
   if (!hit) return null;
   const lonLat = vec3ToLonLat(hit.point);
 
+  for (const c of born.values()) {
+    if (inBounds(lonLat, c.bounds) && geoContains(c.feature, lonLat)) return c;
+  }
   for (const c of countries) {
     if (inBounds(lonLat, c.bounds) && geoContains(c.feature, lonLat)) return c;
   }

@@ -85,6 +85,8 @@ for (const [raw, s] of Object.entries(STATS)) {
   COUNTRIES[s.iso3] = { iso: s.iso3, name: info.name, stats: s, territory: info.status.startsWith('Territory of') ? info.status.slice(13) : null };
 }
 export const countryName = (iso) => COUNTRIES[iso]?.name || iso;
+/** A new country born during a game (a region you let go): known by name from then on. */
+export function registerCountry(iso, name, stats) { COUNTRIES[iso] = { iso, name, stats, territory: null, born: true }; }
 
 const tieMap = new Map();
 for (const [a, b, v] of TIES) { tieMap.set(`${a}:${b}`, v); tieMap.set(`${b}:${a}`, v); }
@@ -529,17 +531,37 @@ export class Diplomacy {
 
   /** Distance between two countries' centres, in km. */
   distanceBetween(a, b) {
-    const ga = a === this.iso ? this.home : GEO[a]?.c;
-    const gb = b === this.iso ? this.home : GEO[b]?.c;
+    const ga = this.centre(a);
+    const gb = this.centre(b);
     return ga && gb ? distanceKm(ga, gb) : 5000;
   }
-  neighbours(a, b) { return (GEO[a]?.n || []).includes(b); }
+  /** Geography of a country: real data, or that of a country born in this game. */
+  geo(iso) { return this.newGeo?.[iso] || GEO[iso]; }
+  neighbours(a, b) { return (this.geo(a)?.n || []).includes(b) || (this.geo(b)?.n || []).includes(a); }
   /** A country's centre (lon, lat). */
-  centre(iso) { return iso === this.iso ? this.home : GEO[iso]?.c; }
+  centre(iso) { return iso === this.iso ? this.home : this.geo(iso)?.c; }
   /** A country's outposts far from home: overseas territories and distant parts of its land. */
-  outposts(iso) { return GEO[iso]?.o || []; }
+  outposts(iso) { return this.geo(iso)?.o || []; }
   /** Distance from a point (lon, lat) to a country's centre, in km. */
-  distanceFrom(c, iso) { const g = iso === this.iso ? this.home : GEO[iso]?.c; return g ? distanceKm(c, g) : 5000; }
+  distanceFrom(c, iso) { const g = this.centre(iso); return g ? distanceKm(c, g) : 5000; }
+
+  /** A new country appears: a region that broke away and was recognised. */
+  addNation({ iso, name, stats, centre, neighbours, relation }) {
+    this.newGeo = this.newGeo || {};
+    this.newGeo[iso] = { c: centre, n: neighbours, o: [] };
+    registerCountry(iso, name, stats);
+    const n = {
+      iso, name, stats, gdp: stats.gdp, territory: null, born: true,
+      distance: distanceKm(this.home, centre), neighbor: neighbours.includes(this.iso),
+      base0: relation, base: 0, deal: false, sanctioned: false, sanctionsUs: false,
+      tariff: 0, theirTariff: 0, lastVisit: -99, expelledUntil: -1, pending: null, leader: null,
+    };
+    this.nations[iso] = n;
+    this.refreshBases();
+    n.relation = n.base;
+    this.newLeader(iso);
+    return n;
+  }
 
   // ---------- Relationship helpers ----------
   /** Countries in the same customs union move together on trade. */

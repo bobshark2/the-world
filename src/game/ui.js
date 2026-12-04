@@ -14,7 +14,7 @@ import { the, The } from './worldData.js';
 import { WAR_GOALS, COMMIT_LEVELS, COMMANDS, MIL_COSTS } from './warfare.js';
 import { TRAITS, gstat, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS } from './military.js';
 import { FUNDING, FOCUS, OPS, SPY_TRAITS, SPY_COSTS, sstat } from './intel.js';
-import { COIN, COIN_ACTIONS, COIN_COSTS } from './insurgency.js';
+import { COIN, COIN_ACTIONS, COIN_COSTS, COIN_ENDS } from './insurgency.js';
 import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
@@ -24,7 +24,7 @@ const SECONDS_PER_MONTH = 10; // at normal speed; fast is 3x, fastest 8x
 
 export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent', events: 'normal', cycles: true, world: 'realism',
   // Which kinds of news stop the clock (decisions always do).
-  pauseFor: { votes: false, elections: false, war: false, intel: false, other: false } };
+  pauseFor: { votes: false, elections: false, war: false, intel: false, insurgency: false, other: false } };
 
 let game = null;
 let speed = 1;
@@ -145,9 +145,11 @@ const NEWS_KINDS = {
   elections: { label: 'Election results', blurb: 'The legislature and your own re-election' },
   war: { label: 'War news', blurb: 'Victories, defeats and ceasefires' },
   intel: { label: 'Intelligence reports', blurb: 'Operations that succeed or are exposed' },
+  insurgency: { label: 'Insurgency reports', blurb: 'Attacks, raids, your commander\'s reports, the press and polls on occupations' },
   other: { label: 'Other news', blurb: 'Scandals, referendums, bloc talks and the rest' },
 };
 function newsKind(p) {
+  if (p.kind === 'insurgency') return 'insurgency';
   if (p.type === 'vote') return 'votes';
   if (p.type === 'election' || p.type === 'leaderElection') return 'elections';
   if (/^Operation /.test(p.title || '')) return 'intel';
@@ -1664,21 +1666,35 @@ function insurgencyHtml(g) {
   if (!list.length) return '';
   const kindLabel = { annex: 'Annexed', territory: 'Occupied region', puppet: 'Client state' };
   return `<div class="section">Occupied lands and insurgencies</div>
-    <div class="muted small">Land you conquer and governments you install face insurgents. Choose how your forces fight them (⚡${COIN_COSTS.approach} to change orders), and order one-off actions. If an insurgency stays strong for long, an annexed country or region breaks free, and a client government falls.</div>
+    <div class="muted small">Land you conquer and governments you install face insurgents. Choose how your forces fight them (⚡${COIN_COSTS.approach} to change orders) and who leads the fight, and order one-off actions. If an insurgency stays strong for long, an annexed country or region breaks free, and a client government falls. You can also end an occupation on your own terms.</div>
     ${list.map((x) => {
       const s = x.s;
       const u = s.unrest;
       const level = u <= 0 ? '<span class="good">pacified</span>' : u > 0.6 ? '<span class="bad">strong</span>' : u > 0.25 ? '<span class="warn">active</span>' : '<span class="good">fading</span>';
       const load = g.insurgencyLoad(s, x.iso);
       const appr = s.approach || 'garrison';
-      return `<div class="bloc"><div class="bloc-head"><a class="link" data-iso="${x.iso}">${esc(x.name)}</a> <span class="muted small">${kindLabel[x.kind]} since ${fmtMonth(new Date(Date.UTC(2026, s.since, 1)))}${s.autonomy ? ' · self-rule' : ''}</span></div>
+      const gen = g.coinCommander(s);
+      const cw = s.status === 'commonwealth';
+      const sup = Math.round(s.support ?? 60);
+      const intel = Math.round(s.intel || 0);
+      const actions = Object.entries(COIN_ACTIONS).filter(([k]) => k !== 'autonomy' || (x.kind === 'puppet' && !s.autonomy));
+      const actBtn = ([k, a]) => {
+        const busy = (k === 'raid' && s.raid) || (k === 'intel' && s.intelOp);
+        const label = busy ? (k === 'raid' ? 'Raid under way…' : 'Gathering intelligence…') : `${esc(a.label)}${k === 'raid' ? ` (${Math.round(g.raidOdds(s) * 100)}%)` : ''} ⚡${a.capital}`;
+        return `<button class="secondary" data-coin-act="${x.key}" data-k="${k}" ${!busy && g.capital >= a.capital ? '' : 'disabled'} title="${esc(a.blurb)}">${label}</button>`;
+      };
+      return `<div class="bloc"><div class="bloc-head"><a class="link" data-iso="${s.newIso || x.iso}">${esc(x.name)}</a> <span class="muted small">${cw ? 'Self-governing territory' : kindLabel[x.kind]} since ${fmtMonth(new Date(Date.UTC(2026, s.since, 1)))}${s.autonomy && !cw ? ' · self-rule' : ''}</span></div>
         <div class="ins-bar"><i style="width:${Math.round(u * 100)}%" class="${u > 0.6 ? 'bad' : u > 0.25 ? 'warn' : 'good'}"></i></div>
-        <div class="small">Insurgency: ${level}${u > 0 ? ` (${Math.round(u * 100)}%)` : ''}${s.highMonths >= 3 && x.kind !== 'puppet' ? ' · <span class="bad">close to breaking free</span>' : ''}</div>
+        <div class="small">Insurgency: ${level}${u > 0 ? ` (${Math.round(u * 100)}%)` : ''}${s.movement && u > 0 ? ` · ${esc(s.movement)}, led by ${esc(s.chief)}` : ''}${s.highMonths >= 3 && x.kind !== 'puppet' ? ' · <span class="bad">close to breaking free</span>' : ''}</div>
+        ${cw ? `<div class="small">Resentment of your rule: <span class="${s.resent > 0.5 ? 'bad' : s.resent > 0.3 ? 'warn' : 'good'}">${Math.round(s.resent * 100)}%</span> <span class="muted">${s.resent > 0.5 ? '· a demand for an independence vote is coming' : s.resent > 0.35 ? '· protests can turn violent' : '· calm for now, but it builds over time'}</span></div>` : ''}
         ${u > 0 ? `<div class="small muted">${num(load.troops)} troops tied down · ${money(load.cost)} a month</div>` : ''}
         ${s.killed || s.civilians ? `<div class="small muted">${num(s.killed || 0)} of your soldiers and ${num(s.civilians || 0)} civilians killed so far</div>` : ''}
-        ${u > 0 ? `<div class="btns">${Object.entries(COIN).map(([k, c]) => `<button class="${k === appr ? 'primary' : 'secondary'}" data-coin="${x.key}" data-k="${k}" ${k === appr || g.capital < COIN_COSTS.approach ? 'disabled' : ''} title="${esc(c.blurb)}">${esc(c.label)}</button>`).join('')}</div>
+        <div class="small">Support at home: <span class="${sup < 40 ? 'bad' : sup < 55 ? 'warn' : 'good'}">${sup}%</span>${u > 0 ? ` · Intelligence on targets: ${intel ? `${intel}%` : 'none'}` : ''}</div>
+        ${u > 0 ? `<div class="small">Commander: ${gen ? `<b>${esc(gen.rank)} ${esc(gen.name)}</b> ${gen.traits.map((t) => `<span class="tag" title="${esc(TRAITS[t].blurb)}">${esc(TRAITS[t].label)}</span>`).join('')}${s.commander ? '' : ' <span class="muted">(by default)</span>'}` : '<span class="muted">none</span>'} <button class="secondary small-btn" data-coin-gen="${x.key}" ${g.capital >= COIN_COSTS.commander ? '' : 'disabled'}>Choose (⚡${COIN_COSTS.commander})</button></div>
+        <div class="btns">${Object.entries(COIN).map(([k, c]) => `<button class="${k === appr ? 'primary' : 'secondary'}" data-coin="${x.key}" data-k="${k}" ${k === appr || g.capital < COIN_COSTS.approach ? 'disabled' : ''} title="${esc(c.blurb)}">${esc(c.label)}</button>`).join('')}</div>
         <div class="muted small">${esc(COIN[appr].blurb)}${appr === 'ironFist' && s.ironMonths > 12 ? ' <b class="bad">It has stopped working.</b>' : ''}</div>
-        <div class="btns">${Object.entries(COIN_ACTIONS).filter(([k]) => !(k === 'autonomy' && s.autonomy)).map(([k, a]) => `<button class="secondary" data-coin-act="${x.key}" data-k="${k}" ${g.capital >= a.capital ? '' : 'disabled'} title="${esc(a.blurb)}">${esc(a.label)}${k === 'raid' ? ` (${Math.round(g.raidOdds() * 100)}%)` : ''} ⚡${a.capital}</button>`).join('')}</div>` : ''}
+        <div class="btns">${actions.map(actBtn).join('')}</div>` : ''}
+        <div class="btns">${Object.entries(COIN_ENDS).map(([k, a]) => { const c = g.coinEndCheck(x.key, k); return k === 'commonwealth' && (x.kind === 'puppet' || cw) ? '' : `<button class="${k === 'abandon' ? 'danger' : 'secondary'}" data-coin-end="${x.key}" data-k="${k}" ${c.ok ? '' : 'disabled'} title="${esc(c.why || a.blurb)}">${esc(k === 'independence' && x.kind === 'puppet' ? 'Let them go' : a.label)} ⚡${a.capital}</button>`; }).join('')}</div>
       </div>`;
     }).join('')}`;
 }
@@ -1692,8 +1708,68 @@ function bindInsurgency(root) {
   root.querySelectorAll('[data-coin-act]').forEach((b) => b.addEventListener('click', () => {
     const x = g.insurgency(b.dataset.coinAct);
     const a = COIN_ACTIONS[b.dataset.k];
-    confirmDialog(`${a.label}: ${x.name}?`, `${a.blurb}${b.dataset.k === 'raid' ? ` About ${Math.round(g.raidOdds() * 100)}% chance of success (better with a strong special forces commander, best with a counter-insurgency expert).` : ''} Costs ⚡${a.capital}.`, a.label, b.dataset.k === 'autonomy', () => g.coinAction(b.dataset.coinAct, b.dataset.k));
+    const extra = b.dataset.k === 'raid'
+      ? ` About ${Math.round(g.raidOdds(x.s) * 100)}% chance of success: better with a strong special forces commander and with intelligence on the targets (${Math.round(x.s.intel || 0)}% now).`
+      : b.dataset.k === 'intel' ? ` Your spymaster and the agency's funding decide how much you learn. Raids would go from ${Math.round(g.raidOdds(x.s) * 100)}% to about ${Math.round(g.raidOdds({ intel: Math.min(100, (x.s.intel || 0) + 45) }) * 100)}%.` : '';
+    confirmDialog(`${a.label}: ${x.name}?`, `${a.blurb}${extra} Costs ⚡${a.capital}.`, a.label, b.dataset.k === 'autonomy', () => g.coinAction(b.dataset.coinAct, b.dataset.k));
   }));
+  root.querySelectorAll('[data-coin-gen]').forEach((b) => b.addEventListener('click', () => coinCommanderPicker(b.dataset.coinGen)));
+  root.querySelectorAll('[data-coin-end]').forEach((b) => b.addEventListener('click', () => {
+    const key = b.dataset.coinEnd;
+    const how = b.dataset.k;
+    const x = g.insurgency(key);
+    const a = COIN_ENDS[how];
+    if (how === 'independence' && x.kind === 'territory') return nameNewCountry(key);
+    const label = how === 'independence' && x.kind === 'puppet' ? 'Let them go' : a.label;
+    const blurb = how === 'independence' && x.kind === 'puppet' ? `Bring your troops home and let ${x.name} hold free elections. It parts with you on decent terms, but it is no longer yours to command.` : a.blurb;
+    confirmDialog(`${label}: ${x.name}?`, `${blurb} Costs ⚡${a.capital}.`, label, how !== 'commonwealth', () => g.endOccupation(key, how));
+  }));
+}
+/** Pick who leads the fight against an insurgency. */
+function coinCommanderPicker(key) {
+  const g = game;
+  const mil = g.military;
+  const x = g.insurgency(key);
+  const prev = speed;
+  setSpeed(0);
+  const current = g.coinCommander(x.s);
+  const m = modal(`<h2>Who leads the fight in ${esc(x.name)}?</h2>
+    <p class="muted small">Leadership, defence and logistics count most. A counter-insurgency expert wears the insurgents down faster; a brutal general gets results but massacres and scandals follow; ambitious and media-loving generals send rosier reports than the truth. They keep any other command they hold. Costs ⚡${COIN_COSTS.commander}.</p>
+    ${mil.generals.filter((x) => x !== current).map((gen) => `<div class="bloc pick">${generalHtml(g, gen)}${mil.commandOf(gen) ? `<div class="muted small">Also: ${esc(COMMANDS[mil.commandOf(gen)].label)}</div>` : ''}<div class="btns"><button class="primary" data-pick="${gen.id}">Put them in charge</button></div></div>`).join('')}
+    <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button></div>`, { wide: true });
+  m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+  m.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
+    closeModal();
+    const msg = g.setCoinCommander(key, +b.dataset.pick);
+    if (msg) toast(msg);
+    setSpeed(prev);
+    render();
+  }));
+}
+/** A region you took becomes its own country: name it. */
+function nameNewCountry(key) {
+  const g = game;
+  const x = g.insurgency(key);
+  const prev = speed;
+  setSpeed(0);
+  const names = g.breakawayNames(key);
+  const m = modal(`<h2>Independence for ${esc(x.name)}</h2>
+    <p class="muted small">${esc(COIN_ENDS.independence.blurb)} Costs ⚡${COIN_ENDS.independence.capital}.</p>
+    <div class="setting-label">What will the new country be called?</div>
+    <div class="pick-list">${names.map((n, i) => `<label class="radio"><input type="radio" name="newname" value="${esc(n)}" ${i ? '' : 'checked'}/> <b>${esc(n)}</b></label>`).join('')}
+      <label class="radio"><input type="radio" name="newname" value="" /> <input type="text" data-custom placeholder="Another name…" maxlength="40" /></label></div>
+    <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button><button class="primary" data-act="yes">Grant independence</button></div>`);
+  const custom = m.querySelector('[data-custom]');
+  custom.addEventListener('focus', () => { m.querySelector('input[name="newname"][value=""]').checked = true; });
+  m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+  m.querySelector('[data-act="yes"]').addEventListener('click', () => {
+    const v = m.querySelector('input[name="newname"]:checked')?.value || custom.value.trim() || names[0];
+    closeModal();
+    const msg = g.endOccupation(key, 'independence', v.slice(0, 40));
+    if (msg) toast(msg);
+    setSpeed(prev);
+    render();
+  });
 }
 function abroadHtml(g) {
   const mil = g.military;

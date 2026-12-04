@@ -235,6 +235,13 @@ export function createWarFx(ctx) {
     for (const f of list) {
       if (f.type === 'pulse') pulse(f.iso, f.color);
       else if (f.type === 'smoke') emitters.push({ iso: f.iso, until: clock + 9, rate: 2.5 });
+      else if (f.type === 'blast' && byIso.get(f.iso)) {
+        // A bombing or raid: a few big flashes in one spot, then smoke.
+        const at = pick(pointsIn(f.iso));
+        const size = scaleFor(f.iso, 1.6);
+        for (let i = 0; i < 2 + (f.n || 1) * 2; i++) setTimeout(() => explode(jitter(at, 0.25), size * (0.8 + Math.random() * 0.5), { color: i ? 0xffd08a : 0xffffff }), i * 140);
+        emitters.push({ iso: f.iso, until: clock + 5, rate: 1.2, at });
+      }
       else if (f.type === 'shipment') {
         const a = byIso.get(side(f.from));
         const b = byIso.get(side(f.to));
@@ -315,7 +322,7 @@ export function createWarFx(ctx) {
       const e = emitters[i];
       if (clock > e.until) { emitters.splice(i, 1); continue; }
       if (rate(e.rate, dt, 1)) {
-        const p = jitter(pick(pointsIn(e.iso).slice(0, 3)), 0.5);
+        const p = jitter(e.at || pick(pointsIn(e.iso).slice(0, 3)), e.at ? 0.2 : 0.5);
         puff(p, scaleFor(e.iso, 1.4), 3.5);
         if (Math.random() < 0.25) explode(p, scaleFor(e.iso, 0.7), { noSmoke: true });
       }

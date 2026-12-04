@@ -609,7 +609,7 @@ export const WarMethods = {
           const pop = Math.min(victim.stats.population * f, e.population * 0.3);
           const share = pop / victim.stats.population;
           e.absorb(pop, victim.stats.gdp * share, 0.35);
-          this.occupy({ kind: 'territory', nation: victim, pop, gdp: victim.stats.gdp * share * 0.65 });
+          this.occupy({ kind: 'territory', nation: victim, pop, gdp: victim.stats.gdp * share * 0.65, share });
           this.shrinkNation(victim, share);
           this.mapChanges.push({ type: 'territory', iso: victim.iso, by: me, f: share });
           this.worldReaction(victim.iso, 25, true);
