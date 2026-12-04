@@ -153,6 +153,7 @@ export class Game {
     this.seenWarIds = (this.wars || []).map((w) => w.id); // wars going on at the start aren't news
     this.record();
     this.log(`You took office as leader of ${country.name} for ${the(PARTY[leaderParty], 'name')}.`);
+    markOther(this, { kind: 'office', icon: '🎖️', title: `Took office as leader of ${country.name} for ${the(PARTY[leaderParty], 'name')}`, imp: 3 });
     this.prompts.push({ type: 'budget' }); // it's January: set this year's budget
   }
 
@@ -393,10 +394,12 @@ export class Game {
     if (remove >= needed) {
       this.over = true;
       this.log(`You were removed from office ${remove}–${stay}.`, 'bad');
+      markOther(this, { kind: 'election', icon: '⛔', title: `Removed from office by the legislature, ${remove}–${stay}`, imp: 3 });
       this.prompts.push({ type: 'gameover', reason: `The legislature voted ${remove}–${stay} to remove you (${needed} votes were needed).` });
     } else {
       this.capital = Math.min(100, this.capital + 10);
       this.log(`You survived the no-confidence vote: ${remove} voted to remove you (needed ${needed}).`, 'good');
+      markOther(this, { kind: 'election', icon: '🛡️', title: `Survived a no-confidence vote (${remove} of ${needed} needed)`, imp: 2 });
       this.prompts.push({ type: 'info', title: 'You survived!', text: `${remove} legislators voted to remove you, but ${needed} were needed. You stay in office.` });
     }
   }
@@ -416,6 +419,8 @@ export class Game {
     const mine = seats[this.leaderParty];
     this.log(`Election: your party won ${mine} seats (${mine - before[this.leaderParty] >= 0 ? '+' : ''}${mine - before[this.leaderParty]}).`, mine >= before[this.leaderParty] ? 'good' : 'bad');
     this.prompts.push({ type: 'election', shares, seats, before });
+    const diff = mine - before[this.leaderParty];
+    markOther(this, { kind: 'election', icon: '🗳️', title: `Election: your party won ${mine} of ${SEATS} seats (${diff >= 0 ? '+' : ''}${diff})`, imp: 2, good: diff >= 0 });
     if (mine > SEATS / 2) this.capital = Math.min(100, this.capital + 20);
   }
 
@@ -429,10 +434,12 @@ export class Game {
     if (won) {
       this.capital = Math.min(100, this.capital + 25);
       this.log(`You were re-elected leader with ${share.toFixed(1)}% against ${opponent.name} (${opp.short}).`, 'good');
+      markOther(this, { kind: 'election', icon: '🏆', title: `Re-elected leader with ${share.toFixed(1)}% against ${opponent.name}`, imp: 3, good: true });
       this.prompts.push({ type: 'leaderElection', won, share, opponent });
     } else {
       this.over = true;
       this.log(`You lost the leader election to ${opponent.name} (${opp.short}), ${share.toFixed(1)}% to ${(100 - share).toFixed(1)}%.`, 'bad');
+      markOther(this, { kind: 'election', icon: '🗳️', title: `Lost the leader election to ${opponent.name}, ${share.toFixed(1)}%`, imp: 3 });
       this.prompts.push({ type: 'leaderElection', won, share, opponent });
       this.prompts.push({ type: 'gameover', reason: `You lost the leader election to ${opponent.name} of ${the(opp, 'name')}, ${share.toFixed(1)}% to ${(100 - share).toFixed(1)}%.` });
     }
@@ -470,6 +477,13 @@ export class Game {
       const iso = w.defender === 'player' ? me : w.defender;
       const mine = w.attacker === 'player' || w.defender === 'player';
       markOther(this, { kind: 'event', id: 'war', icon: '⚔️', title: this.warName ? this.warName(w) : 'War', imp: mine ? 3 : 2, iso });
+      // A war between you and a treaty friend ends the treaty.
+      const foe = mine ? (w.attacker === 'player' ? w.defender : w.attacker) : null;
+      const fn = foe && this.diplomacy.nations[foe];
+      if (fn?.treaty) {
+        fn.treaty = false;
+        markOther(this, { kind: 'diplo', icon: '💔', title: `Friendship treaty with ${fn.name} broken by war`, imp: 2, iso: foe });
+      }
       this.fx.push({ type: 'ripple', iso, kind: 'war', imp: mine ? 3 : 2, contagion: mine, color: '#ff2e2e' });
     }
   }
@@ -1185,6 +1199,22 @@ export class Game {
       { id: 'condemn', label: 'Condemn them', cost: DIPLO_COSTS.condemn, ok: cap('condemn'), blurb: 'A public statement against their government. Their friends won\'t like it; voters may, if they are rivals.' },
       { id: 'expel', label: 'Expel their ambassador', cost: DIPLO_COSTS.expel, ok: cap('expel') && !expelled, blurb: 'A serious snub. Relations fall sharply and they won\'t receive visits for a year.' },
     ];
+    // Warmer ties: cheap words, a state dinner, lasting programmes, and a friendship treaty.
+    const atWar = this.activeWars.some((w) => (w.attacker === 'player' && w.defender === iso) || (w.defender === 'player' && w.attacker === iso));
+    const ago = (k) => m - (n[k] ?? -99);
+    const warm = [
+      { id: 'praise', label: 'Praise them in public', cost: DIPLO_COSTS.praise, ok: cap('praise') && n.relation > -60 && ago('lastPraise') >= 3 && !atWar, why: ago('lastPraise') < 3 ? 'You praised them recently: it wears thin.' : null, blurb: 'Kind words in a speech or interview. A small, quick boost; voters may grumble if they are a rival.' },
+      { id: 'host', label: `Host ${n.name}'s leader`, cost: DIPLO_COSTS.host, ok: cap('host') && n.relation > -30 && !expelled && !n.sanctioned && !atWar && ago('lastHost') >= 12, why: ago('lastHost') < 12 ? 'Once a year.' : n.relation <= -30 ? 'They would refuse the invitation.' : null, blurb: 'A state visit to your country with a banquet and talks. A big boost, once a year.' },
+      { id: 'culture', label: m < (n.exchangeUntil ?? -1) ? 'Cultural exchange running' : `Start a cultural exchange (${moneyShort(this.exchangeCost())})`, cost: DIPLO_COSTS.culture, ok: cap('culture') && m >= (n.exchangeUntil ?? -1) && n.relation > -40 && !n.sanctioned && !atWar, why: m < (n.exchangeUntil ?? -1) ? `Runs until ${this.monthLabel(n.exchangeUntil)}.` : null, blurb: 'Students, artists and sports teams travel both ways for three years. Relations warm steadily while it runs.' },
+      { id: 'exercise', label: m < (n.exerciseUntil ?? -1) ? 'Joint exercises agreed' : 'Hold joint military exercises', cost: DIPLO_COSTS.exercise, ok: cap('exercise') && m >= (n.exerciseUntil ?? -1) && n.relation >= 15 && !n.sanctioned && !atWar, why: m < (n.exerciseUntil ?? -1) ? `Ties last until ${this.monthLabel(n.exerciseUntil)}.` : n.relation < 15 ? 'They need to trust you more (relations 15+).' : null, blurb: 'Your forces train together. Warmer ties for two years, but their rivals will be annoyed.' },
+    ];
+    if (n.treaty) warm.push({ id: 'untreaty', label: 'End the friendship treaty', cost: DIPLO_COSTS.untreaty, ok: cap('untreaty'), danger: true, blurb: 'Tear up the treaty. They will take it badly.' });
+    else {
+      const chance = this.treatyChance(iso);
+      warm.push({ id: 'treaty', label: n.relation >= 35 ? `Propose a friendship treaty (${Math.round(chance * 100)}%)` : 'Propose a friendship treaty', cost: DIPLO_COSTS.treaty, ok: cap('treaty') && n.relation >= 35 && !atWar && !n.sanctioned && !n.sanctionsUs && ago('treatyAsked') >= 6, why: n.relation < 35 ? 'Relations must be good first (35+).' : ago('treatyAsked') < 6 ? 'They turned you down recently.' : null, blurb: `A lasting pledge of friendship and cooperation: relations stay much warmer for as long as it holds. Chance they agree: ${Math.round(chance * 100)}%.` });
+    }
+    if (n.relation < 10 || expelled) warm.push({ id: 'apologise', label: 'Apologise', cost: DIPLO_COSTS.apologise, ok: cap('apologise') && ago('lastApology') >= 6 && !atWar, why: ago('lastApology') < 6 ? 'You apologised recently.' : null, blurb: `Say sorry for past slights.${expelled ? ' Their ambassador comes back.' : ''} It helps, though some voters see it as weakness.` });
+    list.splice(2, 0, ...warm);
     if (n.deal) list.push({ id: 'cancel', label: 'Cancel the trade deal', cost: DIPLO_COSTS.cancel, ok: cap('cancel') && !tradeLock, why: tradeLock, blurb: 'Tear up the deal. Trade falls and so do relations.' });
     else if (!freeTrade) list.push({ id: 'deal', label: theirUnion ? `Propose a trade deal with ${the(theirUnion)}` : 'Propose a trade deal', cost: DIPLO_COSTS.deal, ok: cap('deal') && !tradeLock && !n.sanctioned && !n.sanctionsUs && !n.pendingDeal, why: tradeLock, blurb: `Free trade with ${theirUnion ? `all ${theirUnion.members.length} members` : 'them'}. They decide, then the legislature votes. Chance they agree: ${Math.round(d.dealChance(iso) * 100)}%.` });
     if (!freeTrade) {
@@ -1201,6 +1231,15 @@ export class Game {
     if (n.sanctioned) list.push({ id: 'lift', label: 'Lift sanctions', cost: DIPLO_COSTS.lift, ok: cap('lift'), blurb: 'Trade can resume. They may lift theirs too.' });
     else list.push({ id: 'sanction', label: 'Impose sanctions', cost: DIPLO_COSTS.sanction, ok: cap('sanction') && !d.sharesBloc(iso, ['customs']), why: d.sharesBloc(iso, ['customs']) ? 'You share a customs union.' : null, blurb: 'Cut off trade and freeze assets. Relations collapse and they will likely respond.', danger: true });
     return list;
+  }
+
+  /** What a three-year cultural exchange costs. */
+  exchangeCost() { return 0.00003 * this.economy.gdp; }
+  monthLabel(m) { const dt = new Date(Date.UTC(2026, m, 1)); return `${dt.toLocaleString('en', { month: 'short', timeZone: 'UTC' })} ${dt.getUTCFullYear()}`; }
+  /** Chance a country accepts a friendship treaty. */
+  treatyChance(iso) {
+    const n = this.diplomacy.nations[iso];
+    return clamp(0.2 + (n.relation - 35) / 50 + (n.deal ? 0.1 : 0) + (this.diplomacy.sharesBloc(iso, ['customs', 'trade', 'defence']) ? 0.1 : 0), 0.05, 0.95);
   }
 
   aidAmount(iso) {
@@ -1228,6 +1267,60 @@ export class Game {
       if (n.gdp > e.gdp) e.addScandal(-0.5); // being seen with big powers
       msg = `You made a state visit to ${n.name} and met ${leader.title} ${leader.name}.`;
       tone = 'good';
+    } else if (id === 'praise') {
+      d.nudge(iso, n.relation < 0 ? 4 : 3);
+      n.lastPraise = m;
+      if (n.base <= -30) e.addScandal(0.3);
+      msg = `You praised ${n.name} and ${leader.title} ${leader.name} in public.`;
+      tone = 'good';
+    } else if (id === 'host') {
+      d.nudge(iso, 10 + (n.relation < 0 ? 3 : 0));
+      n.lastHost = m;
+      if (n.gdp > e.gdp) e.addScandal(-0.5);
+      msg = `You hosted ${leader.title} ${leader.name} of ${n.name} for a state visit, with a banquet and talks.`;
+      tone = 'good';
+    } else if (id === 'culture') {
+      e.debt += this.exchangeCost();
+      n.exchangeUntil = m + 36;
+      d.nudge(iso, 3);
+      msg = `You started a three-year cultural exchange with ${n.name}.`;
+      tone = 'good';
+      markOther(this, { kind: 'diplo', icon: '🎭', title: `Cultural exchange with ${n.name}`, imp: 1, iso });
+    } else if (id === 'exercise') {
+      e.debt += 0.00002 * e.gdp;
+      n.exerciseUntil = m + 24;
+      d.nudge(iso, 5);
+      for (const r of d.rivalsOf(iso, -40)) d.nudge(r.iso, -4);
+      msg = `Your forces held joint exercises with ${n.name}'s.`;
+      tone = 'good';
+      markOther(this, { kind: 'diplo', icon: '🎖️', title: `Joint military exercises with ${n.name}`, imp: 1, iso });
+    } else if (id === 'treaty') {
+      n.treatyAsked = m;
+      if (rand() < this.treatyChance(iso)) {
+        n.treaty = true;
+        d.nudge(iso, 6);
+        e.addScandal(-0.3);
+        msg = `You signed a treaty of friendship and cooperation with ${n.name}.`;
+        tone = 'good';
+        markOther(this, { kind: 'diplo', icon: '🕊️', title: `Friendship treaty with ${n.name}`, imp: 2, iso });
+      } else {
+        d.nudge(iso, -2);
+        msg = `${n.name} turned down your offer of a friendship treaty, for now.`;
+        tone = 'bad';
+      }
+    } else if (id === 'untreaty') {
+      n.treaty = false;
+      d.nudge(iso, -20);
+      msg = `You ended the friendship treaty with ${n.name}.`;
+      tone = 'bad';
+      markOther(this, { kind: 'diplo', icon: '💔', title: `Friendship treaty with ${n.name} ended`, imp: 2, iso });
+    } else if (id === 'apologise') {
+      n.lastApology = m;
+      const wasExpelled = m < n.expelledUntil;
+      d.nudge(iso, 7 + (wasExpelled ? 3 : 0));
+      if (wasExpelled) n.expelledUntil = m;
+      if (n.base < 0) e.addScandal(0.5);
+      msg = `You apologised to ${n.name} for past slights.`;
     } else if (id === 'aid') {
       const amount = this.aidAmount(iso);
       e.debt += amount;
@@ -1254,6 +1347,7 @@ export class Game {
         if (passed) {
           for (const x of members) { d.nations[x].deal = true; d.nudge(x, 8); }
           msg = `You signed a free trade agreement with ${who}, and the legislature ratified it.`;
+          markOther(this, { kind: 'diplo', icon: '📝', title: `Free trade agreement with ${who}`, imp: 2, iso });
           tone = 'good';
         } else {
           for (const x of members) d.nudge(x, -5);
@@ -1268,6 +1362,7 @@ export class Game {
     } else if (id === 'cancel') {
       for (const x of d.group(iso)) { if (d.nations[x].deal) { d.nations[x].deal = false; d.nudge(x, -20); } }
       msg = `You cancelled the trade deal with ${d.unionOf(iso)?.name ?? n.name}.`;
+      markOther(this, { kind: 'diplo', icon: '✂️', title: `Trade deal with ${d.unionOf(iso)?.name ?? n.name} cancelled`, imp: 1, iso });
       tone = 'bad';
     } else if (id === 'tariffUp' || id === 'tariffDown') {
       const up = id === 'tariffUp';
@@ -1290,12 +1385,14 @@ export class Game {
       for (const f of d.friendsOf(iso, 40)) d.nudge(f.iso, -6);
       for (const r of d.rivalsOf(iso, -40)) d.nudge(r.iso, 4);
       msg = `You imposed sanctions on ${n.name}.`;
+      markOther(this, { kind: 'diplo', icon: '🚫', title: `Sanctions on ${n.name}`, imp: 2, iso });
       tone = 'bad';
     } else if (id === 'lift') {
       n.sanctioned = false;
       d.nudge(iso, 15);
       n.pending = { kind: 'unsanction', at: m + 2 };
       msg = `You lifted sanctions on ${n.name}.`;
+      markOther(this, { kind: 'diplo', icon: '🤝', title: `Sanctions on ${n.name} lifted`, imp: 1, iso });
     }
     this.log(msg, tone);
     return msg;
@@ -1398,6 +1495,7 @@ export class Game {
       const extra = d.join(id);
       for (const x of extra) this.log(x);
       const msg = `Your country joined ${the(b, 'name')}!`;
+      markOther(this, { kind: 'diplo', icon: '🌐', title: `Joined ${the(b, 'name')}`, imp: 3 });
       this.log(msg, 'good');
       return msg;
     }
@@ -1415,6 +1513,7 @@ export class Game {
     if (b.custom) {
       d.dissolve(id);
       const msg = `You dissolved ${the(b, 'name')}.`;
+      markOther(this, { kind: 'diplo', icon: '🏚️', title: `Dissolved ${the(b, 'name')}`, imp: 2 });
       this.log(msg, 'bad');
       return msg;
     }
@@ -1428,6 +1527,7 @@ export class Game {
     for (const m of b.members) d.nudge(m, -10);
     if (id === 'EU' && this.currency.member) this.log('You will keep using the euro after leaving, but lose your say at the European Central Bank.');
     const msg = `Your country will leave ${the(b, 'name')} in ${months} months.`;
+    markOther(this, { kind: 'diplo', icon: '🚪', title: `Voted to leave ${the(b, 'name')}`, imp: 3 });
     this.log(msg, 'bad');
     return msg;
   }
@@ -1445,6 +1545,7 @@ export class Game {
     }
     const b = d.found(spec);
     const msg = `You founded ${the(b, 'name')}. Now invite countries to join.`;
+    markOther(this, { kind: 'diplo', icon: '🏛️', title: `Founded ${the(b, 'name')}`, imp: 3 });
     this.log(msg, 'good');
     return msg;
   }

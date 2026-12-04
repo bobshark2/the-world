@@ -4,6 +4,7 @@ import { POLICY, formatPolicy } from './policies.js';
 
 // What the charts mark and highlight. The UI sets this before drawing (the game's timeline and history).
 const ctx = { timeline: [], history: [], highlight: null, onChange: null };
+const CHART_KINDS = new Set(['bill', 'event', 'rating']);
 /** timeline: [{ month, kind, icon, title, imp, changes? }], history: the game's monthly records. */
 export function setChartContext(timeline, history, onChange) { ctx.timeline = timeline || []; ctx.history = history || []; ctx.onChange = onChange; }
 export const chartHighlight = () => ctx.highlight;
@@ -99,7 +100,8 @@ export function lineChart(history, series, opts = {}) {
  */
 function markerSvg(m0, m1, x) {
   const list = [];
-  ctx.timeline.forEach((t, i) => { if (t.month >= m0 && t.month <= m1) list.push({ t, i, x: x(t.month) }); });
+  // Charts mark laws, major events and rating changes (the Timeline tab shows the rest).
+  ctx.timeline.forEach((t, i) => { if (t.month >= m0 && t.month <= m1 && CHART_KINDS.has(t.kind)) list.push({ t, i, x: x(t.month) }); });
   if (!list.length) return '';
   // Long games: keep the minor ones off when the chart is crowded.
   const minImp = list.length > 40 ? 2 : 1;

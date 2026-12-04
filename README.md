@@ -144,6 +144,11 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
   camera moves, spreading rings or moving ships; it is on by default if your system asks for less motion). These are
   kept in your browser, not in saves.
 
+- **Timeline tab.** Your time in office from the day you took power: laws passed (and how), elections and
+  no-confidence votes, trade deals, treaties, sanctions and blocs joined or left, credit rating changes, major
+  events, and every war in the world, with how it ended and how many died. Filter by laws, wars, diplomacy,
+  politics or events.
+
 ## Economic realism
 
 - **Bill forecasts.** While you draft a bill, the Policy tab shows where deficit, debt, inflation, unemployment and
@@ -206,6 +211,7 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 - **Relations** run from −100 (hostile) to +100 (allied). Each country has a leader with a real title (President, Prime Minister, Chancellor, King, Emir...) and a made-up name. Press 🗺 (or use the World tab) to colour the globe by relations.
 - **Trade partners** follow a gravity model: bigger and closer economies trade more with you, blocs and deals boost trade, tariffs and sanctions cut it. More trade lifts output a little, more so for open economies.
 - **Tariffs:** a general tariff policy (Policy tab), plus tariffs aimed at one country. Tariffs raise money and shelter factories and farms, but make imports dearer and annoy partners, who may hit back. Members of a customs union (such as the EU) can't set their own tariffs or sign their own deals: the bloc does it for them, and a deal with one member of a bloc is a deal with all of it.
+- **Warming relations:** a quick word of praise (every few months), hosting their leader (once a year), a three-year cultural exchange (costs a little money), joint military exercises (for countries that already trust you; their rivals won't like it), an apology when things are bad (it brings an expelled ambassador back, but some voters see it as weakness), and a **friendship treaty** once relations are good (35+): they decide, and while it holds relations stay much warmer. The exchange, exercises and treaty keep relations up for as long as they last, where visits and praise fade over time. A war between you ends a treaty.
 - **What you can do** (click any country during a game): state visits, aid for poorer countries, condemning them, expelling their ambassador, proposing a trade deal (they decide, then your legislature votes to ratify it), cancelling one, raising or cutting tariffs on them, sanctions and lifting them. Most cost political capital. Once a year you can host a summit.
 - **Blocs:** join the real blocs (talks take from 6 months to 4 years, and any member that dislikes you can block it; then your legislature votes, or you hold a referendum), or leave them (2 years for the EU). Joining a customs union means taking on its tariff, its trade deals and, for the EU, its sanctions. EU members can adopt the euro after holding a peg to it for 2 years, with low inflation, a deficit under 3% and debt under 90% of GDP. Leaving on good terms keeps a basic trade deal.
 - **Your own alliances:** name them and choose what they do: free trade or a customs union, mutual defence, free movement, a shared currency and a shared budget. The legislature approves the charter; then invite countries, each of which weighs the terms (rich countries dislike free movement and paying into a budget, everyone dislikes giving up their currency, threatened countries want defence). Members who fall out with you may leave.

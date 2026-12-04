@@ -639,3 +639,18 @@ body.mobile #map-modes::-webkit-scrollbar { display: none; }
 body.mobile #map-modes button { flex-shrink: 0; height: 30px; }
 body.mobile #map-modes .lbl { display: none; }
 body.mobile #map-modes button.active .lbl { display: inline; }
+
+/* Timeline tab */
+.tl-sum { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.tl-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.tl-filters button { padding: 5px 9px; font-size: 12px; }
+.tl-filters button .muted { font-size: 11px; }
+.tl-year { position: sticky; top: -1px; z-index: 1; background: #0f1420; margin: 12px 0 2px; padding: 4px 0; font-weight: 700; color: #ffbe0b; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+.tl-row { display: grid; grid-template-columns: 34px 22px 1fr; gap: 6px; padding: 6px 0 6px 6px; border-left: 2px solid rgba(255, 255, 255, 0.12); margin-left: 2px; }
+.tl-row.imp3 { border-left-color: #ffbe0b; }
+.tl-row.good { border-left-color: #7bd88f; }
+.tl-row.bad { border-left-color: #ff7b7b; }
+.tl-date { color: rgba(255, 255, 255, 0.55); font-size: 12px; padding-top: 1px; }
+.tl-icon { text-align: center; }
+.tl-row.imp3 .tl-title { font-weight: 700; }
+.tl-row.imp1 .tl-title { color: rgba(255, 255, 255, 0.75); }

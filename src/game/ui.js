@@ -544,6 +544,7 @@ function render({ monthly = false } = {}) {
   if (tab === 'world') renderWorld();
   if (tab === 'military') renderMilitary();
   if (tab === 'intel') renderIntel();
+  if (tab === 'timeline') renderTimeline();
   hooks.onUpdate?.({ monthly });
 }
 /** Redraw after a chart marker was clicked, keeping the scroll position. */
@@ -828,6 +829,81 @@ function nationRows(list, d, withShare = true) {
     <tr data-iso="${n.iso}" class="clickable"><td>${esc(n.name)}<div class="muted small">${tradeStatus(d, n)}</div></td>${withShare ? `<td>${pct(n.share * 100)}</td>` : ''}<td>${relSpan(n.relation)}</td></tr>`).join('')}</tbody></table>`;
 }
 
+// ---------- Timeline: your time in office, and the world's wars ----------
+const TL_CATS = [['all', 'All'], ['laws', '📜 Laws'], ['wars', '⚔️ Wars'], ['diplomacy', '🤝 Diplomacy'], ['elections', '🗳️ Politics'], ['events', '⚡ Events']];
+let tlFilter = 'all';
+const HOW_LAW = { bill: 'Your bill passed the legislature', signed: 'You signed it into law', override: 'Passed over your veto', decree: 'Executive order' };
+/** Everything worth remembering, newest first: { month, cat, icon, title, detail, imp, tone }. */
+function timelineEntries(g) {
+  const out = [];
+  const CAT = { bill: 'laws', event: 'events', rating: 'events', diplo: 'diplomacy', election: 'elections', office: 'elections' };
+  for (const t of g.timeline || []) {
+    if (t.kind === 'event' && (t.id === 'war' || t.imp < 2)) continue; // wars come from the war records below
+    let detail = '';
+    if (t.kind === 'bill') {
+      const ch = Object.entries(t.changes || {});
+      detail = `${HOW_LAW[t.how] || 'Became law'}${ch.length ? ': ' : '.'}${ch.slice(0, 4).map(([k, v]) => `${POLICY[k]?.label || k} → ${formatPolicy(k, v)}`).join('; ')}${ch.length > 4 ? `; and ${ch.length - 4} more` : ''}`;
+    }
+    const tone = t.good === true || t.kind === 'office' ? 'good' : t.kind === 'rating' ? (t.icon === '🔻' ? 'bad' : 'good') : '';
+    out.push({ month: t.month, cat: CAT[t.kind] || 'events', icon: t.icon, title: t.title, detail, imp: t.imp || 1, tone });
+  }
+  // Saves from before the timeline: start it when the game's record starts.
+  if (!out.some((x) => x.title.startsWith('Took office'))) out.push({ month: g.history[0]?.month ?? 0, cat: 'elections', icon: '🎖️', title: `Took office as leader of ${g.country.name}`, detail: '', imp: 3, tone: 'good' });
+  const first = g.history[0]?.month ?? 0;
+  const deaths = (w) => (w.killed ? w.killed.attacker + w.killed.defender + w.killed.civilians : 0);
+  for (const w of g.wars || []) {
+    const mine = !!w.playerSide;
+    const att = g.sideName(w.attacker);
+    const def = g.sideName(w.defender);
+    const name = g.warName(w);
+    const goal = WAR_GOALS[w.goal]?.label?.toLowerCase();
+    out.push({ month: Math.max(first, w.start ?? first), cat: 'wars', icon: '⚔️', title: (w.start ?? first) <= first ? `${name} under way` : `${name} began`,
+      detail: `${att} against ${def}${goal ? `: ${goal}` : ''}.${mine ? ' Your country is at war.' : ''}`, imp: mine ? 3 : 2, tone: mine ? 'bad' : '' });
+    if (w.over) {
+      const won = w.playerSide && w.result === w.playerSide;
+      const lost = w.playerSide && (w.result === 'attacker' || w.result === 'defender') && !won;
+      const title = { attacker: `${att} won the ${name}`, defender: `${def} held off ${att}`, peace: `Peace: the ${name} is over`, ceasefire: `Ceasefire in the ${name}` }[w.result] || `The ${name} ended`;
+      out.push({ month: w.end ?? (w.start ?? first) + (w.months || 0), cat: 'wars', icon: w.result === 'peace' || w.result === 'ceasefire' ? '🕊️' : '🏳️', title,
+        detail: `After ${w.months || 0} month${w.months === 1 ? '' : 's'}. About ${compact(deaths(w))} killed, ${compact(w.killed?.civilians || 0)} of them civilians.`, imp: mine ? 3 : 2, tone: won ? 'good' : lost ? 'bad' : '' });
+    }
+  }
+  return out.sort((a, b) => b.month - a.month || b.imp - a.imp);
+}
+
+function renderTimeline() {
+  const body = $('dash-body');
+  body.dataset.tab = 'timeline';
+  const g = game;
+  const all = timelineEntries(g);
+  const count = (c) => (c === 'all' ? all.length : all.filter((x) => x.cat === c).length);
+  const list = (tlFilter === 'all' ? all : all.filter((x) => x.cat === tlFilter)).slice(0, 400);
+  const start = all.find((x) => x.title.startsWith('Took office'))?.month ?? 0;
+  const years = Math.max(0, g.month - start) / 12;
+  let html = '';
+  let year = null;
+  for (const x of list) {
+    const dt = new Date(Date.UTC(2026, x.month, 1));
+    const y = dt.getUTCFullYear();
+    if (y !== year) { year = y; html += `<div class="tl-year">${y}</div>`; }
+    html += `<div class="tl-row imp${x.imp} ${x.tone}">
+      <span class="tl-date">${dt.toLocaleString('en', { month: 'short', timeZone: 'UTC' })}</span>
+      <span class="tl-icon">${x.icon || '•'}</span>
+      <div class="tl-text"><div class="tl-title">${esc(x.title)}</div>${x.detail ? `<div class="muted small">${esc(x.detail)}</div>` : ''}</div>
+    </div>`;
+  }
+  body.innerHTML = `
+    <div class="title">Timeline</div>
+    <div class="status">${esc(g.country.name)} since ${fmtMonth(new Date(Date.UTC(2026, start, 1)))} · ${years < 1 ? `${Math.max(0, g.month - start)} months` : `${years.toFixed(1)} years`} in office</div>
+    <div class="tl-sum">
+      <span class="chip">📜 ${count('laws')} laws</span>
+      <span class="chip">⚔️ ${(g.wars || []).filter((w) => w.playerSide).length} wars of yours · ${(g.wars || []).filter((w) => !w.playerSide).length} elsewhere</span>
+      <span class="chip">🤝 ${count('diplomacy')} diplomatic moves</span>
+    </div>
+    <div class="tl-filters">${TL_CATS.map(([k, label]) => `<button class="${tlFilter === k ? 'primary' : 'secondary'}" data-tl="${k}">${label} <span class="muted">${count(k)}</span></button>`).join('')}</div>
+    <div class="tl-list">${html || '<div class="muted small">Nothing yet.</div>'}</div>`;
+  body.querySelectorAll('[data-tl]').forEach((b) => b.addEventListener('click', () => { tlFilter = b.dataset.tl; renderTimeline(); }));
+}
+
 function renderWorld() {
   $('dash-body').dataset.tab = 'world';
   const g = game;
@@ -867,6 +943,8 @@ function renderWorld() {
     <div class="section">Biggest rivals</div>
     ${nationRows(rivals, d, false)}
     ${special.length ? `<div class="section">Sanctions and tariffs</div>${nationRows(special, d, false)}` : ''}
+    <div class="section">Friendship treaties (${all.filter((n) => n.treaty).length})</div>
+    <div class="muted small">${all.some((n) => n.treaty) ? all.filter((n) => n.treaty).map((n) => esc(n.name)).join(', ') : 'None yet. Once relations are good (35+), propose one from a country\'s panel: it keeps relations much warmer for as long as it holds.'}</div>
     <div class="section">Trade deals (${deals.length})</div>
     <div class="muted small">${deals.length ? deals.map((n) => esc(n.name)).join(', ') : 'None outside your blocs.'}</div>
     <div class="section">History</div>
@@ -1080,6 +1158,7 @@ export function diplomacyHtml(iso) {
     <div class="section">Relations</div>
     ${row('Leader', `${esc(leader.title)} ${esc(leader.name)}`)}
     ${row('Relations', relSpan(n.relation))}
+    ${(() => { const m = game.month; const ties = [n.treaty && '🕊️ Friendship treaty', m < (n.exchangeUntil ?? -1) && '🎭 Cultural exchange', m < (n.exerciseUntil ?? -1) && '🎖️ Joint exercises'].filter(Boolean); return ties.length ? row('Ties', ties.join(' · ')) : ''; })()}
     ${row('Share of your trade', pct(share * 100, share < 0.01 ? 2 : 1))}
     ${row('Trade', tradeStatus(d, n))}
     ${blocs.length ? row('Blocs you share', blocs.map((b) => esc(b.short)).join(', ')) : ''}

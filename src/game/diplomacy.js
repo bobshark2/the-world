@@ -29,7 +29,7 @@ export const WORLD_MODES = {
   equal: { label: 'Equal', blurb: 'Every country starts neutral toward every other: no blocs, deals or sanctions.' },
 };
 
-export const DIPLO_COSTS = { visit: 10, summit: 20, condemn: 5, expel: 5, deal: 15, cancel: 10, tariff: 10, sanction: 15, lift: 10, apply: 15, leave: 20, found: 25, invite: 10, expelMember: 10, reform: 15 };
+export const DIPLO_COSTS = { praise: 3, host: 12, culture: 8, exercise: 10, treaty: 20, untreaty: 10, apologise: 8, visit: 10, summit: 20, condemn: 5, expel: 5, deal: 15, cancel: 10, tariff: 10, sanction: 15, lift: 10, apply: 15, leave: 20, found: 25, invite: 10, expelMember: 10, reform: 15 };
 
 /** Benefits you can give an alliance you found. */
 export const ALLIANCE_BENEFITS = {
@@ -260,7 +260,8 @@ export class Diplomacy {
     const allies = new Set(this.blocs.filter((b) => b.benefits?.defence).flatMap((b) => b.members));
     for (const n of Object.values(this.nations)) {
       let target = n.base + (n.deal ? 10 : 0) - (n.sanctioned ? 40 : 0) - (n.sanctionsUs ? 15 : 0)
-        - 8 * n.tariff - 4 * n.theirTariff - (month < n.expelledUntil ? 20 : 0);
+        - 8 * n.tariff - 4 * n.theirTariff - (month < n.expelledUntil ? 20 : 0)
+        + (n.treaty ? 12 : 0) + (month < (n.exchangeUntil ?? -1) ? 6 : 0) + (month < (n.exerciseUntil ?? -1) ? 5 : 0); // lasting ties
       if (shortfall && allies.has(n.iso)) target -= Math.min(10, 6 * shortfall);
       if (n.tariff === 0 && !this.freeTrade(n) && (p.tariffs ?? 3) >= 15) target -= 4; // high general tariffs annoy partners
       n.relation = clamp(n.relation + (target - n.relation) * 0.02 + (rand() - 0.5) * 0.6, -100, 100);
