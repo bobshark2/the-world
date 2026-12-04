@@ -19,3 +19,8 @@ npm run dev
 Then open the URL Vite prints (usually http://localhost:5173).
 
 `npm run build` creates a static site in `dist/` that can be hosted anywhere.
+
+## Single-file version
+
+`the-world.html` is the whole app in one file (no server needed): just open it in a browser.
+Regenerate it after changes with `npm run export`.
