@@ -11,6 +11,7 @@ import STATS from '../data/countryStats.json' with { type: 'json' };
 import GEO from '../data/geo.json' with { type: 'json' };
 import { describe } from '../countryInfo.js';
 import { makeNameGenerator } from './names.js';
+import { startingLeader } from './leaders.js';
 import { BLOCS, BLOC, DEALS, SANCTIONS, TIES, EXCLUSIVE, leaderTitle, blocKinds, blocBonus, the, The } from './worldData.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -185,7 +186,11 @@ export class Diplomacy {
   // ---------- Leaders ----------
   leader(iso) {
     const n = this.nations[iso];
-    if (!n.leader) n.leader = { title: leaderTitle(iso), name: makeNameGenerator(n.stats)() };
+    if (!n.leader) {
+      // The leader in office when the game starts is a parody of the real one; later ones are made up.
+      const start = startingLeader(iso);
+      n.leader = start ? { title: start.title || leaderTitle(iso), name: start.name, parody: true } : { title: leaderTitle(iso), name: makeNameGenerator(n.stats)() };
+    }
     return n.leader;
   }
   newLeader(iso) { this.nations[iso].leader = { title: leaderTitle(iso), name: makeNameGenerator(this.nations[iso].stats)() }; return this.nations[iso].leader; }

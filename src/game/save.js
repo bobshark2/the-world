@@ -12,11 +12,12 @@ import { Society } from './society.js';
 import { setPartySystem, POLICIES, PARTIES, PUBLIC_PARTY, partyIdeals, startingLaws, fromModel, clampPolicy, policyScale } from './policies.js';
 import { makeNameGenerator } from './names.js';
 import { BLOCS } from './worldData.js';
+import { startingLeader } from './leaders.js';
 import { bumpLegislatorIds } from './legislature.js';
 import { bumpAideIds } from './staff.js';
 import { bumpSpyIds } from './intel.js';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 const CLASSES = { Game, Economy, Bank, World, Currency, Diplomacy, Military, War, Sectors, Society };
 const NAME_OF = new Map(Object.entries(CLASSES).map(([k, c]) => [c.prototype, k]));
 const SKIP = new Set(['nameGen']); // rebuilt on load
@@ -179,6 +180,9 @@ export function deserialize(text) {
   if (!game.rng) game.rng = makeStream();
   useStream(game.rng);
   if (data.v === 1) migrateV1(game);
+  // Before version 5 leaders had made-up names: the original ones become the parodies of real leaders
+  // (governments you installed and countries born during play keep theirs).
+  if (data.v < 5) for (const n of Object.values(game.diplomacy.nations)) if (n.leader && !n.puppet && !n.born && startingLeader(n.iso)) n.leader = null;
   migrateV2(game); // every load: fills whatever newer systems the save lacks (does nothing to a complete save)
   game.namesUsed ??= new Set();
   game.nameGen = makeNameGenerator(game.country.stats, game.namesUsed);
