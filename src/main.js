@@ -191,14 +191,17 @@ function redrawMap(player, selected) {
     }
     mapMonth = game.month;
   }
-  if (game) drawWarLayer(game, player);
-  for (const [c, color] of [[player, PLAYER_FILL], [selected, SELECTED_FILL]]) {
-    if (!c) continue;
+  const fill = (c, color) => {
+    if (!c) return;
     mapCtx.beginPath();
     mapPath(c.feature);
     mapCtx.fillStyle = color;
     mapCtx.fill();
-  }
+  };
+  // Your country first, so land taken from you (drawn by the war layer) shows on top of it.
+  fill(player, PLAYER_FILL);
+  if (game) drawWarLayer(game, player);
+  fill(selected, SELECTED_FILL);
   mapTexture.needsUpdate = true;
 }
 
@@ -220,7 +223,7 @@ const hatch = (() => {
 })();
 const fillOf = (iso, player) => (player && iso === player.stats.iso3 ? PLAYER_FILL : byIso.has(iso) ? byIso.get(iso).color ?? colorOf[byIso.get(iso).index] : '#999');
 function warSignature(game) {
-  return `${game.activeWars.map((w) => `${w.id}:${Math.round(w.progress / 4)}`).join(',')}|${game.mapChanges.map((c) => c.newIso || c.type[0]).join('')}`;
+  return `${game.activeWars.map((w) => `${w.id}:${Math.round(w.progress / 4)}`).join(',')}|${game.mapChanges.map((c) => `${c.type[0]}${c.iso}${c.by}${c.newIso || ''}`).join(',')}`;
 }
 
 // ---- New countries born during a game: a region carved out of an old one ----
@@ -580,6 +583,7 @@ function renderInfo() {
   if (phase === 'play' && c !== player && game?.diplomacy.nations[iso]) html += GameUI.diplomacyHtml(iso);
   const taker = phase === 'play' && game?.annexed[iso];
   if (taker) html += `<div class="note bad">Annexed by ${taker === player?.stats.iso3 ? 'you' : (STATS_NAME[taker] || taker)}. It no longer exists as a country.</div>`;
+  if (phase === 'play' && iso) html += GameUI.occupationInfoHtml(iso);
 
   if (taker) {
     html += row('Area', `${Math.round(km2).toLocaleString()} km²`);
@@ -610,6 +614,7 @@ function renderInfo() {
   $('info-body').innerHTML = html;
   $('play-btn')?.addEventListener('click', () => GameUI.showSetup(c, (party) => beginGame(c, party)));
   if (phase === 'play' && c !== player && iso) GameUI.bindDiplomacy($('info-body'), iso, renderInfo);
+  if (phase === 'play' && iso) GameUI.bindResistance($('info-body'), renderInfo);
   info.hidden = false;
 }
 
@@ -643,9 +648,10 @@ function flyTo(c, distance = portrait() ? 3.4 : 2.4, duration = 1.6) {
   flight = { from, to, t: 0, duration };
 }
 
-function beginGame(c, party) {
+function beginGame(c, party, loaded = null) {
   phase = 'play';
   player = c;
+  if (loaded) loaded.country = c; // the save keeps only the name and figures; use the country on the globe
   $('start').hidden = true;
   setOutline(playerOutline, c);
   select(null);
@@ -659,9 +665,32 @@ function beginGame(c, party) {
     },
     getMapMode: () => mapMode,
     setMapMode: (m) => { mapMode = m; $('map-legend').hidden = m !== 'relations'; redrawMap(player, selected === player ? null : selected); },
-    selectIso: (iso) => { const c = countries.find((x) => x.stats?.iso3 === iso); if (c) { select(c); flyTo(c, camera.position.length()); } },
-  });
+    selectIso: (iso) => { const c = byIso.get(iso) || countries.find((x) => x.stats?.iso3 === iso); if (c) { select(c); flyTo(c, camera.position.length()); } },
+  }, loaded);
 }
+
+/** Carry on with a saved game. */
+GameUI.setLoader((game) => {
+  const iso = game.country.stats.iso3;
+  const c = countries.find((x) => x.stats?.iso3 === iso && x.playable);
+  if (!c) throw new Error('That country is not on this map.');
+  mapMode = 'normal';
+  $('map-legend').hidden = true;
+  beginGame(c, game.leaderParty, game);
+});
+// The start screen offers to carry on where you left off.
+function showStartSaves() {
+  const box = $('start-saves');
+  const saves = GameUI.savedGames();
+  box.hidden = !saves.length;
+  if (!saves.length) return;
+  const m = saves[0].meta;
+  const when = new Date(m.date).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  box.innerHTML = `<button class="primary" id="start-continue">Continue: ${m.country} · ${when}</button><button class="secondary" id="start-load">Load…</button>`;
+  $('start-continue').addEventListener('click', () => GameUI.loadSlot(saves[0].slot));
+  $('start-load').addEventListener('click', () => GameUI.showSaves());
+}
+showStartSaves();
 
 GameUI.bindHud();
 $('hud-home').addEventListener('click', () => player && flyTo(player, camera.position.length()));

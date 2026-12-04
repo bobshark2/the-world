@@ -227,6 +227,7 @@ export const WarMethods = {
     if ((goal === 'regime' || goal === 'annex') && NUCLEAR.includes(iso)) return { ok: false, why: 'They have nuclear weapons: invading is too dangerous.' };
     if (goal === 'annex' && (n.stats.population > 0.15 * e.population || n.forces.power * 4 > this.military.power(e))) return { ok: false, why: 'Too big to annex: only countries much smaller and weaker than you.' };
     if (n.puppet && goal === 'regime') return { ok: false, why: 'Their government already answers to you.' };
+    if (goal === 'liberate' && !this.occupationsBy(iso).length) return { ok: false, why: 'They hold no land seized during the game.' };
     return { ok: true };
   },
   /** Countries likely to fight on their side (defence allies). */
@@ -281,7 +282,7 @@ export const WarMethods = {
   warLean(iso, goal) {
     const n = this.diplomacy.nations[iso];
     const hostile = n.relation < -40 ? 0.25 : n.relation < 0 ? 0.1 : -0.15;
-    const g = { punitive: 0.1, trade: -0.1, territory: -0.15, regime: -0.05, annex: -0.3 }[goal];
+    const g = { punitive: 0.1, trade: -0.1, territory: -0.15, regime: -0.05, liberate: 0.15, annex: -0.3 }[goal];
     return { national: 0.35 + hostile + g, centre: 0.05 + hostile + g, liberty: -0.05 + hostile + g, workers: -0.25 + hostile + g, green: -0.4 + hostile + g };
   },
   warVoteEstimate(iso, goal) {
@@ -495,6 +496,7 @@ export const WarMethods = {
     }
     this.stepPuppets();
     mood += this.stepInsurgencies();
+    this.stepResistance();
     e.warMood = mood + (e.warMood - mood) * 0.8; // eases toward this month's mood
     this.stepWarThreats();
   },
@@ -617,10 +619,12 @@ export const WarMethods = {
           return `You took a border region of ${def} with about ${fmt(pop)} people.`;
         }
         if (w.defender === 'player') {
+          this.foreignOccupy({ by: w.attacker, victim: null, kind: 'yours', pop: e.population * f, gdp: e.gdp * f, share: f });
           e.cede(f);
           this.mapChanges.push({ type: 'territory', iso: me, by: w.attacker, f });
           return `${att} took a region of your country: ${Math.round(f * 100)}% of your people now live under its control.`;
         }
+        this.foreignOccupy({ by: taker.iso, victim, kind: 'territory', pop: victim.stats.population * f, gdp: victim.stats.gdp * f, share: f });
         this.shrinkNation(victim, f);
         this.growNation(taker, victim, f);
         this.mapChanges.push({ type: 'territory', iso: victim.iso, by: taker.iso, f });
@@ -658,13 +662,17 @@ export const WarMethods = {
           e.absorb(victim.stats.population, victim.stats.gdp, 0.3);
           this.occupy({ kind: 'annex', nation: victim, pop: victim.stats.population, gdp: victim.stats.gdp * 0.7 });
         }
-        else this.growNation(taker, victim, 1);
+        else {
+          this.foreignOccupy({ by: taker.iso, victim, kind: 'annex', pop: victim.stats.population, gdp: victim.stats.gdp });
+          this.growNation(taker, victim, 1);
+        }
         this.annexed[victim.iso] = w.attacker === 'player' ? me : taker.iso;
         this.mapChanges.push({ type: 'annex', iso: victim.iso, by: w.attacker === 'player' ? me : taker.iso, f: 1 });
         if (w.attacker === 'player') this.worldReaction(victim.iso, 40, true);
         this.removeNation(victim.iso);
         return `${att} annexed ${def}. It no longer exists as a country.`;
       }
+      case 'liberate': return this.liberate(w);
       default: return `${att} won the war against ${def}.`;
     }
   },
@@ -741,7 +749,8 @@ export const WarMethods = {
   },
   aiAttack(n, ratio) {
     const e = this.economy;
-    const goal = n.neighbor || this.aiStaging(n.iso, 'player').overland
+    const theirs = this.insurgencies().some((x) => x.kind !== 'puppet' && x.iso === n.iso);
+    const goal = theirs ? 'liberate' : n.neighbor || this.aiStaging(n.iso, 'player').overland
       ? (e.population < 0.1 * n.stats.population && ratio > 5 && !this.military.nuclear ? 'annex' : 'territory')
       : (ratio > 4 && !this.military.nuclear ? 'regime' : 'punitive');
     const w = this.newWar({ attacker: n.iso, defender: 'player', goal });
@@ -751,7 +760,7 @@ export const WarMethods = {
     if (forewarned) w.progress = -12;
     this.callAllies(w);
     this.log(`${n.name} attacked your country!`, 'bad');
-    this.prompts.push({ type: 'info', urgent: true, title: `${n.name} has attacked!`, text: `${n.name} has launched ${goal === 'punitive' ? 'missile and air strikes against' : 'an invasion of'} your country. Its aim: ${{ punitive: 'to punish your government', trade: 'to force open your markets', territory: 'to seize a border region', regime: 'to overthrow your government', annex: 'to conquer and annex your whole country' }[goal]}. ${forewarned ? 'Your spies warned you weeks ago, and your defences were ready. ' : ''}Your generals are organising the defence; check the Military tab to choose who leads it.${w.allies.defender.length ? ` ${w.allies.defender.map((x) => this.diplomacy.nations[x.iso]?.name).join(', ')} came to your aid.` : ''}` });
+    this.prompts.push({ type: 'info', urgent: true, title: `${n.name} has attacked!`, text: `${n.name} has launched ${goal === 'punitive' ? 'missile and air strikes against' : 'an invasion of'} your country. Its aim: ${{ punitive: 'to punish your government', trade: 'to force open your markets', territory: 'to seize a border region', liberate: 'to take back the land you took from it', regime: 'to overthrow your government', annex: 'to conquer and annex your whole country' }[goal]}. ${forewarned ? 'Your spies warned you weeks ago, and your defences were ready. ' : ''}Your generals are organising the defence; check the Military tab to choose who leads it.${w.allies.defender.length ? ` ${w.allies.defender.map((x) => this.diplomacy.nations[x.iso]?.name).join(', ')} came to your aid.` : ''}` });
   },
   // ---------- Building your forces ----------
   protectorPower() {

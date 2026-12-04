@@ -6,6 +6,8 @@ const rand = Math.random;
 const gauss = () => (rand() + rand() + rand() - 1.5) / 1.5; // roughly -1..1, centred
 
 let nextId = 1;
+/** After loading a save: new ids start above every id in it. */
+export function bumpLegislatorIds(min) { nextId = Math.max(nextId, min); }
 
 export function createLegislator(partyId, nameGen, start, startBudget) {
   const party = PARTY[partyId];

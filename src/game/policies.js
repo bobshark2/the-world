@@ -2,27 +2,36 @@ import { REAL_SYSTEMS } from './realParties.js';
 // Policies the government controls, and what each party wants.
 
 export const POLICIES = [
-  { key: 'income', group: 'Taxes', label: 'Income tax', kind: 'rate', min: 0, max: 60, step: 0.5 },
-  { key: 'corporate', group: 'Taxes', label: 'Corporate tax', kind: 'rate', min: 0, max: 60, step: 0.5 },
-  { key: 'sales', group: 'Taxes', label: 'Sales tax / VAT', kind: 'rate', min: 0, max: 60, step: 0.5 },
-  { key: 'payroll', group: 'Taxes', label: 'Payroll tax', kind: 'rate', min: 0, max: 60, step: 0.5 },
-  { key: 'topTax', group: 'Taxes', label: 'Top earners surcharge', kind: 'range', min: 0, max: 30, step: 1, suffix: '%', note: 'Extra income tax on the richest 5%.' },
-  { key: 'minimumWage', group: 'Laws', label: 'Minimum wage', kind: 'level', levels: ['None', 'Low', 'Moderate', 'High'] },
-  { key: 'retirementAge', group: 'Laws', label: 'Retirement age', kind: 'range', min: 55, max: 72, step: 1, suffix: ' years' },
-  { key: 'immigration', group: 'Laws', label: 'Immigration', kind: 'level', levels: ['Closed', 'Strict', 'Moderate', 'Open', 'Very open'] },
-  { key: 'carbonTax', group: 'Laws', label: 'Carbon tax', kind: 'level', levels: ['None', 'Low', 'Medium', 'High'] },
-  { key: 'healthcare', group: 'Laws', label: 'Healthcare', kind: 'level', levels: ['Private', 'Mixed', 'Universal'] },
-  { key: 'zoning', group: 'Housing', label: 'Building rules', kind: 'level', levels: ['Strict', 'Normal', 'Relaxed'], note: 'Relaxed rules let builders add more homes, which cools prices.' },
-  { key: 'propertyTax', group: 'Housing', label: 'Property tax', kind: 'range', min: 0, max: 3, step: 0.1, suffix: '% of value', note: 'Raises money and cools prices; owners dislike it.' },
-  { key: 'buyerSubsidy', group: 'Housing', label: 'First-time buyer subsidy', kind: 'level', levels: ['None', 'Small', 'Large'], note: 'Helps people buy, but pushes prices up and costs money.' },
-  { key: 'farmSubsidy', group: 'Industry', label: 'Farm subsidies', kind: 'level', levels: ['None', 'Small', 'Large'], note: 'Keeps farms going and farmers happy. Costs money.' },
-  { key: 'industrialPolicy', group: 'Industry', label: 'Industrial policy', kind: 'level', levels: ['None', 'Targeted', 'Aggressive'], note: 'Grants and tax credits for factories and tech. Costs money.' },
-  { key: 'bankRules', group: 'Industry', label: 'Bank rules', kind: 'level', levels: ['Light', 'Standard', 'Strict'], note: 'Light rules let banks lend and grow more freely; strict rules make them safer.' },
-  { key: 'drilling', group: 'Industry', label: 'Oil, gas & mining', kind: 'level', levels: ['No new projects', 'Normal', 'Expand'], note: 'Matters most where energy and mining are big business.' },
-  { key: 'tariffs', group: 'Trade', label: 'Tariffs', kind: 'level', levels: ['None', 'Low (3%)', 'Medium (8%)', 'High (20%)'], note: 'A tax on imports from countries without a trade deal. Protects farms and factories and raises money, but prices rise and partners resent it.' },
-  { key: 'capitalControls', group: 'Trade', label: 'Capital controls', kind: 'level', levels: ['None', 'Some', 'Strict'], note: 'Limits on moving money in and out of the country. They calm the currency, but scare off investors.' },
-  { key: 'rentControl', group: 'Housing', label: 'Rent control', kind: 'level', levels: ['None', 'Moderate', 'Strict'], note: 'Holds rents down, but fewer homes get built.' },
+  { key: 'income', group: 'taxes', label: 'Income tax', kind: 'rate', min: 0, max: 60, step: 0.5 },
+  { key: 'corporate', group: 'taxes', label: 'Corporate tax', kind: 'rate', min: 0, max: 60, step: 0.5 },
+  { key: 'sales', group: 'taxes', label: 'Sales tax / VAT', kind: 'rate', min: 0, max: 60, step: 0.5 },
+  { key: 'payroll', group: 'taxes', label: 'Payroll tax', kind: 'rate', min: 0, max: 60, step: 0.5 },
+  { key: 'topTax', group: 'taxes', label: 'Top earners surcharge', kind: 'range', min: 0, max: 30, step: 1, suffix: '%', note: 'Extra income tax on the richest 5%.' },
+  { key: 'minimumWage', group: 'work', label: 'Minimum wage', kind: 'level', levels: ['None', 'Low', 'Moderate', 'High'] },
+  { key: 'retirementAge', group: 'work', label: 'Retirement age', kind: 'range', min: 55, max: 72, step: 1, suffix: ' years' },
+  { key: 'immigration', group: 'trade', label: 'Immigration', kind: 'level', levels: ['Closed', 'Strict', 'Moderate', 'Open', 'Very open'] },
+  { key: 'carbonTax', group: 'energy', label: 'Carbon tax', kind: 'level', levels: ['None', 'Low', 'Medium', 'High'] },
+  { key: 'healthcare', group: 'work', label: 'Healthcare', kind: 'level', levels: ['Private', 'Mixed', 'Universal'] },
+  { key: 'zoning', group: 'housing', label: 'Building rules', kind: 'level', levels: ['Strict', 'Normal', 'Relaxed'], note: 'Relaxed rules let builders add more homes, which cools prices.' },
+  { key: 'propertyTax', group: 'housing', label: 'Property tax', kind: 'range', min: 0, max: 3, step: 0.1, suffix: '% of value', note: 'Raises money and cools prices; owners dislike it.' },
+  { key: 'buyerSubsidy', group: 'housing', label: 'First-time buyer subsidy', kind: 'level', levels: ['None', 'Small', 'Large'], note: 'Helps people buy, but pushes prices up and costs money.' },
+  { key: 'farmSubsidy', group: 'business', label: 'Farm subsidies', kind: 'level', levels: ['None', 'Small', 'Large'], note: 'Keeps farms going and farmers happy. Costs money.' },
+  { key: 'industrialPolicy', group: 'business', label: 'Industrial policy', kind: 'level', levels: ['None', 'Targeted', 'Aggressive'], note: 'Grants and tax credits for factories and tech. Costs money.' },
+  { key: 'bankRules', group: 'business', label: 'Bank rules', kind: 'level', levels: ['Light', 'Standard', 'Strict'], note: 'Light rules let banks lend and grow more freely; strict rules make them safer.' },
+  { key: 'drilling', group: 'energy', label: 'Oil, gas & mining', kind: 'level', levels: ['No new projects', 'Normal', 'Expand'], note: 'Matters most where energy and mining are big business.' },
+  { key: 'tariffs', group: 'trade', label: 'Tariffs', kind: 'level', levels: ['None', 'Low (3%)', 'Medium (8%)', 'High (20%)'], note: 'A tax on imports from countries without a trade deal. Protects farms and factories and raises money, but prices rise and partners resent it.' },
+  { key: 'capitalControls', group: 'trade', label: 'Capital controls', kind: 'level', levels: ['None', 'Some', 'Strict'], note: 'Limits on moving money in and out of the country. They calm the currency, but scare off investors.' },
+  { key: 'rentControl', group: 'housing', label: 'Rent control', kind: 'level', levels: ['None', 'Moderate', 'Strict'], note: 'Holds rents down, but fewer homes get built.' },
 ];
+/** Kinds of policy, each a submenu of the Policy tab. */
+export const POLICY_GROUPS = {
+  taxes: { label: 'Taxes', icon: '💰', blurb: 'What people and companies pay. Income, corporate, sales and payroll taxes can also be changed a little by executive order.' },
+  work: { label: 'Work & welfare', icon: '👷', blurb: 'Wages, pensions and healthcare.' },
+  housing: { label: 'Housing', icon: '🏠', blurb: 'How many homes get built, and what they cost to buy and rent.' },
+  business: { label: 'Business', icon: '🏭', blurb: 'Help for farms and industry, and how tightly banks are watched.' },
+  energy: { label: 'Energy & climate', icon: '🌿', blurb: 'Carbon pricing, and oil, gas and mining.' },
+  trade: { label: 'Trade & borders', icon: '🌐', blurb: 'Imports, money crossing the border, and who may move here.' },
+};
 export const POLICY = Object.fromEntries(POLICIES.map((p) => [p.key, p]));
 export const TAX_KEYS = ['income', 'corporate', 'sales', 'payroll'];
 

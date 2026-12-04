@@ -120,6 +120,14 @@ button.play:disabled { background: #3a4656; color: #9fb3c8; cursor: default; }
 }
 #start h1 { margin: 0; font-size: 30px; letter-spacing: 0.02em; }
 #start p { margin: 6px 0 0; color: #b8c7d8; }
+#start-saves { margin-top: 12px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; pointer-events: auto; text-shadow: none; }
+#start-saves button { font-size: 14px; }
+
+.save-slots { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.save-slot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }
+.save-slot .btns { margin-top: 0; flex-wrap: nowrap; }
+.save-slot .save-name { min-width: 0; }
+body.mobile .save-slot { flex-direction: column; align-items: stretch; }
 
 #hud {
   position: fixed; top: 20px; right: 20px;
@@ -205,6 +213,15 @@ button.link:hover { color: #fff; }
 .policy-val s { color: #7d8fa3; }
 .policy input[type="range"] { width: 100%; margin: 6px 0 0; accent-color: #ffbe0b; }
 .seg { display: flex; gap: 3px; margin-top: 6px; }
+.subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
+.subtabs button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.05); color: #dbe5f0; font-size: 13px; cursor: pointer; }
+.subtabs button:hover { background: rgba(255, 255, 255, 0.12); }
+.subtabs button.active { background: #ffbe0b; border-color: #ffbe0b; color: #1b1b1b; font-weight: 600; }
+.subtabs .ico { font-size: 14px; }
+.subtabs .badge-n { font-style: normal; font-size: 11px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: #e63946; color: #fff; text-align: center; line-height: 16px; }
+.draft-list { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+.draft-list li { margin: 2px 0; }
+.draft-list .link { padding: 0; }
 .seg button {
   flex: 1; padding: 5px 0;
   border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 5px;
@@ -416,6 +433,8 @@ body.mobile .party-cards, body.mobile .budget-editor { grid-template-columns: 1f
 /* Bigger touch targets */
 body.mobile button.primary, body.mobile button.secondary, body.mobile button.danger { padding: 11px 14px; }
 body.mobile .seg button { padding: 9px 0; font-size: 12px; }
+body.mobile .subtabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -2px; margin-right: -2px; padding-bottom: 2px; }
+body.mobile .subtabs button { flex: none; padding: 8px 12px; }
 body.mobile .leg-row { padding: 10px 6px; font-size: 13px; }
 body.mobile .policy input[type="range"], body.mobile .bud-track input, body.mobile .rate-set input { height: 30px; }
 body.mobile .bud-track { height: 30px; }

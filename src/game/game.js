@@ -16,6 +16,7 @@ import { WarMethods } from './warfare.js';
 import { StaffMethods } from './staff.js';
 import { IntelMethods } from './intel.js';
 import { InsurgencyMethods } from './insurgency.js';
+import { ResistanceMethods } from './resistance.js';
 import {
   SEATS, createLegislator, billSupport, makeNoise, tally, whipCount,
   allocateSeats, startingPopularity, electionResult, reseat, petPolicy,
@@ -130,6 +131,7 @@ export class Game {
     this.advisor = { name: this.nameGen(), next: 6 };
     this.fx = []; // one-off visual moments for the globe: { type, iso, ... }
     this.initInsurgency();
+    this.initResistance();
     this.initMilitary();
     this.initStaff();
     this.initIntel();
@@ -1457,3 +1459,4 @@ Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(WarMeth
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(StaffMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(IntelMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(InsurgencyMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(ResistanceMethods));

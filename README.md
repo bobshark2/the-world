@@ -15,9 +15,13 @@ You lead a country, but a 100-seat legislature keeps your power in check.
    - **Votes needed to remove you:** a simple majority (51) or a supermajority (67).
 3. **Govern.** Time runs day by day, about 10 seconds a month at normal speed (3× and 8× for fast and fastest; pause with Space or the buttons at the top right). The game only stops for decisions: budgets, bills on your desk, events and crises. Vote results, election results and reports slide in as cards at the bottom left (top on a phone) while time keeps going; click one to read it in full. In the setup screen or Settings (⚙) you can choose which kinds of news pause the game instead: vote results, election results, war news, intelligence reports, other news, or all of it.
    - **Decisions cost real money.** When an event response spends money (emergency hospital funding, disaster relief, aid to another country...), it is added to the national debt straight away; the outcome says how much, and the Budget tab shows this year's total.
-   - **Policy tab:** draft changes to taxes (income, corporate, sales/VAT, payroll, a surcharge on top earners),
-     laws (minimum wage, retirement age, immigration, carbon tax, healthcare) and housing laws (building rules,
-     property tax, a first-time buyer subsidy, rent control), then introduce them as a bill.
+   - **Policy tab:** policies are grouped into submenus: 💰 **Taxes** (income, corporate, sales/VAT, payroll, a
+     surcharge on top earners), 👷 **Work & welfare** (minimum wage, retirement age, healthcare), 🏠 **Housing**
+     (building rules, property tax, a first-time buyer subsidy, rent control), 🏭 **Business** (farm subsidies,
+     industrial policy, bank rules), 🌿 **Energy & climate** (carbon tax; oil, gas and mining) and 🌐 **Trade & borders**
+     (tariffs, capital controls, immigration). Draft changes in any of them; a red number on each submenu shows how
+     many of its policies you've changed, and the draft bill lists every change (tap one to jump to it). Then
+     introduce them all as one bill.
      The whip count shows how the vote is likely to go. Bills are debated for 2 months, then need 51 votes.
      A small tax change (up to 2 points) can be made by **executive order** instead, but legislators dislike it.
    - **Legislature tab:** every one of the 100 legislators has a name, party, views and a relationship with you.
@@ -68,7 +72,12 @@ You lead a country, but a 100-seat legislature keeps your power in check.
      a governor and the legislature votes to confirm. You can spend ⚡ to publicly push for a cut or a rise,
      which costs the bank credibility. With a **government-controlled** bank you set the rate yourself, but the
      bank has less credibility, so inflation is harder to bring down.
-4. **Political capital (⚡)** is earned every month (faster when you're popular) and spent on meetings,
+4. **Saving:** the game saves itself every 3 months and when you close or leave the page. The 💾 button at the top
+   right opens your saves: an autosave and three slots to save into, load or delete, and you can download a game as
+   a file (to keep it safe, or carry on on another device) and load it back. A decision that's waiting for your answer
+   has to be answered before you can save. When you come back, the start screen offers to **continue** your latest game.
+   Saves are kept in the browser, so clearing its site data deletes them.
+5. **Political capital (⚡)** is earned every month (faster when you're popular) and spent on meetings,
    promises, executive orders and campaigning.
 
 Click any other country at any time to see its stats. Drag to rotate the globe, scroll to zoom.
@@ -141,6 +150,11 @@ You don't fight battles: you choose the generals and decide what a war is for.
   - **Reports:** each insurgency has a named movement and leader. Big attacks make the news (car bombs, suicide bombings, ambushed convoys, roadside bombs, rocket attacks on your base, assassinated governors, kidnapped soldiers), your commander reports every 4 months with advice, the press turns on you (more under the iron fist, after civilian deaths, or when support is low), and a poll every 6 months tracks **support at home**, which casualties and time wear down and progress lifts. Low support costs approval. These come as "Insurgency reports" news cards; you can choose to pause for them in settings.
   - **Ending an occupation:** **pull out** (annexed land returns hostile, a taken region goes back to its old country, a client government collapses; nationalists are furious, and if many soldiers died people ask what for), **grant independence** (an annexed country returns as a friend; a client state holds free elections; **a region you took becomes a brand-new country on the map**, with a name you choose, such as "Western Cuba" or a real regional name like "Republic of Donbas"), or make it a **self-governing territory** like Puerto Rico (it stays yours, elects its own government and keeps more of its taxes; most fighters go home and a fraction of the troops are needed, but resentment slowly builds, faster if many civilians died and slower with hearts and minds; bitter enough, protests turn violent, and eventually it demands an independence referendum: allow it, refuse, or buy time with money and powers).
   - If an insurgency stays above 80% for about 8 months, annexed land breaks free (the country returns, hostile) or a taken region goes back to its old country; a client government can be toppled.
+- **Land other countries seize** (from each other, or from you) has a resistance movement too, with its own name and leader. Occupiers with strong armies usually crush it within a few years, unless someone helps. In the Intelligence tab (or the panel of either country) you can **send arms** or **arm and train them**: it costs money every year (based on the region's economy), keeps the resistance alive or makes it grow, and may be exposed (less often with a skilled spy chief), which makes the occupier furious. Movements you back, and your own people under occupation, make the news when they strike.
+  - **Occupiers can give up.** After years of resistance they may pull out (the land goes back, to you if it was yours), grant independence (a region becomes a new country with a regional name; an annexed country comes back), or make it a self-governing territory, which may later vote to leave. A resistance that stays very strong for about six months drives them out.
+  - **Free occupied land:** a war goal against any country holding land seized during the game. Win, and everything it took goes back: your own region rejoins your country, other countries get theirs back and become much friendlier.
+  - **Taking land back from you:** a country you took land from may attack you to win it back, and a country whose land another seized may attack the occupier once it is strong enough.
+  - On the globe, land taken from you now shows in the occupier's colour on top of your country.
 - **Invading from the sea:** taking territory, changing a government or annexing a country you don't border (both of you with a coast) means a landing. Until a beachhead is secure the attack is much weaker and your losses much higher, and supplying it by sea costs about 30% more. Air superiority (your strength in reach against theirs, helped by your air force commander and an expeditionary doctrine) offsets most of that; a navy commander helps too. The planner shows your air superiority. Countries without a coast can only take land from neighbours.
 - **Winning:** strikes only cost relations; forced trade signs a deal and drops their tariffs; taking territory adds the region's people and economy to yours (and shows on the map); changing a government makes them a client state, where insurgents may fight on and may topple your new leader; annexation absorbs the whole country. The world reacts: relations worsen, especially with the victim's friends, and some countries impose sanctions. Losing a war for your government or your country ends the game.
 - **Other wars:** hostile and much stronger countries may mass troops on your border (you can mobilise, talk, or call on allies) and sometimes attack. Other countries occasionally go to war with each other; you can sanction the aggressor, send weapons to either side, or, if an ally is attacked, honour the alliance and send forces. In a Realism game the Russia–Ukraine war is already under way (losses are counted from January 2026).

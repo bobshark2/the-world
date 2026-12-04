@@ -1,7 +1,7 @@
 // Game interface: top bar, dashboard tabs (Country / Policy / Legislature), pop-ups.
 import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, SHUTDOWN_ACTIONS, describeChanges } from './game.js';
 import { RATINGS, RATING_NOTES, PREMIUM } from './credit.js';
-import { PARTIES, PARTY, POLICIES, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy, setPartySystem, partySystem, seatOrder } from './policies.js';
+import { PARTIES, PARTY, POLICIES, POLICY, POLICY_GROUPS, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy, setPartySystem, partySystem, seatOrder } from './policies.js';
 import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
 import { lineChart } from './charts.js';
 import { expandSheet } from '../mobile.js';
@@ -15,8 +15,10 @@ import { WAR_GOALS, COMMIT_LEVELS, COMMANDS, MIL_COSTS } from './warfare.js';
 import { TRAITS, gstat, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS } from './military.js';
 import { FUNDING, FOCUS, OPS, SPY_TRAITS, SPY_COSTS, sstat } from './intel.js';
 import { COIN, COIN_ACTIONS, COIN_COSTS, COIN_ENDS } from './insurgency.js';
+import { AID_LEVELS, RESIST_COSTS } from './resistance.js';
 import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
+import { serialize, deserialize, hasOpenDecision } from './save.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -33,6 +35,7 @@ let tab = 'country';
 let draft = {}; // policy key -> proposed value
 let selectedLeg = null;
 let legFilter = 'all';
+let policyGroup = 'taxes'; // the Policy tab's open submenu
 let legFeedback = '';
 let openPrompt = null;
 let hooks = {};
@@ -240,19 +243,156 @@ function showSettings() {
   root.querySelector('[data-act="close"]').addEventListener('click', () => { closeModal(); setSpeed(prev || 1); });
 }
 
+// ---------- Saving and loading ----------
+// Saves live in this browser: an autosave and three slots. A save can also be downloaded as a file.
+const SLOTS = { auto: 'Autosave', 1: 'Slot 1', 2: 'Slot 2', 3: 'Slot 3' };
+const AUTOSAVE_EVERY = 3; // months
+const saveKey = (slot) => `the-world:save:${slot}`;
+const metaKey = (slot) => `the-world:meta:${slot}`;
+let loader = null;
+/** main.js tells us how to put a loaded game on the globe. */
+export function setLoader(fn) { loader = fn; }
+function slotMeta(slot) { try { return JSON.parse(localStorage.getItem(metaKey(slot))); } catch { return null; } }
+/** Saved games in this browser, newest first. */
+export function savedGames() {
+  return Object.keys(SLOTS).map((slot) => ({ slot, meta: slotMeta(slot) })).filter((x) => x.meta).sort((a, b) => b.meta.savedAt - a.meta.savedAt);
+}
+function saveMeta() {
+  return { country: game.country.name, iso: game.country.stats.iso3, party: PARTY[game.leaderParty]?.name || '', date: game.date.toISOString(), savedAt: Date.now() };
+}
+function writeSlot(slot) {
+  const meta = saveMeta();
+  const text = serialize(game, meta);
+  try {
+    localStorage.setItem(saveKey(slot), text);
+    localStorage.setItem(metaKey(slot), JSON.stringify(meta));
+  } catch {
+    throw new Error('This browser has no room left for saves. Delete an old save, or download this game as a file.');
+  }
+}
+function autosave() {
+  if (!game || game.over || hasOpenDecision(game)) return;
+  try { writeSlot('auto'); } catch { /* a full browser store only stops the autosave */ }
+}
+window.addEventListener('pagehide', autosave);
+document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
+function loadText(text) {
+  const { game: g } = deserialize(text);
+  closeModal();
+  loader(g);
+}
+/** Load a save from this browser. */
+export function loadSlot(slot) {
+  const text = localStorage.getItem(saveKey(slot));
+  if (!text) { toast('That save is gone.'); return; }
+  try { loadText(text); } catch (e) { toast(`Could not load the save: ${e.message}`); }
+}
+function describeSave(meta) {
+  const d = new Date(meta.date).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const mins = Math.round((Date.now() - meta.savedAt) / 60000);
+  const ago = mins < 1 ? 'just now' : mins < 60 ? `${mins} min ago` : mins < 60 * 24 ? `${Math.round(mins / 60)} h ago` : new Date(meta.savedAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+  return `<b>${esc(meta.country)}</b> · ${esc(d)}<br><span class="muted small">${esc(meta.party)} · saved ${esc(ago)}</span>`;
+}
+function fileName() {
+  const d = game.date;
+  return `the-world-${game.country.name.replace(/[^A-Za-z0-9]+/g, '-')}-${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}.json`;
+}
+/** The save and load dialog. From the start screen (no game yet) it only loads. */
+export function showSaves() {
+  const prev = speed;
+  if (game) setSpeed(0);
+  const open = game && hasOpenDecision(game);
+  const canSave = game && !game.over && !open;
+  const root = modal(`
+    <h2>${game ? 'Save and load' : 'Load a game'}</h2>
+    ${open ? '<p class="note">Answer the open decision before saving.</p>' : ''}
+    <div class="save-slots">
+      ${Object.entries(SLOTS).map(([slot, label]) => {
+        const m = slotMeta(slot);
+        return `<div class="save-slot">
+          <div class="save-name"><span class="muted small">${label}</span><div>${m ? describeSave(m) : '<span class="muted">Empty</span>'}</div></div>
+          <div class="btns">
+            ${slot !== 'auto' && game ? `<button class="secondary" data-save="${slot}" ${canSave ? '' : 'disabled'}>Save here</button>` : ''}
+            ${m ? `<button class="primary" data-load="${slot}">Load</button><button class="secondary" data-del="${slot}" title="Delete this save">✕</button>` : ''}
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="btns">
+      ${game ? `<button class="secondary" data-act="download" ${canSave ? '' : 'disabled'}>Download this game</button>` : ''}
+      <button class="secondary" data-act="upload">Load from a file</button>
+      <input type="file" accept=".json,application/json" data-act="file" hidden />
+    </div>
+    <p class="muted small">Saves are kept in this browser. The game also saves itself every ${AUTOSAVE_EVERY} months and when you leave. Download a game to keep it safe or to carry on on another device.</p>
+    <div class="modal-actions"><button class="primary" data-act="close">Done</button></div>`);
+  const done = () => { closeModal(); if (game) setSpeed(prev); };
+  const again = () => { closeModal(); showSaves(); };
+  root.querySelector('[data-act="close"]').addEventListener('click', done);
+  root.querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', () => {
+    const slot = b.dataset.save;
+    const write = () => { try { writeSlot(slot); toast(`Saved to ${SLOTS[slot]}.`); } catch (e) { toast(e.message); } again(); };
+    if (slotMeta(slot)) confirmSave(`Overwrite ${SLOTS[slot]}?`, describeSaveText(slotMeta(slot)), 'Overwrite', write, again);
+    else write();
+  }));
+  root.querySelectorAll('[data-load]').forEach((b) => b.addEventListener('click', () => {
+    const slot = b.dataset.load;
+    if (game && !game.over) confirmSave('Load this game?', 'Anything since your last save of the current game will be lost.', 'Load', () => loadSlot(slot), again);
+    else loadSlot(slot);
+  }));
+  root.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+    const slot = b.dataset.del;
+    confirmSave(`Delete ${SLOTS[slot]}?`, describeSaveText(slotMeta(slot)), 'Delete', () => { localStorage.removeItem(saveKey(slot)); localStorage.removeItem(metaKey(slot)); again(); }, again, true);
+  }));
+  root.querySelector('[data-act="download"]')?.addEventListener('click', () => {
+    const blob = new Blob([serialize(game, saveMeta())], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = fileName();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+  const file = root.querySelector('[data-act="file"]');
+  root.querySelector('[data-act="upload"]').addEventListener('click', () => file.click());
+  file.addEventListener('change', async () => {
+    const f = file.files[0];
+    if (!f) return;
+    try { loadText(await f.text()); } catch (e) { toast(`Could not load that file: ${e.message}`); }
+  });
+}
+function describeSaveText(m) {
+  return m ? `${m.country}, ${new Date(m.date).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}.` : '';
+}
+/** A yes/no question inside the save dialog (it reopens the dialog when cancelled). */
+function confirmSave(title, text, yes, run, back, danger = false) {
+  const m = modal(`<h2>${esc(title)}</h2><p>${esc(text)}</p>
+    <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button><button class="${danger ? 'danger' : 'primary'}" data-act="yes">${esc(yes)}</button></div>`);
+  m.querySelector('[data-act="no"]').addEventListener('click', back);
+  m.querySelector('[data-act="yes"]').addEventListener('click', run);
+}
+
 // ---------- Start ----------
-export function startGame(country, party, h) {
+/** Start a new game, or carry on with a loaded one. */
+export function startGame(country, party, h, loaded = null) {
   hooks = h;
   monthClock = 0;
   $('news-cards')?.replaceChildren();
-  game = new Game(country, party, settings);
+  if (loaded) {
+    // The loaded game's settings become the live ones (the settings dialog edits this object).
+    const pauseFor = { ...settings.pauseFor, ...(loaded.settings?.pauseFor || {}) };
+    Object.assign(settings, loaded.settings || {}, { pauseFor });
+    loaded.settings = settings;
+    game = loaded;
+    openPrompt = null;
+  } else game = new Game(country, party, settings);
   draft = {};
   selectedLeg = null;
   tab = 'country';
   $('hud').hidden = false;
   $('dashboard').hidden = false;
   buildTabs();
-  setSpeed(1);
+  setSpeed(loaded ? 0 : 1); // a loaded game waits for you to press play
   render();
   return game;
 }
@@ -280,6 +420,7 @@ export function tick(dt) {
   monthClock += (dt * speed) / SECONDS_PER_MONTH;
   if (monthClock >= 1) {
     monthClock = 0;
+    if (game.month % AUTOSAVE_EVERY === 0 && game.month > 0) autosave();
     game.step();
     render({ monthly: true });
   } else showDay();
@@ -350,6 +491,7 @@ function setSpeed(s) {
 export function bindHud() {
   for (const b of document.querySelectorAll('#hud [data-speed]')) b.addEventListener('click', () => setSpeed(+b.dataset.speed));
   $('hud-settings').addEventListener('click', showSettings);
+  $('hud-save').addEventListener('click', showSaves);
   window.addEventListener('keydown', (e) => {
     if (!game || ['INPUT', 'SELECT'].includes(e.target.tagName)) return;
     if (e.code === 'Space') { e.preventDefault(); setSpeed(speed ? 0 : 1); }
@@ -905,6 +1047,41 @@ export function diplomacyHtml(iso) {
     ${intelInfoHtml(iso)}`;
 }
 
+// ---------- Resistance in land other countries hold ----------
+function resistLabel(u) { return u > 0.7 ? 'Fierce' : u > 0.4 ? 'Active' : u > 0.1 ? 'Simmering' : 'Crushed'; }
+function resistanceHtml(list) {
+  const g = game;
+  return list.map((o) => {
+    const t = g.occTaker(o);
+    const since = fmtMonth(new Date(Date.UTC(2026, o.since, 1)));
+    return `<div class="bloc"><div class="bloc-head"><b>${esc(o.movement)}</b> <span class="muted small">led by ${esc(o.chief)}</span></div>
+      <div class="small">${o.kind === 'yours' ? '<b>Land taken from you</b>' : esc(g.occPeople(o).name) + (o.kind === 'annex' ? ' (annexed)' : ': an occupied region')}, held by ${t ? `<a class="link" data-iso="${t.iso}">${esc(t.name)}</a>` : 'a foreign power'} since ${since}${o.status === 'territory' ? ' · now a self-governing territory' : ''} · ${compact(o.pop)} people</div>
+      <div class="row"><span>Resistance</span><span>${resistLabel(o.unrest)}</span></div>
+      <div class="progress"><i style="width:${Math.round(o.unrest * 100)}%"></i></div>
+      <div class="btns">${AID_LEVELS.map((a, i) => `<button class="${i === o.aid ? 'primary' : 'secondary'}" data-aid="${o.id}" data-k="${i}" ${i === o.aid || (i > o.aid && g.capital < RESIST_COSTS.aid) ? 'disabled' : ''} title="${esc(a.blurb)}">${esc(a.label)}${i > (o.aid || 0) ? ` ⚡${RESIST_COSTS.aid}` : ''}</button>`).join('')}</div>
+      <div class="muted small">${o.aid ? `Your help costs about ${money(g.aidCost(o))} a year. If ${esc(t?.name ?? 'the occupier')} finds out, it will be furious.` : `Arming them keeps the fight going; occupiers that face years of it may give up the land.${t && g.warGoalCheck(t.iso, 'liberate').ok ? ` Or go to war to free it.` : ''}`}</div>
+    </div>`;
+  }).join('');
+}
+/** In a country's panel: land it lost, or land it holds, during the game. */
+export function occupationInfoHtml(iso) {
+  if (!game?.foreignOccupations) return '';
+  const lost = game.occupationsOf(iso);
+  const held = game.occupationsBy(iso);
+  if (!lost.length && !held.length) return '';
+  return `<div class="section">Occupied land</div>${resistanceHtml([...lost, ...held.filter((o) => !lost.includes(o))])}`;
+}
+export function bindResistance(root, refresh) {
+  if (root !== $('dash-body')) root.querySelectorAll('a.link[data-iso]').forEach((el) => el.addEventListener('click', () => hooks.selectIso?.(el.dataset.iso)));
+  root.querySelectorAll('[data-aid]').forEach((b) => b.addEventListener('click', () => {
+    const o = game.foreignOccupation(+b.dataset.aid);
+    const k = +b.dataset.k;
+    const run = () => { const msg = game.setResistanceAid(o.id, k); refresh?.(); return msg; };
+    if (k > (o.aid || 0)) confirmDialog(`${AID_LEVELS[k].label}: ${o.movement}?`, `${AID_LEVELS[k].blurb} About ${money(game.aidCost(o, k))} a year. ${game.occTaker(o)?.name ?? 'The occupier'} will be furious if it finds out; a good spy chief keeps it hidden longer. Costs ⚡${RESIST_COSTS.aid}.`, AID_LEVELS[k].label, false, run);
+    else { const msg = run(); if (msg) toast(msg); render(); }
+  }));
+}
+
 export function bindDiplomacy(root, iso, refresh) {
   root.querySelector('[data-mil-plan]')?.addEventListener('click', () => campaignPlanner(iso));
   root.querySelector('[data-base-ask]')?.addEventListener('click', () => {
@@ -1070,13 +1247,21 @@ function renderPolicy(monthly) {
   // Don't rebuild sliders under the user's mouse on a monthly tick; only refresh the summary.
   if (monthly && body.dataset.tab === 'policy') { renderPolicySummary(); return; }
   body.dataset.tab = 'policy';
-  const groups = [...new Set(POLICIES.map((p) => p.group))];
+  const grp = POLICY_GROUPS[policyGroup] ? policyGroup : 'taxes';
+  const drafted = draftChanges();
   body.innerHTML = `
     <div class="title">Policy</div>
-    <div class="muted small">Draft changes below, then put them to the legislature as a bill, or use an executive order for a small tax change.</div>
+    <div class="muted small">Draft changes in any of the sections below, then put them all to the legislature as one bill, or use an executive order for a small tax change.</div>
     <div id="bill-box"></div>
-    ${groups.map((g) => `<div class="section">${g}</div>${POLICIES.filter((p) => p.group === g).map(policyControl).join('')}`).join('')}
+    <div class="subtabs" role="tablist">${Object.entries(POLICY_GROUPS).map(([k, x]) => {
+      const n = POLICIES.filter((p) => p.group === k && p.key in drafted).length;
+      return `<button class="${k === grp ? 'active' : ''}" data-pgroup="${k}" role="tab" aria-selected="${k === grp}"><span class="ico">${x.icon}</span>${esc(x.label)}${n ? `<i class="badge-n">${n}</i>` : ''}</button>`;
+    }).join('')}</div>
+    <div class="section">${POLICY_GROUPS[grp].icon} ${esc(POLICY_GROUPS[grp].label)}</div>
+    <div class="muted small">${esc(POLICY_GROUPS[grp].blurb)}</div>
+    ${POLICIES.filter((p) => p.group === grp).map(policyControl).join('')}
     <div id="draft-box" class="sticky-box"></div>`;
+  body.querySelectorAll('[data-pgroup]').forEach((b) => b.addEventListener('click', () => { policyGroup = b.dataset.pgroup; renderPolicy(); }));
   body.querySelectorAll('input[type="range"][data-key]').forEach((el) => el.addEventListener('input', () => {
     draft[el.dataset.key] = clampPolicy(el.dataset.key, +el.value);
     refreshPolicyRow(el.dataset.key);
@@ -1130,6 +1315,12 @@ function renderPolicySummary() {
 
   const changes = draftChanges();
   const n = Object.keys(changes).length;
+  // Each submenu shows how many of its policies are in the draft.
+  document.querySelectorAll('#dash-body .subtabs [data-pgroup]').forEach((b) => {
+    const k = POLICIES.filter((p) => p.group === b.dataset.pgroup && p.key in changes).length;
+    b.querySelector('.badge-n')?.remove();
+    if (k) b.insertAdjacentHTML('beforeend', `<i class="badge-n">${k}</i>`);
+  });
   const box = $('draft-box');
   if (!n) {
     box.innerHTML = `<div class="muted small">No changes drafted.</div>`;
@@ -1140,6 +1331,7 @@ function renderPolicySummary() {
   const decreeable = n === 1 && TAX_KEYS.includes(Object.keys(changes)[0]);
   box.innerHTML = `
     <div class="box-title">Draft bill: ${n} change${n === 1 ? '' : 's'}</div>
+    <ul class="draft-list">${Object.entries(changes).map(([k, v]) => `<li><button class="link" data-pgroup-go="${POLICY[k].group}">${POLICY_GROUPS[POLICY[k].group].icon} ${esc(POLICY[k].label)}</button>: ${esc(formatPolicy(k, g.policy[k]))} → <b>${esc(formatPolicy(k, v))}</b> <button class="link" data-reset="${k}" title="Undo this change">↺</button></li>`).join('')}</ul>
     ${whipBar(w)}
     <div class="btns">
       <button class="primary" data-act="introduce" ${bill ? 'disabled title="A bill is already being debated"' : ''}>Introduce bill</button>
@@ -1150,6 +1342,8 @@ function renderPolicySummary() {
   box.querySelector('[data-act="introduce"]').onclick = () => { if (g.introduceBill(changes)) { draft = {}; render(); } };
   box.querySelector('[data-act="decree"]')?.addEventListener('click', () => { if (g.decree(changes)) { draft = {}; render(); } });
   box.querySelector('[data-act="clear"]').onclick = () => { draft = {}; renderPolicy(); };
+  box.querySelectorAll('[data-pgroup-go]').forEach((b) => b.addEventListener('click', () => { policyGroup = b.dataset.pgroupGo; renderPolicy(); }));
+  bindResets(box);
 }
 
 // ---- Legislature tab ----
@@ -2146,10 +2340,13 @@ function renderIntel() {
       <div class="small">${Math.max(0, o.end - g.month)} months left · success about ${Math.round(odds.chance * 100)}% · risk of exposure ${Math.round(odds.risk * 100)}% a month</div>
       <div class="btns"><button class="secondary" data-spy="abort" data-k="${o.id}">Call it off</button></div></div>`; }).join('') : '<div class="muted small">No operations running.</div>'}
     ${past.length ? `<div class="section">Recent operations</div>${past.map((o) => `<div class="small">${esc(OPS[o.kind].label)} in ${esc(d.nations[o.iso]?.name ?? o.iso)}: <span class="${o.result === 'success' ? 'good' : o.result === 'exposed' ? 'bad' : 'muted'}">${{ success: 'succeeded', failed: 'failed', exposed: 'exposed', aborted: 'called off' }[o.result]}</span></div>`).join('')}` : ''}
+    <div class="section">Resistance movements</div>
+    ${g.foreignOccupations().length ? resistanceHtml([...g.foreignOccupations()].sort((a, b) => (b.kind === 'yours') - (a.kind === 'yours') || (b.aid || 0) - (a.aid || 0) || b.unrest - a.unrest)) : '<div class="muted small">None. When a country seizes land, from others or from you, its people may resist. You can arm them in secret here.</div>'}
     <div class="section">Spy networks</div>
     ${nets.length ? `<table class="group-table nations"><tbody>${nets.map((n) => `<tr data-iso="${n.iso}" class="clickable"><td>${esc(n.name)}</td><td>${netLabel(n.intel)}</td><td style="width:40%"><div class="progress"><i style="width:${n.intel}%"></i></div></td></tr>`).join('')}</tbody></table>` : '<div class="muted small">None yet.</div>'}
     <div class="muted small">Networks fade slowly unless you keep building them. A strong network shows what a country is planning, makes your war forecasts more accurate, and warns you before an attack.</div>`;
   body.querySelectorAll('[data-iso]').forEach((el) => el.addEventListener('click', () => hooks.selectIso?.(el.dataset.iso)));
+  bindResistance(body, render);
   body.querySelectorAll('[data-spy]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.k;
     switch (b.dataset.spy) {

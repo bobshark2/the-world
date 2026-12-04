@@ -95,6 +95,8 @@ export const TRAITS = {
 const TRAIT_KEYS = Object.keys(TRAITS);
 
 let nextGeneralId = 1;
+/** After loading a save: new ids start above every id in it. */
+export function bumpGeneralIds(min) { nextGeneralId = Math.max(nextGeneralId, min); }
 export function makeGeneral(stats, nameGen, rankHint = 'General') {
   const stat = () => clamp(Math.round(5 + (rand() + rand() + rand() - 1.5) * 4), 1, 10);
   const traits = [pick(TRAIT_KEYS)];
@@ -230,6 +232,7 @@ export const WAR_GOALS = {
   trade: { label: 'Force open their markets', blurb: 'Blockade and pressure until they sign a trade deal on your terms and drop their tariffs.', difficulty: 0.8, intensity: 0.3, commit: 0.2, months: 8, vote: true, outrage: 12 },
   territory: { label: 'Take territory', blurb: 'Seize a region with its people and economy: across a border, or from the sea with a landing.', difficulty: 1.0, intensity: 1, commit: 0.35, months: 10, vote: true, outrage: 25 },
   regime: { label: 'Change their government', blurb: 'Invade and install a friendly leader. They become your client state, though insurgents may fight on.', difficulty: 1.3, intensity: 0.8, commit: 0.35, months: 8, vote: true, outrage: 20 },
+  liberate: { label: 'Free occupied land', blurb: 'Drive them out of land they seized during the game, including any of yours. It goes back to its people, or to you. Resistance fighters there help.', difficulty: 0.9, intensity: 0.7, commit: 0.3, months: 8, vote: true, outrage: 0 },
   annex: { label: 'Annex the country', blurb: 'Conquer and absorb the whole country. Only small countries, and the world will be outraged.', difficulty: 1.6, intensity: 0.8, commit: 0.4, months: 10, vote: true, outrage: 40 },
 };
 export const COMMIT_LEVELS = [
@@ -271,7 +274,7 @@ export function fightMonth(w, a, b, proj) {
   // Generals: the commander counts most, the relevant command chiefs a little.
   const skill = (g, key) => (gstat(g, key) - 5) * 0.05;
   const sup = (s, keys) => keys.reduce((acc, k) => acc + (s?.[k] ? (gstat(s[k], 'attack') + gstat(s[k], 'leadership') - 10) * 0.012 : 0), 0);
-  const keysFor = { punitive: ['air', 'chief'], trade: ['navy', 'air', 'chief'], territory: ['army', 'air', 'chief'], regime: ['special', 'army', 'chief'], annex: ['army', 'special', 'chief'] }[w.goal];
+  const keysFor = { punitive: ['air', 'chief'], trade: ['navy', 'air', 'chief'], territory: ['army', 'air', 'chief'], regime: ['special', 'army', 'chief'], liberate: ['army', 'special', 'chief'], annex: ['army', 'special', 'chief'] }[w.goal];
   let atk = a.power * (goal.commit * commit.factor * 2.5) * proj
     * (1 + skill(ga, 'attack') + skill(ga, 'leadership') + 0.6 * skill(ga, 'logistics') * (proj < 1 ? 1 : 0.3) + sup(a.support, keysFor));
   if (w.goal === 'regime' || w.goal === 'annex') atk *= traitMul(ga, 'regime');

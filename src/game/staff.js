@@ -40,6 +40,8 @@ export function aideTitle(iso) {
 }
 
 let nextAideId = 1;
+/** After loading a save: new ids start above every id in it. */
+export function bumpAideIds(min) { nextAideId = Math.max(nextAideId, min); }
 function makeAide(nameGen, parties) {
   const stat = () => clamp(Math.round(5 + (rand() + rand() + rand() - 1.5) * 4), 1, 10);
   const traits = [pick(TRAIT_KEYS)];
