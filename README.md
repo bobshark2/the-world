@@ -131,6 +131,16 @@ You don't fight battles: you choose the generals and decide what a war is for.
 - **Winning:** strikes only cost relations; forced trade signs a deal and drops their tariffs; taking territory adds the region's people and economy to yours (and shows on the map); changing a government makes them a client state, where insurgents may fight on and may topple your new leader; annexation absorbs the whole country. The world reacts: relations worsen, especially with the victim's friends, and some countries impose sanctions. Losing a war for your government or your country ends the game.
 - **Other wars:** hostile and much stronger countries may mass troops on your border (you can mobilise, talk, or call on allies) and sometimes attack. Other countries occasionally go to war with each other; you can sanction the aggressor, send weapons to either side, or, if an ally is attacked, honour the alliance and send forces. In a Realism game the Russia–Ukraine war is already under way (losses are counted from January 2026).
 
+## Intelligence
+
+- **Your spy chief** has tradecraft (operations work), analysis (networks grow faster), discretion (operations stay secret), loyalty and traits: old spook, ruthless, analyst, cowboy, ghost, spy hunter, idealist, or keeper of files (dangerous to fire). New candidates come forward each year.
+- **The agency** costs 0.03–0.4% of GDP (it shows in the budget). More money runs more operations at once. Its focus can be abroad, balanced or counter-intelligence.
+- **Spy networks:** you start with a little knowledge of neighbours, rivals and trading partners. Building a network is the first operation in any country. A strong one tells you what a country is planning, narrows the range of your war forecasts, and warns you before an attack (your defences start ready). Networks fade slowly unless you keep building them.
+- **Operations** (Intel tab, or any country's info panel): build a spy network, influence campaign, steal secrets (more useful from a richer country), sabotage, meddle in an election (not where leaders aren't really elected), fund rebels (can bring down a government or weaken the country), and back a coup (needs a deep network; installs a friendly government). Each shows its chance of success and of exposure. Hard targets (the US, Russia, China, Britain, Israel, France and others) have strong security services.
+- **Exposure:** the target turns hostile, the network there is mostly lost, its friends are angry about dirty operations, and voters at home may not like it (less so against enemies).
+- **Foreign spies at home:** hostile countries with capable agencies may spy on you, sabotage your power grid, stir up protests or meddle before your elections. If you catch them you choose: expel their diplomats publicly, swap them quietly, or try to turn them into double agents.
+- **Temptation:** before an election, an unpopular leader's spy chief may offer to watch the opposition. It helps, until it leaks.
+
 ## Real parties
 
 The United States, Canada, the United Kingdom, France, Germany and Japan use their real political parties instead

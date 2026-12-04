@@ -637,9 +637,12 @@ export const WarMethods = {
       : (ratio > 4 && !this.military.nuclear ? 'regime' : 'punitive');
     const w = this.newWar({ attacker: n.iso, defender: 'player', goal });
     w.rally = 12;
+    // Spies inside their government warned you: your defences were ready.
+    const forewarned = (n.intel ?? 0) >= 50;
+    if (forewarned) w.progress = -12;
     this.callAllies(w);
     this.log(`${n.name} attacked your country!`, 'bad');
-    this.prompts.push({ type: 'info', title: `${n.name} has attacked!`, text: `${n.name} has launched ${goal === 'punitive' ? 'missile and air strikes against' : 'an invasion of'} your country. Its aim: ${{ punitive: 'to punish your government', trade: 'to force open your markets', territory: 'to seize a border region', regime: 'to overthrow your government', annex: 'to conquer and annex your whole country' }[goal]}. Your generals are organising the defence; check the Military tab to choose who leads it.${w.allies.defender.length ? ` ${w.allies.defender.map((x) => this.diplomacy.nations[x.iso]?.name).join(', ')} came to your aid.` : ''}` });
+    this.prompts.push({ type: 'info', title: `${n.name} has attacked!`, text: `${n.name} has launched ${goal === 'punitive' ? 'missile and air strikes against' : 'an invasion of'} your country. Its aim: ${{ punitive: 'to punish your government', trade: 'to force open your markets', territory: 'to seize a border region', regime: 'to overthrow your government', annex: 'to conquer and annex your whole country' }[goal]}. ${forewarned ? 'Your spies warned you weeks ago, and your defences were ready. ' : ''}Your generals are organising the defence; check the Military tab to choose who leads it.${w.allies.defender.length ? ` ${w.allies.defender.map((x) => this.diplomacy.nations[x.iso]?.name).join(', ')} came to your aid.` : ''}` });
   },
   // ---------- Building your forces ----------
   protectorPower() {

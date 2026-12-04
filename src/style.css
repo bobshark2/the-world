@@ -499,9 +499,8 @@ a.link { color: #8ecae6; cursor: pointer; text-decoration: underline; text-decor
 button.small-btn { padding: 4px 10px; font-size: 12px; }
 
 /* Military */
-#dash-tabs .short { display: none; }
-body.mobile #dash-tabs .long { display: none; }
-body.mobile #dash-tabs .short { display: inline; }
+/* Eight tabs: short labels everywhere (full names in tooltips). */
+#dash-tabs .long { display: none; }
 .stat-bar { display: inline-block; width: 34px; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.1); margin: 0 4px 1px 3px; overflow: hidden; vertical-align: middle; }
 .stat-bar i { display: block; height: 100%; background: #8ecae6; }
 .gen-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; margin: 4px 0; }

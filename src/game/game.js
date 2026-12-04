@@ -14,6 +14,7 @@ import { Diplomacy, DIPLO_COSTS, TARGETED_LABELS, relationLabel, countryName, de
 import { BLOC, the, The } from './worldData.js';
 import { WarMethods } from './warfare.js';
 import { StaffMethods } from './staff.js';
+import { IntelMethods } from './intel.js';
 import {
   SEATS, createLegislator, billSupport, makeNoise, tally, whipCount,
   allocateSeats, startingPopularity, electionResult, reseat, petPolicy,
@@ -128,6 +129,7 @@ export class Game {
     this.advisor = { name: this.nameGen(), next: 6 };
     this.initMilitary();
     this.initStaff();
+    this.initIntel();
     this.history = [];
     this.record();
     this.log(`You took office as leader of ${country.name} for ${the(PARTY[leaderParty], 'name')}.`);
@@ -1367,6 +1369,7 @@ export class Game {
     this.stepMilitary();
     if (this.over) return;
     this.stepStaff();
+    this.stepIntel();
     this.stepCurrency();
     this.stepCycle();
     this.stepEvents();
@@ -1436,3 +1439,4 @@ export class Game {
 }
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(WarMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(StaffMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(IntelMethods));

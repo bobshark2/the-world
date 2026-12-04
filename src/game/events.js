@@ -1021,6 +1021,61 @@ const WORLD_EVENTS = {
       };
     },
   },
+  // ----- Intelligence -----
+  spyCaught: {
+    followUpOnly: true,
+    make(g, { iso, kind }) {
+      const d = D(g);
+      const n = d.nations[iso];
+      if (!n) return null;
+      const what = { spying: 'stealing military secrets', sabotage: 'planning to sabotage power stations and pipelines', unrest: 'running a network of fake news accounts to stir up protests', meddle: 'trying to meddle in your elections' }[kind];
+      return {
+        icon: '🕵️', title: `Spies from ${n.name} caught`,
+        text: `Your counter-intelligence officers have arrested agents working for ${n.name}. They were ${what}.`,
+        choices: [
+          { label: 'Go public and expel their diplomats', run: () => { d.nudge(iso, -20); n.expelledUntil = g.month + 6; H.scandal(g, -2); return `The story dominates the news. Voters rally behind you; ${n.name} expels your diplomats in return.`; } },
+          { label: 'Swap them quietly for prisoners they hold', run: () => { d.nudge(iso, -3); g.capital = Math.min(100, g.capital + 5); return 'A quiet exchange on a bridge at dawn. Nobody needs to know.'; } },
+          { label: 'Turn them into double agents', run: () => { if (rand() < 0.5 + (g.intel.chief ? (g.intel.chief.tradecraft - 5) * 0.06 : -0.2)) { n.intel = Math.min(100, n.intel + 25); return `It worked: they now feed you ${n.name}'s secrets.`; } d.nudge(iso, -10); return 'They played along, then vanished. It was worth a try.'; } },
+        ],
+      };
+    },
+  },
+  surveillance: {
+    cooldown: 72,
+    weight: (g) => (g.intel?.chief && g.approval < 45 && g.monthsToElection <= 12 && g.monthsToElection > 1 ? 0.25 : 0),
+    make(g) {
+      const s = g.intel.chief;
+      return {
+        icon: '📼', title: 'An offer from your spy chief',
+        text: `${s.name} comes to you privately. The agency could watch opposition leaders: their calls, their messages, their donors. "Nobody would ever know," they say.`,
+        choices: [
+          { label: 'Do it', run: () => {
+            for (const m of g.members) if (m.party !== g.leaderParty && rand() < 0.4) { m.known = true; m.relationship = Math.min(1, m.relationship + 0.1); }
+            g.campaign = Math.min(0.08, g.campaign + 0.02);
+            const leak = 0.25 + (12 - (s.discretion + (s.traits.includes('ghost') ? 3 : 0) - (s.traits.includes('cowboy') ? 3 : 0))) * 0.03;
+            if (rand() < leak) H.followUp(g, 'surveillanceLeak', 3 + Math.floor(rand() * 10));
+            return 'The files start arriving. You know what your rivals will do before they do it.';
+          } },
+          { label: 'Refuse, and remind them of the law', run: () => { s.loyalty = Math.max(1, s.loyalty - 1); return 'They nod, and never mention it again.'; } },
+          { label: `Refuse and fire ${s.name}`, run: () => { g.intel.chief = null; g.spymasterLeaves(s); return `${s.name} is gone. Appoint a new spy chief in the Intel tab.`; } },
+        ],
+      };
+    },
+  },
+  surveillanceLeak: {
+    followUpOnly: true,
+    make(g) {
+      return {
+        icon: '📰', title: 'Spying scandal',
+        text: 'A whistleblower has given journalists proof that your intelligence agency spied on opposition leaders on your orders. Outrage is everywhere.',
+        choices: [
+          { label: 'Deny everything', run: () => { if (rand() < 0.4) { H.scandal(g, 6); return 'The denial holds, barely.'; } H.scandal(g, 16); for (const m of g.members) if (m.party !== g.leaderParty) m.relationship = Math.max(-1, m.relationship - 0.25); return 'More documents come out. Your denial makes it worse.'; } },
+          { label: 'Blame the spy chief and fire them', run: () => { const s = g.intel.chief; g.intel.chief = null; H.scandal(g, 9); for (const m of g.members) if (m.party !== g.leaderParty) m.relationship = Math.max(-1, m.relationship - 0.12); return s ? `${s.name} takes the fall. Few believe you didn't know.` : 'Few believe you didn\'t know.'; } },
+          { label: 'Admit it and apologise', run: () => { H.scandal(g, 11); for (const m of g.members) if (m.party !== g.leaderParty) m.relationship = Math.max(-1, m.relationship - 0.08); g.capital = Math.max(0, g.capital - 20); return 'Your honesty is noted, but the damage is done.'; } },
+        ],
+      };
+    },
+  },
 };
 for (const [id, ev] of Object.entries(WORLD_EVENTS)) EVENTS[id] = ev;
 

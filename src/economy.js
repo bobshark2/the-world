@@ -111,6 +111,8 @@ export class Economy {
     this.groupApproval = Object.fromEntries(GROUP_KEYS.map((k) => [k, START_APPROVAL]));
     this.scandal = 0; // approval penalty that fades over time
     this.warMood = 0; // rallying round the flag (+) or war weariness (-), set by the game
+    this.agencyPct = 0.08; // intelligence agency, % of GDP (set by the game)
+    this.spyMood = 0; // home effects of foreign meddling (set by the game)
     this.draftMood = 0; // conscription and foreign bases (−), set by the game
     this.conscripts = 0; // extra people in uniform, out of the labour force
     this.groupBoost = Object.fromEntries(GROUP_KEYS.map((k) => [k, 0])); // event mood swings, fade over time
@@ -140,7 +142,7 @@ export class Economy {
     this.rating = ratingFor(creditRisk({ debtPct: stats.debtPct, deficitPct, inflation: this.inflation, growth: 2.5, gdpPerPerson: s.gdp / Math.max(1, s.population) }));
     this.debtPremium = PREMIUM[this.rating];
     const interestPct = (this.debt * (this.debtRate + this.debtPremium)) / 100 / s.gdp * 100;
-    const programPct = Math.max(2, ((income.total - this.blocDues) / s.gdp) * 100 - interestPct - (this.industryCost / s.gdp) * 100 + deficitPct);
+    const programPct = Math.max(2, ((income.total - this.blocDues) / s.gdp) * 100 - interestPct - (this.industryCost / s.gdp) * 100 - 0.08 + deficitPct);
     this.budget = startingBudget(programPct, MILITARY[stats.iso3]?.spend);
 
     this.start = { ...s, rates: { ...this.policy }, policy: { ...this.policy }, budget: { ...this.budget }, income, inflation: this.inflation };
@@ -188,7 +190,8 @@ export class Economy {
   }
   /** Yearly net payment into blocs' shared budgets (0 if you receive more than you pay). */
   get blocDues() { return this.diplomacy ? Math.max(0, -this.diplomacy.blocBudget(this)) : 0; }
-  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.interest + this.blocDues; }
+  get agencyCost() { return (this.gdp * (this.agencyPct || 0)) / 100; }
+  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.interest + this.blocDues + this.agencyCost; }
   get balance() { return this.income.total - this.spending; }
   get debtPct() { return (this.debt / this.gdp) * 100; }
   get treasury() { return -this.debt; }
@@ -375,6 +378,7 @@ export class Economy {
       - this.scandal
       + this.warMood
       + this.draftMood
+      + this.spyMood
       - (this.shutdown ? this.shutdown.penalty : 0);
     // Each income group adds its own view of its money and homes. Prices hurt the poor most.
     const pain = clamp(inflationPain, -8, 25);
