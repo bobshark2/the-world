@@ -10,7 +10,8 @@ import { GROUPS } from './society.js';
 import { FREQUENCY } from './events.js';
 import { SECTORS } from './sectors.js';
 import { ANCHORS } from './currency.js';
-import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, relationLabel, relationColor } from './diplomacy.js';
+import { the, The } from './worldData.js';
+import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
 import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,11 +31,13 @@ let openPrompt = null;
 let hooks = {};
 
 // ---------- Modal ----------
-function modal(html, { wide = false } = {}) {
+function modal(html, { wide = false, keepScroll = false } = {}) {
   $('toast')?.classList.remove('show');
   const root = $('modal');
+  const before = keepScroll && !root.hidden ? [root.scrollTop, root.firstElementChild?.scrollTop ?? 0] : null;
   root.innerHTML = `<div class="modal-card ${wide ? 'wide' : ''}">${html}</div>`;
   root.hidden = false;
+  if (before) { root.scrollTop = before[0]; root.firstElementChild.scrollTop = before[1]; }
   return root;
 }
 function closeModal() {
@@ -456,7 +459,7 @@ function forcedRateNote(g) {
   }
   if (cur.regime === 'union') return `<div class="note">Your country uses the ${ANCHORS[cur.anchor]}, so interest rates follow the ${bankName} (${anchorRate.toFixed(2)}%).</div>`;
   const extra = g.bank.rate - anchorRate;
-  return `<div class="note">The ${esc(cur.name)} is fixed to the ${ANCHORS[cur.anchor]}, so the bank must follow the ${bankName} (${anchorRate.toFixed(2)}%), plus ${extra.toFixed(2)} points${cur.defense ? ' (raised to defend the currency)' : ''}. To set your own rates, let the currency float.</div>`;
+  return `<div class="note">${esc(The(cur, 'name'))} is fixed to the ${ANCHORS[cur.anchor]}, so the bank must follow the ${bankName} (${anchorRate.toFixed(2)}%), plus ${extra.toFixed(2)} points${cur.defense ? ' (raised to defend the currency)' : ''}. To set your own rates, let the currency float.</div>`;
 }
 
 function currencyBox(g) {
@@ -550,8 +553,10 @@ function renderWorld() {
     ${row('Tariff income', `${money(rev)}/yr (${pct((rev / e.gdp) * 100, 2)} of GDP)`)}
     ${row('Share of imports paying tariffs', pct(d.tariffBase(p) * 100, 0))}
     <div class="muted small">Trade deals and blocs remove tariffs between members. More trade lifts output a little; tariffs protect factories and farms but make imports dearer.</div>
-    <div class="section">Your blocs</div>
-    ${d.blocs.length ? d.blocs.map((b) => `<div class="bloc"><b>${esc(b.name)}</b> <span class="muted small">${b.members.length} members · ${b.kind}</span><div class="muted small">${esc(b.blurb)}</div></div>`).join('') : '<div class="muted small">Your country belongs to no blocs.</div>'}
+    <div class="section">Your blocs and alliances</div>
+    ${blocsHtml(g)}
+    <div class="section">Join a bloc</div>
+    ${joinHtml(g)}
     <div class="section">Main trading partners</div>
     ${nationRows(partners, d)}
     <div class="section">Closest friends</div>
@@ -569,7 +574,187 @@ function renderWorld() {
   const body = $('dash-body');
   body.querySelector('[data-act="map"]').addEventListener('click', toggleMap);
   body.querySelector('[data-act="summit"]').addEventListener('click', () => { const msg = g.hostSummit(); if (msg) toast(msg); render(); });
-  body.querySelectorAll('tr[data-iso]').forEach((tr) => tr.addEventListener('click', () => hooks.selectIso?.(tr.dataset.iso)));
+  body.querySelectorAll('[data-iso]').forEach((el) => el.addEventListener('click', () => hooks.selectIso?.(el.dataset.iso)));
+  bindBlocs(body);
+}
+
+// ---- Blocs and alliances ----
+const benefitChips = (k) => describeBenefits(k).map((x) => `<span class="tag">${esc(x)}</span>`).join('');
+const nameLinks = (list) => list.map((n) => `<a class="link" data-iso="${n.iso}">${esc(n.name)}</a>`).join(', ');
+
+function blocsHtml(g) {
+  const d = g.diplomacy;
+  const e = g.economy;
+  const net = d.blocBudget(e);
+  const rows = d.blocs.map((b) => {
+    const exit = d.exits.find((x) => x.id === b.id);
+    const members = b.members.filter((m) => d.nations[m]).map((m) => d.nations[m]);
+    const head = `<div class="bloc-head"><b>${esc(b.name)}</b>${b.custom ? ' <span class="badge">Yours</span>' : ''} <span class="muted small">${b.members.length} member${b.members.length === 1 ? '' : 's'}</span></div>
+      <div>${benefitChips(b.benefits)}</div>`;
+    let body = '';
+    if (b.custom) {
+      body = `<div class="muted small">${members.length ? `Members: ${nameLinks(members)}` : 'No other members yet: invite some.'}</div>
+        <div class="btns"><button class="primary" data-bloc="invite" data-id="${b.id}">Invite countries</button>
+        <button class="secondary" data-bloc="reform" data-id="${b.id}" ${g.capital >= DIPLO_COSTS.reform ? '' : 'disabled'}>Change terms (⚡${DIPLO_COSTS.reform})</button>
+        <button class="danger" data-bloc="dissolve" data-id="${b.id}">Dissolve</button></div>`;
+    } else if (exit) {
+      body = `<div class="note bad">Leaving in ${exit.at - g.month} months.</div>`;
+    } else {
+      body = `<div class="muted small">${esc(b.blurb)}</div>
+        <div class="btns"><button class="secondary" data-bloc="leave" data-id="${b.id}" ${g.capital >= DIPLO_COSTS.leave ? '' : 'disabled'}>Leave ${esc(the(b))} (⚡${DIPLO_COSTS.leave})</button></div>`;
+    }
+    return `<div class="bloc">${head}${body}</div>`;
+  }).join('');
+  const short = Math.max(0, 2 - e.budget.defence);
+  return `${rows || '<div class="muted small">Your country belongs to no blocs.</div>'}
+    ${net ? row(net > 0 ? 'Money from shared budgets' : 'Net payments to shared budgets', `<span class="${net > 0 ? 'good' : 'bad'}">${money(Math.abs(net))}/yr (${pct((Math.abs(net) / e.gdp) * 100, 2)} of GDP)</span>`) : ''}
+    ${d.migration ? row('Free movement', `<span>${d.migration > 0 ? '+' : '−'}${compact(Math.abs(d.migration * e.population))} people a year</span>`) : ''}
+    ${short && d.blocs.some((b) => b.benefits?.defence) ? `<div class="note bad">Defence allies expect 2% of GDP on defence; you spend ${pct(e.budget.defence, 1)}. It hurts relations with them (Budget tab).</div>` : ''}
+    <div class="btns"> <button class="secondary" data-bloc="found" ${g.capital >= DIPLO_COSTS.found ? '' : 'disabled'}>➕ Found an alliance (⚡${DIPLO_COSTS.found})</button></div>`;
+}
+
+function joinHtml(g) {
+  const list = g.blocStatus().filter((x) => !x.member);
+  if (g.diplomacy.mode === 'equal') return '<div class="muted small">There are no blocs in an Equal world. Found your own alliance instead.</div>';
+  return list.map(({ b, app, ready, can, objectors, blocked }) => {
+    let status;
+    if (ready) {
+      status = `<div class="note good">Talks are complete. Ask the country:</div>
+        <div class="btns"><button class="primary" data-bloc="ratify" data-how="vote" data-id="${b.id}">Legislature vote (about ${g.treatyEstimate(b.benefits, 1)} yes)</button>
+        <button class="secondary" data-bloc="ratify" data-how="referendum" data-id="${b.id}">Referendum</button></div>`;
+    } else if (app) {
+      const done = Math.min(1, (g.month - app.start) / (app.end - app.start));
+      status = `<div class="progress"><i style="width:${Math.round(done * 100)}%"></i></div>
+        <div class="muted small">Talks: ${Math.max(0, app.end - g.month)} months to go.
+        ${objectors.length ? `<span class="bad">${blocked ? 'Blocked by' : 'Opposed by'} ${nameLinks(objectors.slice(0, 6))}${objectors.length > 6 ? ` and ${objectors.length - 6} more` : ''}.</span> Improve relations with them (visits, aid) before talks end.` : 'Every member is on board so far.'}</div>
+        <div class="btns"><button class="secondary" data-bloc="withdraw" data-id="${b.id}">Withdraw</button></div>`;
+    } else {
+      status = `<div class="btns"><button class="secondary" data-bloc="apply" data-id="${b.id}" ${can.ok && g.capital >= DIPLO_COSTS.apply ? '' : 'disabled'}>Apply (⚡${DIPLO_COSTS.apply})</button>
+        ${can.ok ? (objectors.length ? `<span class="muted small">Would be opposed by ${nameLinks(objectors.slice(0, 4))}${objectors.length > 4 ? '…' : ''}</span>` : `<span class="muted small">Talks take ${b.joining.months} months.</span>`) : `<span class="muted small">${esc(can.why)}</span>`}</div>`;
+    }
+    return `<div class="bloc"><div class="bloc-head"><b>${esc(b.name)}</b> <span class="muted small">${b.members.length} members</span></div><div>${benefitChips(b.benefits)}</div>${status}</div>`;
+  }).join('');
+}
+
+function bindBlocs(root) {
+  root.querySelectorAll('[data-bloc]').forEach((btn) => btn.addEventListener('click', () => {
+    const { bloc: act, id, how } = btn.dataset;
+    const g = game;
+    if (act === 'found') return allianceForm(null);
+    if (act === 'reform') return allianceForm(g.diplomacy.member(id));
+    if (act === 'invite') return invitePicker(id);
+    if (act === 'leave') return leaveDialog(id);
+    let msg = null;
+    if (act === 'apply') msg = g.applyToBloc(id);
+    if (act === 'withdraw') msg = g.withdrawApplication(id);
+    if (act === 'ratify') msg = g.ratifyJoin(id, how);
+    if (act === 'dissolve') {
+      const b = g.diplomacy.member(id);
+      return confirmDialog(`Dissolve ${the(b, 'name')}?`, 'Every member loses the benefits, and they will be disappointed.', 'Dissolve', true, () => g.leaveBloc(id));
+    }
+    if (msg && !g.prompts.length) toast(msg);
+    render();
+  }));
+}
+
+function confirmDialog(title, text, yes, danger, run) {
+  const prev = speed;
+  setSpeed(0);
+  const m = modal(`<h2>${esc(title)}</h2><p>${esc(text)}</p>
+    <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button><button class="${danger ? 'danger' : 'primary'}" data-act="yes">${esc(yes)}</button></div>`);
+  m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+  m.querySelector('[data-act="yes"]').addEventListener('click', () => {
+    closeModal();
+    const msg = run();
+    if (msg && !game.prompts.length) toast(msg);
+    setSpeed(prev);
+    render();
+  });
+}
+
+function leaveDialog(id) {
+  const g = game;
+  const b = g.diplomacy.member(id);
+  const prev = speed;
+  setSpeed(0);
+  const months = id === 'EU' ? 24 : 6;
+  const m = modal(`<h2>Leave ${esc(the(b, 'name'))}?</h2>
+    <p>You lose ${esc(describeBenefits(b.benefits).join(', ').toLowerCase())}. Members will be upset. If they still like you when you go, they'll offer a basic trade deal.
+    Leaving takes ${months} months once approved.</p>
+    <p class="muted small">Costs ⚡${DIPLO_COSTS.leave}. The legislature would vote about ${g.treatyEstimate(b.benefits, -1)} to ${SEATS - g.treatyEstimate(b.benefits, -1)} in favour; a referendum is up to voters.</p>
+    <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button>
+      <button class="secondary" data-act="ref">Hold a referendum</button>
+      <button class="danger" data-act="vote">Legislature vote</button></div>`);
+  const go = (how) => { closeModal(); const msg = g.leaveBloc(id, how); if (msg && !g.prompts.length) toast(msg); setSpeed(prev); render(); };
+  m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+  m.querySelector('[data-act="ref"]').addEventListener('click', () => go('referendum'));
+  m.querySelector('[data-act="vote"]').addEventListener('click', () => go('vote'));
+}
+
+/** Found an alliance (b = null) or change an existing one's terms. */
+function allianceForm(b) {
+  const g = game;
+  const prev = speed;
+  setSpeed(0);
+  const k = { trade: null, defence: false, movement: false, currency: false, dues: 0, ...(b?.benefits || {}) };
+  let name = b?.name || '';
+  let short = b?.short || '';
+  const otherCustoms = g.diplomacy.customsUnion && g.diplomacy.customsUnion !== b;
+  const draw = () => {
+    const est = g.treatyEstimate(k, 1);
+    const m = modal(`
+      <h2>${b ? `Change the terms of ${esc(the(b, 'name'))}` : 'Found an alliance'}</h2>
+      ${b ? '' : `<label class="field">Name <input type="text" name="name" maxlength="48" value="${esc(name)}" placeholder="e.g. Northern Pact" /></label>
+      <label class="field">Short name <input type="text" name="short" maxlength="10" value="${esc(short)}" placeholder="e.g. NP" /></label>`}
+      <div class="setting"><div class="setting-label">${ALLIANCE_BENEFITS.trade.label}</div>
+        ${ALLIANCE_BENEFITS.trade.options.map(([v, l]) => `<label class="radio"><input type="radio" name="trade" value="${v ?? ''}" ${k.trade === v ? 'checked' : ''} ${v === 'customs' && otherCustoms ? 'disabled' : ''}/> ${l}</label>`).join('')}
+        <div class="muted small">${ALLIANCE_BENEFITS.trade.blurb}${otherCustoms ? ` You are already in ${esc(the(g.diplomacy.customsUnion))}, so a customs union isn't possible.` : ''}</div></div>
+      ${['defence', 'movement', 'currency'].map((key) => `<div class="setting"><label class="radio"><input type="checkbox" name="${key}" ${k[key] ? 'checked' : ''}/> <b>${ALLIANCE_BENEFITS[key].label}</b></label><div class="muted small">${ALLIANCE_BENEFITS[key].blurb}</div></div>`).join('')}
+      <div class="setting"><div class="setting-label">${ALLIANCE_BENEFITS.dues.label}</div>
+        ${ALLIANCE_BENEFITS.dues.options.map(([v, l]) => `<label class="radio"><input type="radio" name="dues" value="${v}" ${k.dues === v ? 'checked' : ''}/> ${l}</label>`).join('')}
+        <div class="muted small">${ALLIANCE_BENEFITS.dues.blurb}</div></div>
+      <p class="muted small">The legislature must approve${b ? ' the new terms' : ' the charter'}: about <b>${est}</b> of ${SEATS} would vote yes. Costs ⚡${b ? DIPLO_COSTS.reform : DIPLO_COSTS.found}.${b ? ' Members who dislike the new terms may walk out.' : ''}</p>
+      <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button><button class="primary" data-act="yes" ${b || (name.trim() && short.trim()) ? '' : 'disabled'}>${b ? 'Put to a vote' : 'Found it'}</button></div>`, { wide: true, keepScroll: true });
+    m.querySelector('[name="name"]')?.addEventListener('input', (ev) => { name = ev.target.value; if (!short || short === initials(name.slice(0, -1))) short = initials(name); m.querySelector('[name="short"]').value = short; m.querySelector('[data-act="yes"]').disabled = !(name.trim() && short.trim()); });
+    m.querySelector('[name="short"]')?.addEventListener('input', (ev) => { short = ev.target.value; m.querySelector('[data-act="yes"]').disabled = !(name.trim() && short.trim()); });
+    m.querySelectorAll('[name="trade"]').forEach((r) => r.addEventListener('change', () => { k.trade = r.value || null; draw(); }));
+    m.querySelectorAll('[name="dues"]').forEach((r) => r.addEventListener('change', () => { k.dues = +r.value; draw(); }));
+    for (const key of ['defence', 'movement', 'currency']) m.querySelector(`[name="${key}"]`).addEventListener('change', (ev) => { k[key] = ev.target.checked; draw(); });
+    m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+    m.querySelector('[data-act="yes"]').addEventListener('click', () => {
+      closeModal();
+      const benefits = { trade: k.trade, defence: k.defence, movement: k.movement, currency: k.currency, dues: k.dues };
+      const msg = b ? g.reformAlliance(b.id, benefits) : g.foundAlliance({ name: name.trim(), short: short.trim(), benefits });
+      if (msg && !g.prompts.length) toast(msg);
+      setSpeed(prev);
+      render();
+    });
+  };
+  draw();
+}
+const initials = (s) => s.split(/\s+/).filter((w) => w && !/^(of|the|and|for)$/i.test(w)).map((w) => w[0].toUpperCase()).join('').slice(0, 6);
+
+function invitePicker(id) {
+  const g = game;
+  const d = g.diplomacy;
+  const b = d.member(id);
+  const prev = speed;
+  setSpeed(0);
+  const draw = () => {
+    const list = Object.values(d.nations).filter((n) => !n.territory && !b.members.includes(n.iso))
+      .map((n) => ({ n, ...d.joinChance(b, n.iso) })).filter((x) => !x.why)
+      .sort((a, c) => c.chance * Math.log10(c.n.gdp) - a.chance * Math.log10(a.n.gdp)).slice(0, 20);
+    const m = modal(`<h2>Invite countries to ${esc(the(b, 'name'))}</h2>
+      <p class="muted small">Best prospects, by their chance of saying yes. Each invitation costs ⚡${DIPLO_COSTS.invite} (you have ${Math.floor(g.capital)}); they answer within a couple of months. You can also invite any country from its panel on the globe.</p>
+      <table class="group-table"><thead><tr><th>Country</th><th>Relations</th><th>Chance</th><th></th></tr></thead><tbody>
+      ${list.map(({ n, chance }) => `<tr><td>${esc(n.name)}</td><td>${relSpan(n.relation)}</td><td>${Math.round(chance * 100)}%</td>
+        <td>${n.invite ? '<span class="muted small">Invited</span>' : `<button class="secondary small-btn" data-inv="${n.iso}" ${g.capital >= DIPLO_COSTS.invite ? '' : 'disabled'}>Invite</button>`}</td></tr>`).join('')}
+      </tbody></table>
+      <div class="modal-actions"><button class="primary" data-act="done">Done</button></div>`, { wide: true, keepScroll: true });
+    m.querySelectorAll('[data-inv]').forEach((btn) => btn.addEventListener('click', () => { g.inviteToAlliance(id, btn.dataset.inv); draw(); }));
+    m.querySelector('[data-act="done"]').addEventListener('click', () => { closeModal(); setSpeed(prev); render(); });
+  };
+  draw();
 }
 
 /** Diplomacy section for another country's info panel. */
@@ -578,6 +763,11 @@ export function diplomacyHtml(iso) {
   const d = game.diplomacy;
   const n = d.nations[iso];
   if (!n) return '';
+  if (n.territory) {
+    return `<div class="section">Relations</div>
+      ${row('Share of your trade', pct(d.shareOf(iso, game.economy.policy) * 100, 2))}
+      <div class="muted small">A territory of ${esc(n.territory)}: its foreign affairs are handled by ${esc(n.territory)}.</div>`;
+  }
   const leader = d.leader(iso);
   const blocs = d.blocs.filter((b) => b.members.includes(iso));
   const theirBlocs = d.blocsOf(iso).filter((b) => !blocs.some((x) => x.id === b.id));
@@ -589,7 +779,7 @@ export function diplomacyHtml(iso) {
     ${row('Relations', relSpan(n.relation))}
     ${row('Share of your trade', pct(share * 100, share < 0.01 ? 2 : 1))}
     ${row('Trade', tradeStatus(d, n))}
-    ${blocs.length ? row('Blocs you share', blocs.map((b) => b.short).join(', ')) : ''}
+    ${blocs.length ? row('Blocs you share', blocs.map((b) => esc(b.short)).join(', ')) : ''}
     ${theirBlocs.length ? row('Their other blocs', theirBlocs.map((b) => b.short).join(', ')) : ''}
     ${n.pending ? '<div class="muted small">⏳ Waiting for their response to your last move.</div>' : ''}
     <div class="btns diplo">${actions.map((a) => `<button class="${a.danger ? 'danger' : 'secondary'}" data-diplo="${a.id}" ${a.ok ? '' : 'disabled'} title="${esc(a.why || a.blurb)}">${esc(a.label)}${a.cost ? ` ⚡${a.cost}` : ''}</button>`).join('')}</div>
@@ -646,6 +836,7 @@ function renderBudget() {
     ${BUDGET.map((b) => row(b.label, `${pct(e.budget[b.key], 2)} · ${money((e.gdp * e.budget[b.key]) / 100)}/yr`)).join('')}
     ${e.subsidyCost ? row('First-time buyer subsidy', `${money(e.subsidyCost)}/yr`) : ''}
     ${e.industryCost ? row('Farm subsidies & industrial policy', `${money(e.industryCost)}/yr`) : ''}
+    ${e.blocDues ? row('Net payments to shared bloc budgets', `${money(e.blocDues)}/yr`) : ''}
     ${row('Interest on the debt', `${money(e.interest)}/yr`)}
     ${row('<b>Total spending</b>', `<b>${money(e.spending, 2)}/yr</b>`)}
     ${healthShort ? `<div class="note bad">Healthcare is underfunded for a ${POLICY.healthcare.levels[e.policy.healthcare].toLowerCase()} system (needs about ${pct(e.healthNeed, 2)} of GDP). Voters notice.</div>` : ''}
@@ -654,6 +845,8 @@ function renderBudget() {
     ${inc.byTax.topTax ? row(`Top earners surcharge (${pct(e.policy.topTax, 0)})`, `${money(inc.byTax.topTax)}/yr`) : ''}
     ${row(`Property tax (${e.policy.propertyTax.toFixed(1)}%)`, `${money(inc.byTax.propertyTax || 0)}/yr`)}
     ${inc.byTax.carbonTax ? row('Carbon tax', `${money(inc.byTax.carbonTax)}/yr`) : ''}
+    ${inc.byTax.tariffs ? row('Tariffs', `${money(inc.byTax.tariffs)}/yr`) : ''}
+    ${inc.byTax.blocFunds ? row('Money from shared bloc budgets', `${money(inc.byTax.blocFunds)}/yr`) : ''}
     ${row('<b>Tax income</b>', `<b>${money(inc.total, 2)}/yr</b>`)}
     <div class="section">Balance</div>
     ${row('Budget balance', `<span class="${e.balance >= 0 ? 'good' : 'bad'}">${money(e.balance, 2)}/yr (${pct((e.balance / e.gdp) * 100)} of GDP)</span>`)}
@@ -1005,7 +1198,7 @@ function showPrompt(p) {
       <p>The legislature passed a bill from the <b style="color:${sp.color}">${sp.name}</b>, ${p.result.yes}–${p.result.no}:</p>
       <ul><li>${esc(p.line)}</li></ul>
       ${partyBreakdown(p.result)}
-      <p class="muted small">Sign it into law, or veto it. A veto can be overridden with 67 votes, and the ${sp.short} won't like it.</p>
+      <p class="muted small">Sign it into law, or veto it. A veto can be overridden with 67 votes, and ${the(sp)} won't like it.</p>
       <div class="modal-actions"><button class="danger" data-act="veto">Veto</button><button class="primary" data-act="sign">Sign into law</button></div>`;
     wire = (root) => {
       root.querySelector('[data-act="sign"]').addEventListener('click', () => { game.sign(p); done(); });

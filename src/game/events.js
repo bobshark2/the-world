@@ -5,6 +5,8 @@
 // A choice's `run(g)` applies its effects and returns the outcome text.
 import { PARTIES, PARTY, partyBase } from './policies.js';
 import { money, fxRate } from '../format.js';
+import { BLOC, the, The } from './worldData.js';
+import { describeBenefits } from './diplomacy.js';
 import { isOilProducer, oilRents } from './sectors.js';
 
 const rand = Math.random;
@@ -503,10 +505,10 @@ export const EVENTS = {
       const leave = () => { for (const m of movers) { m.party = target.id; m.relationship = -0.3; } };
       return {
         icon: '🚪', title: 'Defections',
-        text: `${movers.length} members of your party (${names}) are threatening to cross the floor to the ${target.name}.`,
+        text: `${movers.length} members of your party (${names}) are threatening to cross the floor to ${the(target, 'name')}.`,
         choices: [
-          { label: 'Let them go', run: () => { leave(); return `${names} joined the ${target.name}.`; } },
-          { label: 'Try to win them back', run: () => { g.capital = Math.max(0, g.capital - 15); if (rand() < 0.6) { for (const m of movers) m.relationship = 0.2; return 'After long meetings, they agree to stay.'; } leave(); return `They left anyway, for the ${target.name}.`; } },
+          { label: 'Let them go', run: () => { leave(); return `${names} joined ${the(target, 'name')}.`; } },
+          { label: 'Try to win them back', run: () => { g.capital = Math.max(0, g.capital - 15); if (rand() < 0.6) { for (const m of movers) m.relationship = 0.2; return 'After long meetings, they agree to stay.'; } leave(); return `They left anyway, for ${the(target, 'name')}.`; } },
         ],
       };
     },
@@ -520,7 +522,7 @@ export const EVENTS = {
       H.popularity(g, party.id, 1.15);
       return {
         icon: '🎙️', title: 'A rival party has a new leader',
-        text: `The ${party.name} has chosen ${leader} as its new leader, and their poll numbers are up.`,
+        text: `${The(party, 'name')} has chosen ${leader} as its new leader, and their poll numbers are up.`,
         choices: [
           { label: 'Welcome the new leader', run: () => { for (const m of g.members) if (m.party === party.id) m.relationship = Math.min(1, m.relationship + 0.15); return `You congratulate ${leader}. Their members appreciate it.`; } },
           { label: 'Go on the attack', run: () => { if (rand() < 0.5) { H.popularity(g, party.id, 0.93); return `Your attacks land: ${leader}'s honeymoon is short.`; } H.scandal(g, 2); return 'The attacks look petty and backfire.'; } },
@@ -615,19 +617,27 @@ export const EVENTS = {
 
 // ---------- The world ----------
 const D = (g) => g.diplomacy;
+/** Independent countries only (territories have no foreign policy of their own). */
+const states = (g) => Object.values(g.diplomacy.nations).filter((n) => !n.territory);
 /** A trading partner you don't have free trade with (bigger shares more likely). */
 function pickPartner(g, test = () => true, k = 25) {
   const d = D(g);
-  const list = d.partners(g.economy.policy, k).filter((n) => !d.freeTrade(n) && !n.sanctioned && !n.sanctionsUs && test(n));
+  const list = d.partners(g.economy.policy, k).filter((n) => !n.territory && !d.freeTrade(n) && !n.sanctioned && !n.sanctionsUs && test(n));
   if (!list.length) return null;
   let r = rand() * list.reduce((a, n) => a + n.share, 0);
   for (const n of list) if ((r -= n.share) < 0) return n;
   return list[0];
 }
-const who = (g, iso) => { const u = D(g).unionOf(iso); return u ? `the ${u.name}` : D(g).nations[iso].name; };
+const who = (g, iso) => { const u = D(g).unionOf(iso); return u ? `${the(u, 'name')}` : D(g).nations[iso].name; };
 const Who = (g, iso) => { const s = who(g, iso); return s[0].toUpperCase() + s.slice(1); };
 function setTheirTariff(g, iso, level) { for (const x of D(g).group(iso)) D(g).nations[x].theirTariff = level; }
 function nudgeGroup(g, iso, by) { for (const x of D(g).group(iso)) D(g).nudge(x, by); }
+/** Real blocs that would like you to join. */
+function inviters(g) {
+  const d = D(g);
+  return Object.values(BLOC).filter((b) => !b.benefits.defence && d.canApply(b.id, g.country.stats).ok
+    && !d.blocked(b.id) && b.members.reduce((a, m) => a + (d.nations[m]?.relation ?? 0), 0) / b.members.length > 30);
+}
 const poorer = (g, n, f = 0.6) => n.stats.gdp / Math.max(1, n.stats.population) < f * g.economy.gdp / Math.max(1, g.country.stats.population);
 
 const WORLD_EVENTS = {
@@ -643,13 +653,13 @@ const WORLD_EVENTS = {
       const share = d.shareOf(n.iso, g.economy.policy);
       H.growth(g, -Math.min(1.5, 10 * share * (g.economy.currency?.exports ?? 0.3)), 12);
       H.sector(g, 'manufacturing', -3, 12);
-      const locked = !!d.customsUnion;
+      const locked = !!d.tradeLocked;
       return {
         icon: '📦', title: `${Who(g, n.iso)} slaps tariffs on your goods`,
         text: `${Who(g, n.iso)} has put 25% tariffs on imports from your country, saying your trade is unfair. About ${Math.round(share * 100)}% of your trade is with them. Exporters are alarmed.`,
         choices: [
           locked
-            ? { label: `Ask the ${d.customsUnion.short} to hit back`, run: () => { if (rand() < 0.6) { for (const x of d.group(n.iso)) { d.nations[x].tariff = Math.max(d.nations[x].tariff, 2); d.nations[x].pending = { kind: 'untariff', at: g.month + 12 }; } H.relate(g, ['national'], 0.1); return `The ${d.customsUnion.short} answers with tariffs of its own.`; } return `The ${d.customsUnion.short} decides not to escalate.`; } }
+            ? { label: `Ask ${the(d.tradeLocked)} to hit back`, run: () => { if (rand() < 0.6) { for (const x of d.group(n.iso)) { d.nations[x].tariff = Math.max(d.nations[x].tariff, 2); d.nations[x].pending = { kind: 'untariff', at: g.month + 12 }; } H.relate(g, ['national'], 0.1); return `${The(d.tradeLocked)} answers with tariffs of its own.`; } return `${The(d.tradeLocked)} decides not to escalate.`; } }
             : { label: 'Retaliate with 25% tariffs', run: () => { for (const x of d.group(n.iso)) { d.nations[x].tariff = Math.max(d.nations[x].tariff, 2); d.nations[x].pending = { kind: 'untariff', at: g.month + 12 }; } nudgeGroup(g, n.iso, -6); H.prices(g, 0.4, 12); H.relate(g, ['national', 'workers'], 0.1); H.scandal(g, -1); return 'You hit back. Voters like the show of strength; importers do not.'; } },
           { label: 'Negotiate', run: () => { for (const x of d.group(n.iso)) d.nations[x].pending = { kind: 'untariff', at: g.month + 3 }; nudgeGroup(g, n.iso, 4); H.relate(g, ['national'], -0.1); return 'Talks begin. They may lift the tariffs in a few months.'; } },
           { label: 'Take the hit', run: () => { H.relate(g, ['national'], -0.15); return 'You do nothing for now. Exporters look for other markets.'; } },
@@ -682,11 +692,11 @@ const WORLD_EVENTS = {
   },
   refugees: {
     cooldown: 60,
-    weight: (g) => (Object.values(D(g).nations).some((n) => n.neighbor && poorer(g, n, 0.35)) ? 0.1 : 0.03),
+    weight: (g) => (states(g).some((n) => n.neighbor && poorer(g, n, 0.35)) ? 0.1 : 0.03),
     make(g) {
       const d = D(g);
-      const near = Object.values(d.nations).filter((n) => n.neighbor && poorer(g, n, 0.35));
-      const n = near.length ? pickOne(near) : pickOne(Object.values(d.nations).filter((x) => poorer(g, x, 0.35)));
+      const near = states(g).filter((n) => n.neighbor && poorer(g, n, 0.35));
+      const n = near.length ? pickOne(near) : pickOne(states(g).filter((x) => poorer(g, x, 0.35)));
       if (!n) return null;
       const cause = pickOne(['a civil war', 'a famine', 'political violence', 'a devastating earthquake']);
       const size = Math.round((5 + rand() * 40) * Math.max(1, g.country.stats.population / 2e7)) * 1000;
@@ -706,7 +716,7 @@ const WORLD_EVENTS = {
     weight: () => 0.12,
     make(g) {
       const d = D(g);
-      const list = Object.values(d.nations).filter((n) => poorer(g, n) && !n.sanctioned && n.relation > -40 && n.gdp < g.economy.gdp);
+      const list = states(g).filter((n) => poorer(g, n) && !n.sanctioned && n.relation > -40 && n.gdp < g.economy.gdp);
       if (!list.length) return null;
       const n = list.sort((a, b) => b.relation - a.relation + 30 * (rand() - 0.5))[0];
       const what = pickOne(['floods', 'a drought', 'a cyclone', 'a cholera outbreak', 'a failed harvest']);
@@ -728,10 +738,10 @@ const WORLD_EVENTS = {
     weight: (g) => (g.diplomacy.mode === 'realism' ? 0.08 : 0.04),
     make(g) {
       const d = D(g);
-      const allies = Object.values(d.nations).filter((n) => n.relation > 40 && n.gdp > 0.3 * g.economy.gdp);
+      const allies = states(g).filter((n) => n.relation > 40 && n.gdp > 0.3 * g.economy.gdp);
       if (!allies.length) return null;
       const ally = pickOne(allies);
-      const targets = Object.values(d.nations).filter((n) => !n.sanctioned && n.iso !== ally.iso && d.between(ally.iso, n.iso) <= -25 && !d.sharesBloc(n.iso, ['customs']));
+      const targets = states(g).filter((n) => !n.sanctioned && n.iso !== ally.iso && d.between(ally.iso, n.iso) <= -25 && !d.sharesBloc(n.iso, ['customs']));
       const t = targets.length ? pickOne(targets) : null;
       if (!t) return null;
       const share = d.shareOf(t.iso, g.economy.policy);
@@ -751,7 +761,7 @@ const WORLD_EVENTS = {
     weight: () => 0.1,
     make(g) {
       const d = D(g);
-      const hosts = Object.values(d.nations).filter((n) => n.relation > 10 && n.gdp > 0.2 * g.economy.gdp);
+      const hosts = states(g).filter((n) => n.relation > 10 && n.gdp > 0.2 * g.economy.gdp);
       if (!hosts.length) return null;
       const host = pickOne(hosts);
       const topic = pickOne(['climate change', 'global trade', 'pandemic preparedness', 'regional security', 'debt relief for poorer countries']);
@@ -771,7 +781,7 @@ const WORLD_EVENTS = {
     weight: () => 0.08,
     make(g) {
       const d = D(g);
-      const list = d.partners(g.economy.policy, 30).filter((n) => n.relation > -30 && !n.sanctioned);
+      const list = d.partners(g.economy.policy, 30).filter((n) => !n.territory && n.relation > -30 && !n.sanctioned);
       if (!list.length) return null;
       const n = d.nations[pickOne(list).iso];
       const leader = d.leader(n.iso);
@@ -792,7 +802,7 @@ const WORLD_EVENTS = {
     weight: () => 0.12,
     make(g) {
       const d = D(g);
-      const n = d.nations[pickOne(d.partners(g.economy.policy, 20)).iso];
+      const n = d.nations[pickOne(d.partners(g.economy.policy, 20).filter((x) => !x.territory)).iso];
       const old = d.leader(n.iso);
       const leader = d.newLeader(n.iso);
       const shift = Math.round((rand() - 0.5) * 30);
@@ -805,6 +815,97 @@ const WORLD_EVENTS = {
         choices: [
           { label: 'Call to congratulate', run: () => { d.nudge(n.iso, 5); return `You call ${leader.name} to offer your congratulations.`; } },
           { label: 'Say nothing', run: () => 'You let the moment pass.' },
+        ],
+      };
+    },
+  },
+  // ----- Blocs and alliances -----
+  blocInvite: {
+    cooldown: 60,
+    weight: (g) => (inviters(g).length ? 0.06 : 0),
+    make(g) {
+      const list = inviters(g);
+      if (!list.length) return null;
+      const b = pickOne(list);
+      const d = D(g);
+      return {
+        icon: '🤝', title: `${The(b)} invites you to join`,
+        text: `Members of ${the(b, 'name')} have suggested your country should join them. (${describeBenefits(b.benefits).join(', ')}.) Talks would go faster than usual.`,
+        choices: [
+          { label: 'Start talks', run: () => { d.apply(b.id, g.month); const a = d.applications.find((x) => x.id === b.id); a.end = g.month + Math.ceil(b.joining.months / 2); return `Talks to join ${the(b, 'name')} begin. See the World tab.`; } },
+          { label: 'Thank them, but decline', run: () => { for (const m of b.members) d.nudge(m, -2); return 'You politely decline.'; } },
+        ],
+      };
+    },
+  },
+  joinRequest: {
+    cooldown: 24,
+    weight: (g) => (D(g).blocs.some((b) => b.custom) ? 0.12 : 0),
+    make(g) {
+      const d = D(g);
+      const mine = d.blocs.filter((b) => b.custom);
+      const b = pickOne(mine);
+      const keen = states(g).filter((n) => !b.members.includes(n.iso) && !n.invite && n.relation > 20 && !d.joinChance(b, n.iso).why && d.joinChance(b, n.iso).chance > 0.5);
+      if (!keen.length) return null;
+      const n = keen.sort((x, y) => y.gdp - x.gdp + (rand() - 0.5) * x.gdp)[0];
+      return {
+        icon: '📨', title: `${n.name} wants to join ${the(b)}`,
+        text: `${n.name} has asked to join ${the(b, 'name')}.`,
+        choices: [
+          { label: 'Welcome them', run: () => { b.members.push(n.iso); d.refreshBases(); d.nudge(n.iso, 5); return `${n.name} joins ${the(b, 'name')}.`; } },
+          { label: 'Turn them down', run: () => { d.nudge(n.iso, -10); return `You say no. ${n.name} is offended.`; } },
+        ],
+      };
+    },
+  },
+  defenceDemand: {
+    cooldown: 36,
+    weight: (g) => (D(g).blocs.some((b) => b.benefits?.defence && b.members.length > 2) && g.economy.budget.defence < 2 ? 0.25 : 0),
+    make(g) {
+      const d = D(g);
+      const b = d.blocs.find((x) => x.benefits?.defence && x.members.length > 2);
+      const now = g.economy.budget.defence;
+      return {
+        icon: '🛡️', title: `${b.short} allies want you to spend more on defence`,
+        text: `You spend ${now.toFixed(1)}% of GDP on defence. Your ${b.short} allies say everyone must spend at least 2%, and are losing patience.`,
+        choices: [
+          { label: 'Promise to reach 2% within two years', run: () => { for (const m of b.members) d.nudge(m, 4); H.followUp(g, 'defenceCheck', 24, { id: b.id }); return 'Your allies are pleased, for now. Raise defence spending in the next budgets.'; } },
+          { label: 'Say your spending is your business', run: () => { for (const m of b.members) d.nudge(m, -8); H.relate(g, ['green', 'workers'], 0.05); return 'Your allies are angry.'; } },
+        ],
+      };
+    },
+  },
+  defenceCheck: {
+    followUpOnly: true,
+    make(g, data) {
+      const d = D(g);
+      const b = d.member(data.id);
+      if (!b) return null;
+      const ok = g.economy.budget.defence >= 2;
+      for (const m of b.members) d.nudge(m, ok ? 6 : -12);
+      return {
+        icon: '🛡️', title: ok ? 'Allies welcome your defence spending' : 'A broken promise',
+        text: ok ? `You kept your promise to your ${b.short} allies.` : `Two years ago you promised your ${b.short} allies to spend 2% of GDP on defence. You haven't, and they are furious.`,
+        choices: [{ label: 'OK', run: () => (ok ? 'Relations improve.' : 'Relations suffer.') }],
+      };
+    },
+  },
+  memberBailout: {
+    cooldown: 36,
+    weight: (g) => (D(g).blocs.some((b) => b.custom && b.members.length > 1) ? 0.06 : 0),
+    make(g) {
+      const d = D(g);
+      const b = pickOne(d.blocs.filter((x) => x.custom && x.members.length > 1));
+      const others = b.members.filter((m) => m !== d.iso && d.nations[m]).map((m) => d.nations[m]);
+      const n = pickOne(others);
+      const cost = Math.min(0.002 * g.economy.gdp, 0.05 * n.gdp);
+      return {
+        icon: '🆘', title: `${n.name} asks ${the(b)} for help`,
+        text: `${n.name} is in a financial crisis and asks its partners in ${the(b, 'name')} for an emergency loan. You are expected to put up most of it: ${money(cost)}.`,
+        choices: [
+          { label: 'Lend the money', run: () => { g.economy.debt += cost * 0.5; d.nudge(n.iso, 15); for (const o of others) d.nudge(o.iso, 3); return `${n.name} is grateful. Some of the money may never come back.`; } },
+          { label: 'Lend half, with strict conditions', run: () => { g.economy.debt += cost * 0.2; d.nudge(n.iso, -3); return 'The loan comes with spending cuts. Their government resents it.'; } },
+          { label: 'Refuse', run: () => { d.nudge(n.iso, -20); for (const o of others) d.nudge(o.iso, -4); return `${n.name} feels abandoned and talks of leaving ${the(b)}.`; } },
         ],
       };
     },
@@ -836,7 +937,7 @@ function mediaTopics(g) {
     { claim: 'failing renters and first-time buyers', true: s.rent > s.rent0 * 1.12 || s.priceToIncome > s.priceToIncome0 * 1.12 },
     { claim: 'reckless borrowing', true: e.debtPct > e.start.debtPct + 10 },
     { claim: 'chaos over the budget', true: !!g.shutdown },
-    { claim: `letting the ${e.currency.name} collapse`, true: e.currency.fall12 > 0.12 },
+    { claim: `letting ${the(e.currency, 'name')} collapse`, true: e.currency.fall12 > 0.12 },
     { claim: 'incompetence', true: g.approval < 35 },
     { claim: 'favouring the rich', true: e.groupApproval.low < e.groupApproval.rich - 15 },
   ];
@@ -887,13 +988,13 @@ export const CURRENCY_EVENTS = {
     const months = cur.reserveMonths(e);
     return {
       icon: '💱', title: 'Run on the currency',
-      text: `Investors are betting the ${cur.name} can't stay fixed to the ${cur.anchor === 'EUR' ? 'euro' : 'US dollar'}. The national bank is burning through its reserves: only about ${months.toFixed(1)} months of imports are left.`,
+      text: `Investors are betting ${the(cur, 'name')} can't stay fixed to the ${cur.anchor === 'EUR' ? 'euro' : 'US dollar'}. The national bank is burning through its reserves: only about ${months.toFixed(1)} months of imports are left.`,
       choices: [
-        { label: 'Devalue the currency', run: () => { cur.devalue(0.2); H.scandal(g, 3); return `The ${cur.name} is devalued by 20%. The pressure eases, but imports get dearer overnight.`; } },
+        { label: 'Devalue the currency', run: () => { cur.devalue(0.2); H.scandal(g, 3); return `${The(cur, 'name')} is devalued by 20%. The pressure eases, but imports get dearer overnight.`; } },
         { label: 'Raise interest rates sharply to defend it', run: () => { cur.defense = 6; cur.defenseUntil = g.month + 6; cur.sentiment += 0.05; return 'Interest rates jump. The flight of money slows, but borrowers are hurting.'; } },
         { label: 'Impose capital controls', run: () => { g.setLaw('capitalControls', 2); cur.sentiment += 0.03; H.mood(g, { rich: -4, upper: -2 }); return 'Limits on moving money abroad are in place. The bleeding slows; investors are furious.'; } },
         { label: 'Ask the IMF for a loan', run: () => { cur.reserves += 0.04 * e.gdp; e.debt += 0.04 * e.gdp; const cut = {}; for (const k of Object.keys(e.budget)) cut[k] = Math.round(e.budget[k] * 0.93 * 100) / 100; e.setBudget(cut); H.scandal(g, 5); g.capital = Math.max(0, g.capital - 10); return 'The IMF lends enough to refill the reserves, on condition that spending is cut by 7%.'; } },
-        { label: 'Let it float', run: () => { cur.float(e, g.world, g.currencyCtx); H.scandal(g, 2); return `The ${cur.name} now floats. It drops sharply at first.`; } },
+        { label: 'Let it float', run: () => { cur.float(e, g.world, g.currencyCtx); H.scandal(g, 2); return `${The(cur, 'name')} now floats. It drops sharply at first.`; } },
       ],
     };
   },
@@ -901,8 +1002,8 @@ export const CURRENCY_EVENTS = {
     const cur = g.economy.currency;
     const fall = (1 - Math.exp(-cur.fall12)) * 100;
     return {
-      icon: '💱', title: `The ${cur.name} is plunging`,
-      text: `The ${cur.name} has lost about ${fall.toFixed(0)}% of its value in a year (now ${fxRate(cur.perUsd)} per US dollar). Imported goods are getting expensive and people are worried about their savings.`,
+      icon: '💱', title: `${The(cur, 'name')} is plunging`,
+      text: `${The(cur, 'name')} has lost about ${fall.toFixed(0)}% of its value in a year (now ${fxRate(cur.perUsd)} per US dollar). Imported goods are getting expensive and people are worried about their savings.`,
       choices: [
         { label: 'Use reserves to prop it up', run: () => { const spent = cur.reserves * 0.2; cur.reserves -= spent; cur.sentiment += Math.min(0.1, (spent / g.economy.gdp) * 4); return `The bank spends ${money(spent)} of its reserves. The fall slows.`; } },
         { label: 'Urge the bank to raise rates', run: () => { if (g.bankMode === 'government') { g.bank.setRate(g.bank.rate + 2); return 'You raise interest rates by 2 points.'; } g.bank.lean(1); g.bank.lean(1); return 'You publicly urge the national bank to raise rates.'; } },

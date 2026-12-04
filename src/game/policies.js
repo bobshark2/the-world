@@ -153,6 +153,11 @@ export const BUDGET = [
 export const BUDGET_KEYS = BUDGET.map((b) => b.key);
 
 /** Starting budget: program spending (in % of GDP) split by typical shares. */
-export function startingBudget(programPct) {
-  return Object.fromEntries(BUDGET.map((b) => [b.key, Math.round(programPct * b.share * 100) / 100]));
+export function startingBudget(programPct, defencePct = null) {
+  if (defencePct === null || defencePct === undefined) return Object.fromEntries(BUDGET.map((b) => [b.key, Math.round(programPct * b.share * 100) / 100]));
+  // Real defence spending (capped at half of all program spending); the rest split by the usual shares.
+  const def = Math.min(defencePct, programPct * 0.5);
+  const rest = BUDGET.filter((b) => b.key !== 'defence');
+  const total = rest.reduce((a, b) => a + b.share, 0);
+  return Object.fromEntries(BUDGET.map((b) => [b.key, Math.round((b.key === 'defence' ? def : ((programPct - def) * b.share) / total) * 100) / 100]));
 }

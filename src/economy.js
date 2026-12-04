@@ -4,6 +4,7 @@
 // unemployment, inflation, government debt and central-government tax revenue as % of GDP.
 // Starting tax rates are "effective" rates calibrated so that the model's tax income matches
 // that real figure. Money is shown in constant 2026 dollars. From there it's a game, not a forecast.
+import MILITARY from './data/military.json' with { type: 'json' };
 import { startingLaws, PUBLIC_PARTY, partyIdeals, policyScale, startingBudget, BUDGET_KEYS } from './game/policies.js';
 import { NEUTRAL_REAL_RATE, TARGET_INFLATION } from './game/bank.js';
 import { Society, GROUPS, GROUP_KEYS } from './game/society.js';
@@ -136,8 +137,8 @@ export class Economy {
     this.rating = ratingFor(creditRisk({ debtPct: stats.debtPct, deficitPct, inflation: this.inflation, growth: 2.5, gdpPerPerson: s.gdp / Math.max(1, s.population) }));
     this.debtPremium = PREMIUM[this.rating];
     const interestPct = (this.debt * (this.debtRate + this.debtPremium)) / 100 / s.gdp * 100;
-    const programPct = Math.max(2, (income.total / s.gdp) * 100 - interestPct - (this.industryCost / s.gdp) * 100 + deficitPct);
-    this.budget = startingBudget(programPct);
+    const programPct = Math.max(2, ((income.total - this.blocDues) / s.gdp) * 100 - interestPct - (this.industryCost / s.gdp) * 100 + deficitPct);
+    this.budget = startingBudget(programPct, MILITARY[stats.iso3]?.spend);
 
     this.start = { ...s, rates: { ...this.policy }, policy: { ...this.policy }, budget: { ...this.budget }, income, inflation: this.inflation };
     this.publicIdeals = partyIdeals(PUBLIC_PARTY, this.start.policy);
@@ -160,6 +161,8 @@ export class Economy {
     if (this.diplomacy) {
       inc.byTax.tariffs = this.diplomacy.tariffRevenue(this);
       inc.total += inc.byTax.tariffs;
+      const net = this.diplomacy.blocBudget(this);
+      if (net > 0) { inc.byTax.blocFunds = net; inc.total += net; }
     }
     return inc;
   }
@@ -180,7 +183,9 @@ export class Economy {
     const farmShare = this.sectors ? this.sectors.share.agriculture : 2;
     return this.gdp * ((p.farmSubsidy || 0) * clamp(0.0012 * farmShare, 0.0003, 0.005) + (p.industrialPolicy || 0) * 0.003);
   }
-  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.interest; }
+  /** Yearly net payment into blocs' shared budgets (0 if you receive more than you pay). */
+  get blocDues() { return this.diplomacy ? Math.max(0, -this.diplomacy.blocBudget(this)) : 0; }
+  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.interest + this.blocDues; }
   get balance() { return this.income.total - this.spending; }
   get debtPct() { return (this.debt / this.gdp) * 100; }
   get treasury() { return -this.debt; }
@@ -306,7 +311,7 @@ export class Economy {
 
     // ---- People ----
     const popGrowth = clamp(
-      BASE_POP_GROWTH + 0.0015 * (p.immigration - st.immigration) - sum((t) => t.mood) * 0.0003 - (this.unemployment - this.start.unemployment) * 0.0006,
+      BASE_POP_GROWTH + 0.0015 * (p.immigration - st.immigration) + (this.diplomacy?.migration ?? 0) - sum((t) => t.mood) * 0.0003 - (this.unemployment - this.start.unemployment) * 0.0006,
       -0.05, 0.05,
     );
     this.population *= 1 + popGrowth / 12;

@@ -24,6 +24,82 @@ export const BLOCS = [
   { id: 'AU', name: 'African Union', short: 'AU', kind: 'political', members: AFRICA, blurb: 'Cooperation across Africa.' },
   { id: 'BRICS', name: 'BRICS', short: 'BRICS', kind: 'political', members: ['BRA', 'RUS', 'IND', 'CHN', 'ZAF', 'EGY', 'ETH', 'IRN', 'ARE', 'IDN'], blurb: 'A club of large emerging economies.' },
 ];
+
+/**
+ * What membership gives. trade: 'customs' | 'free' | null; dues: % of GDP paid into a shared budget,
+ * which goes mostly to poorer members.
+ */
+const BENEFITS = {
+  EU: { trade: 'customs', movement: true, dues: 1 },
+  NATO: { defence: true },
+  USMCA: { trade: 'free' },
+  ASEAN: { trade: 'free' },
+  MERCOSUR: { trade: 'customs' },
+  GCC: { trade: 'customs', movement: true },
+  EAEU: { trade: 'customs', movement: true },
+  CSTO: { defence: true },
+  CPTPP: { trade: 'free' },
+  RCEP: { trade: 'free' },
+  AFCFTA: { trade: 'free' },
+  AU: {},
+  BRICS: {},
+};
+const FORMER_USSR = ['RUS', 'BLR', 'UKR', 'MDA', 'GEO', 'ARM', 'AZE', 'KAZ', 'KGZ', 'TJK', 'TKM', 'UZB'];
+const ARABIA = ['SAU', 'ARE', 'QAT', 'KWT', 'BHR', 'OMN', 'YEM', 'JOR', 'IRQ'];
+const NORTH_AMERICA_PLUS = ['USA', 'CAN', 'MEX'];
+/**
+ * Who may apply (by stats), how many months talks take, and whether every member must agree.
+ * `objects`: a member objects if its relations with you are below this.
+ */
+const JOINING = {
+  EU: { who: (s) => s.region === 'Europe', why: 'Only European countries can join.', months: 48, unanimous: true, objects: 5 },
+  NATO: { who: (s) => s.region === 'Europe' || s.subregion === 'Northern America', why: 'Only countries in Europe and North America can join.', months: 18, unanimous: true, objects: 0 },
+  USMCA: { who: (s) => NORTH_AMERICA_PLUS.includes(s.iso3), why: 'Only for the US, Mexico and Canada.', months: 12, unanimous: true, objects: 0 },
+  ASEAN: { who: (s) => s.subregion === 'South-eastern Asia', why: 'Only Southeast Asian countries can join.', months: 24, unanimous: true, objects: 0 },
+  MERCOSUR: { who: (s) => s.region === 'Americas' && s.subregion !== 'Northern America', why: 'Only Latin American countries can join.', months: 24, unanimous: true, objects: 0 },
+  GCC: { who: (s) => ARABIA.includes(s.iso3), why: 'Only Arabian Peninsula countries can join.', months: 24, unanimous: true, objects: 10 },
+  EAEU: { who: (s) => FORMER_USSR.includes(s.iso3), why: 'Only former Soviet states can join.', months: 18, unanimous: true, objects: 0 },
+  CSTO: { who: (s) => FORMER_USSR.includes(s.iso3), why: 'Only former Soviet states can join.', months: 12, unanimous: true, objects: 10 },
+  CPTPP: { who: () => true, why: '', months: 24, unanimous: true, objects: 0 },
+  RCEP: { who: (s) => ['Asia', 'Oceania'].includes(s.region) && s.subregion !== 'Western Asia', why: 'Only Asian and Pacific countries can join.', months: 24, unanimous: true, objects: -10 },
+  AFCFTA: { who: (s) => s.region === 'Africa', why: 'Only African countries can join.', months: 6, unanimous: false, objects: -20 },
+  AU: { who: (s) => s.region === 'Africa', why: 'Only African countries can join.', months: 6, unanimous: false, objects: -20 },
+  BRICS: { who: () => true, why: '', months: 12, unanimous: true, objects: 10 },
+};
+/** Blocs you can't be in at the same time. */
+export const EXCLUSIVE = [['NATO', 'CSTO']];
+for (const b of BLOCS) Object.assign(b, { benefits: BENEFITS[b.id] || {}, joining: JOINING[b.id] });
+
+/** "the EU", "NATO", "the European Union", "Mercosur"... (key: 'short' or 'name'). */
+const NO_THE = { short: ['NATO', 'ASEAN', 'Mercosur', 'BRICS', 'AfCFTA'], name: ['Mercosur', 'BRICS'] };
+export function the(b, key = 'short') {
+  const v = b[key];
+  return b.custom || !NO_THE[key].includes(v) ? `the ${v}` : v;
+}
+export const The = (b, key = 'short') => { const v = the(b, key); return v[0].toUpperCase() + v.slice(1); };
+
+/** Kinds a bloc counts as, from its benefits. */
+export function blocKinds(b) {
+  const k = b.benefits || {};
+  const out = [];
+  if (k.trade === 'customs') out.push('customs');
+  else if (k.trade === 'free') out.push('trade');
+  if (k.defence) out.push('military');
+  if (k.movement) out.push('movement');
+  if (k.currency) out.push('currency');
+  out.push('political');
+  return out;
+}
+/** How much sharing a bloc warms relations. */
+export function blocBonus(b) {
+  const k = b.benefits || {};
+  let v = k.trade === 'customs' ? 30 : k.trade === 'free' ? (b.weak ? 5 : 12) : 0;
+  if (k.defence) v += 25;
+  if (!v) v = 8;
+  if (k.movement) v += 4;
+  if (k.currency) v += 6;
+  return v;
+}
 export const BLOC = Object.fromEntries(BLOCS.map((b) => [b.id, b]));
 
 /** Trade agreements outside blocs. 'EU' stands for every EU member. */
@@ -49,7 +125,7 @@ export const TIES = [
   ['RUS', 'UKR', -95], ['ISR', 'IRN', -95], ['KOR', 'PRK', -80], ['USA', 'PRK', -85], ['JPN', 'PRK', -75], ['USA', 'IRN', -80],
   ['IND', 'PAK', -70], ['ARM', 'AZE', -55], ['CHN', 'TWN', -65], ['SRB', 'XKX', -60], ['MAR', 'DZA', -50], ['SAU', 'IRN', -30],
   ['USA', 'CUB', -50], ['USA', 'VEN', -60], ['USA', 'RUS', -55], ['USA', 'CHN', -35], ['IND', 'CHN', -30], ['JPN', 'CHN', -25],
-  ['CHN', 'PHL', -30], ['VNM', 'CHN', -15], ['GRC', 'TUR', -15], ['CYP', 'TUR', -45], ['ETH', 'ERI', -35], ['EGY', 'ETH', -30],
+  ['CHN', 'PHL', -30], ['VNM', 'CHN', -15], ['GRC', 'TUR', -15], ['HUN', 'UKR', -25], ['CYP', 'TUR', -45], ['ETH', 'ERI', -35], ['EGY', 'ETH', -30],
   ['SDN', 'SSD', -25], ['COD', 'RWA', -50], ['AFG', 'PAK', -40], ['ISR', 'SYR', -60], ['ISR', 'LBN', -60], ['ISR', 'TUR', -45],
   ['ISR', 'DZA', -60], ['ISR', 'IRQ', -60], ['ISR', 'YEM', -80], ['ISR', 'LBY', -50], ['ISR', 'SAU', -15], ['ISR', 'QAT', -30],
   ['ISR', 'KWT', -40], ['ISR', 'TUN', -50], ['ISR', 'PAK', -50], ['ISR', 'MYS', -50], ['ISR', 'IDN', -40], ['IRN', 'ARE', -15],

@@ -487,3 +487,13 @@ body.mobile #toast { bottom: calc(50vh + 10px); }
 .btns.diplo button { font-size: 12px; padding: 6px 9px; }
 .policy.locked { opacity: 0.85; }
 body.mobile #dash-tabs button { font-size: 11px !important; letter-spacing: -0.01em; }
+.bloc { margin: 8px 0 12px; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.035); }
+.bloc-head { margin-bottom: 4px; }
+.badge { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; background: rgba(255,190,11,.18); color: #ffbe0b; vertical-align: 1px; }
+.tag { display: inline-block; font-size: 11px; padding: 1px 7px; margin: 2px 4px 2px 0; border-radius: 999px; background: rgba(142,202,230,0.12); color: #a9d6ec; }
+a.link { color: #8ecae6; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(142,202,230,0.4); }
+.progress { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); margin: 8px 0 4px; overflow: hidden; }
+.progress i { display: block; height: 100%; background: #ffbe0b; }
+.field { display: block; margin: 8px 0; font-weight: 600; font-size: 13px; }
+.field input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); color: #e8eef5; font: inherit; font-weight: 400; box-sizing: border-box; }
+button.small-btn { padding: 4px 10px; font-size: 12px; }

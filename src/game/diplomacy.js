@@ -10,7 +10,7 @@ import STATS from '../data/countryStats.json' with { type: 'json' };
 import GEO from '../data/geo.json' with { type: 'json' };
 import { describe } from '../countryInfo.js';
 import { makeNameGenerator } from './names.js';
-import { BLOCS, BLOC, DEALS, SANCTIONS, TIES, leaderTitle } from './worldData.js';
+import { BLOCS, BLOC, DEALS, SANCTIONS, TIES, EXCLUSIVE, leaderTitle, blocKinds, blocBonus, the, The } from './worldData.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const rand = Math.random;
@@ -28,7 +28,27 @@ export const WORLD_MODES = {
   equal: { label: 'Equal', blurb: 'Every country starts neutral toward every other: no blocs, deals or sanctions.' },
 };
 
-export const DIPLO_COSTS = { visit: 10, summit: 20, condemn: 5, expel: 5, deal: 15, cancel: 10, tariff: 10, sanction: 15, lift: 10 };
+export const DIPLO_COSTS = { visit: 10, summit: 20, condemn: 5, expel: 5, deal: 15, cancel: 10, tariff: 10, sanction: 15, lift: 10, apply: 15, leave: 20, found: 25, invite: 10, expelMember: 10, reform: 15 };
+
+/** Benefits you can give an alliance you found. */
+export const ALLIANCE_BENEFITS = {
+  trade: { label: 'Trade', options: [[null, 'Nothing special'], ['free', 'Free trade'], ['customs', 'Customs union']], blurb: 'Free trade removes tariffs between members. A customs union also shares one outside tariff (which you set) and negotiates trade deals together.' },
+  defence: { label: 'Mutual defence', blurb: 'An attack on one member is an attack on all. Members expect each other to spend at least 2% of GDP on defence.' },
+  movement: { label: 'Free movement', blurb: 'Members\' citizens can live and work anywhere in the alliance. People move toward the richer members.' },
+  currency: { label: 'Shared currency', blurb: 'Members adopt your currency. Trade between them gets easier, but most countries hate giving up their own money.' },
+  dues: { label: 'Shared budget', options: [[0, 'None'], [0.5, '0.5% of GDP'], [1, '1% of GDP']], blurb: 'Members pay in a share of GDP; most of it goes to the poorer members.' },
+};
+export function describeBenefits(k = {}) {
+  const out = [];
+  if (k.trade === 'customs') out.push('Customs union');
+  else if (k.trade === 'free') out.push('Free trade');
+  if (k.defence) out.push('Mutual defence');
+  if (k.movement) out.push('Free movement');
+  if (k.currency) out.push('Shared currency');
+  if (k.dues) out.push(`Budget ${k.dues}% of GDP`);
+  return out.length ? out : ['Cooperation'];
+}
+const perHead = (st) => st.gdp / Math.max(1, st.population);
 
 function distanceKm(a, b) {
   const [lon1, lat1] = a;
@@ -61,7 +81,8 @@ export function relationColor(v) {
 const COUNTRIES = {};
 for (const [raw, s] of Object.entries(STATS)) {
   if (!s.iso3 || !(s.population > 0) || COUNTRIES[s.iso3]) continue;
-  COUNTRIES[s.iso3] = { iso: s.iso3, name: describe(raw).name, stats: s };
+  const info = describe(raw);
+  COUNTRIES[s.iso3] = { iso: s.iso3, name: info.name, stats: s, territory: info.status.startsWith('Territory of') ? info.status.slice(13) : null };
 }
 export const countryName = (iso) => COUNTRIES[iso]?.name || iso;
 
@@ -71,17 +92,18 @@ const blocsOf = (iso) => BLOCS.filter((b) => b.members.includes(iso));
 
 /** The relationship two countries start with in Realism mode. */
 export function realBaseline(a, b) {
+  let v = tiesBaseline(a, b);
+  for (const bl of blocsOf(a)) if (bl.members.includes(b)) v += blocBonus(bl);
+  return clamp(v, -100, 100);
+}
+/** Everything in the real baseline except shared blocs. */
+function tiesBaseline(a, b) {
   let v = 5;
-  const ba = blocsOf(a);
-  for (const bl of ba) {
-    if (!bl.members.includes(b)) continue;
-    v += { customs: 30, trade: bl.weak ? 5 : 12, military: 25, political: 8 }[bl.kind];
-  }
   if (GEO[a]?.n.includes(b)) v += 5;
   if (hasRealDeal(a, b)) v += 8;
   if (SANCTIONS.some(([x, y]) => (x === a && y === b) || (x === b && y === a))) v -= 30;
   v += tieMap.get(`${a}:${b}`) ?? 0;
-  return clamp(v, -100, 100);
+  return v;
 }
 
 function hasRealDeal(a, b) {
@@ -107,34 +129,54 @@ export class Diplomacy {
       const geo = GEO[iso];
       if (!geo) continue;
       const n = {
-        iso, name: c.name, stats: c.stats, gdp: c.stats.gdp,
+        iso, name: c.name, stats: c.stats, gdp: c.stats.gdp, territory: c.territory,
         distance: distanceKm(this.home, geo.c), neighbor: (GEO[this.iso]?.n || []).includes(iso),
-        base: mode === 'realism' ? realBaseline(this.iso, iso) : 0,
+        base0: mode === 'realism' ? tiesBaseline(this.iso, iso) : 0, // before shared blocs
+        base: 0,
         deal: mode === 'realism' && hasRealDeal(this.iso, iso),
         sanctioned: mode === 'realism' && SANCTIONS.some(([x, y]) => x === this.iso && y === iso),
         sanctionsUs: mode === 'realism' && SANCTIONS.some(([x, y]) => x === iso && y === this.iso),
         tariff: 0, theirTariff: 0, // tariffs aimed at one country (levels)
         lastVisit: -99, expelledUntil: -1, pending: null, leader: null,
       };
-      n.relation = n.base;
       this.nations[iso] = n;
     }
+    this.refreshBases();
+    for (const n of Object.values(this.nations)) n.relation = n.base;
     this.tradeLevel = 1; // output effect of trade relative to the start
     this.w0 = null;
     this.log = []; // things that happened abroad, for the game's news
     this.summitAt = -99;
+    this.population = stats.population;
+    this.applications = []; // { id, start, end }
+    this.ready = []; // applications whose talks are done, waiting for your legislature
+    this.exits = []; // { id, at }: blocs you are leaving
+    this.alliances = 0; // how many you have founded
+    this.migration = 0; // yearly population change from free movement
+  }
+
+  /** Recompute each country's baseline after blocs change. */
+  refreshBases() {
+    for (const n of Object.values(this.nations)) {
+      let v = n.base0;
+      for (const b of this.blocs) if (b.members.includes(n.iso)) v += blocBonus(b);
+      n.base = clamp(v, -100, 100);
+    }
   }
 
   // ---------- Blocs ----------
   /** Blocs another country belongs to (none in an Equal world). */
   blocsOf(iso) { return this.mode === 'realism' ? blocsOf(iso) : []; }
-  get customsUnion() { return this.blocs.find((b) => b.kind === 'customs') || null; }
-  sharesBloc(iso, kinds = ['customs', 'trade']) { return this.blocs.some((b) => kinds.includes(b.kind) && b.members.includes(iso) && !b.weak); }
+  get customsUnion() { return this.blocs.find((b) => blocKinds(b).includes('customs')) || null; }
+  sharesBloc(iso, kinds = ['customs', 'trade']) { return this.blocs.some((b) => !b.weak && b.members.includes(iso) && blocKinds(b).some((k) => kinds.includes(k))); }
   inBloc(iso, id) { return this.blocs.some((b) => b.id === id && b.members.includes(iso)); }
+  member(id) { return this.blocs.find((b) => b.id === id) || null; }
+  /** Your trade policy is set by a customs union you don't run. */
+  get tradeLocked() { const cu = this.customsUnion; return cu && !cu.custom ? cu : null; }
   /** The tariff level a customs union sets for you, or null. */
-  get lockedTariff() { const cu = this.customsUnion; return cu ? UNION_TARIFF[cu.id] ?? 1 : null; }
+  get lockedTariff() { const cu = this.tradeLocked; return cu ? UNION_TARIFF[cu.id] ?? 1 : null; }
   /** Customs union a foreign country belongs to (it negotiates trade as one). */
-  unionOf(iso) { return BLOCS.find((b) => b.kind === 'customs' && b.members.includes(iso)) || null; }
+  unionOf(iso) { return BLOCS.find((b) => blocKinds(b).includes('customs') && b.members.includes(iso)) || null; }
   /** Free trade with this country (bloc or deal)? */
   freeTrade(n) { return n.deal || this.sharesBloc(n.iso); }
 
@@ -149,11 +191,12 @@ export class Diplomacy {
   // ---------- Trade ----------
   weight(n, policy) {
     let w = n.gdp ** 0.8 / (n.distance / 1000 + 0.6) ** 1.1;
-    if (this.sharesBloc(n.iso, ['customs'])) w *= 2.5;
+    if (this.sharesBloc(n.iso, ['customs'])) w *= 2.1;
     else if (this.freeTrade(n)) w *= 1.6;
     else w *= 1 - 0.015 * TARIFF_RATES[policy?.tariffs ?? 1];
     if (n.neighbor) w *= 1.3;
     w *= 1 - 0.012 * Math.max(TARGETED_RATES[n.tariff], TARGETED_RATES[n.theirTariff]);
+    if (this.sharesBloc(n.iso, ['currency'])) w *= 1.25;
     if (n.sanctioned || n.sanctionsUs) w *= 0.05;
     w *= 1 + 0.002 * n.relation; // friends trade a little more
     return Math.max(0, w);
@@ -205,9 +248,13 @@ export class Diplomacy {
   // ---------- Monthly ----------
   step(econ, month) {
     const p = econ.policy;
+    // Defence allies expect you to spend at least 2% of GDP on defence.
+    const shortfall = Math.max(0, 2 - (econ.budget?.defence ?? 2));
+    const allies = new Set(this.blocs.filter((b) => b.benefits?.defence).flatMap((b) => b.members));
     for (const n of Object.values(this.nations)) {
       let target = n.base + (n.deal ? 10 : 0) - (n.sanctioned ? 40 : 0) - (n.sanctionsUs ? 15 : 0)
         - 8 * n.tariff - 4 * n.theirTariff - (month < n.expelledUntil ? 20 : 0);
+      if (shortfall && allies.has(n.iso)) target -= Math.min(10, 6 * shortfall);
       if (n.tariff === 0 && !this.freeTrade(n) && (p.tariffs ?? 1) >= 3) target -= 4; // high general tariffs annoy partners
       n.relation = clamp(n.relation + (target - n.relation) * 0.02 + (rand() - 0.5) * 0.6, -100, 100);
       // Replies to your moves, a month or two later.
@@ -219,6 +266,8 @@ export class Diplomacy {
     const prev = this.tradeLevel;
     this.tradeLevel += (target - this.tradeLevel) * 0.05;
     econ.productivity *= this.tradeLevel / prev;
+
+    this.stepBlocs(econ, month);
   }
 
   resolvePending(n, month) {
@@ -245,6 +294,236 @@ export class Diplomacy {
         n.sanctionsUs = false;
         this.log.push({ text: `${n.name} lifted its sanctions on your country.`, tone: 'good', iso: n.iso });
       } else n.pending = { kind: 'unsanction', at: month + 4 };
+    }
+  }
+
+  // ---------- Blocs: joining, leaving, founding ----------
+  /** The real blocs and their status for you. */
+  get realBlocs() { return BLOCS; }
+  /** Can you start talks to join a real bloc? { ok, why } */
+  canApply(id, stats) {
+    const b = BLOC[id];
+    if (this.member(id)) return { ok: false, why: 'You are already a member.' };
+    if (this.applications.some((a) => a.id === id) || this.ready.some((a) => a.id === id)) return { ok: false, why: 'Talks are under way.' };
+    if (!b.joining.who({ ...stats, iso3: this.iso })) return { ok: false, why: b.joining.why };
+    if (b.benefits.trade === 'customs' && this.customsUnion) return { ok: false, why: `You would have to leave ${the(this.customsUnion)} first: a country can only be in one customs union.` };
+    for (const pair of EXCLUSIVE) if (pair.includes(id)) for (const other of pair) if (other !== id && this.member(other)) return { ok: false, why: `Not while you are in ${the(BLOC[other])}.` };
+    const hostile = b.members.filter((m) => this.nations[m]?.sanctioned || this.nations[m]?.sanctionsUs);
+    if (hostile.length) return { ok: false, why: `Sanctions between you and ${this.nations[hostile[0]].name} rule it out.` };
+    return { ok: true };
+  }
+  /** Members that would block you joining right now. */
+  objectors(id) {
+    const b = BLOC[id];
+    return b.members.filter((m) => this.nations[m] && this.nations[m].relation < b.joining.objects).map((m) => this.nations[m]);
+  }
+  blocked(id) {
+    const list = this.objectors(id);
+    const b = BLOC[id];
+    return b.joining.unanimous ? list.length > 0 : list.length > b.members.length / 2;
+  }
+  /** Start accession talks. Countries that dislike the bloc take offence. */
+  apply(id, month) {
+    const b = BLOC[id];
+    this.applications.push({ id, start: month, end: month + b.joining.months });
+    for (const n of this.rivalsOfBloc(b)) this.nudge(n.iso, b.benefits.defence ? -15 : -5);
+    for (const m of b.members) this.nudge(m, 3);
+  }
+  withdraw(id) { this.applications = this.applications.filter((a) => a.id !== id); this.ready = this.ready.filter((a) => a.id !== id); }
+  /** Countries hostile to most of a bloc's members. */
+  rivalsOfBloc(b) {
+    return Object.values(this.nations).filter((n) => !b.members.includes(n.iso)
+      && b.members.reduce((a, m) => a + this.between(n.iso, m), 0) / b.members.length < -20);
+  }
+
+  /** Become a member (after talks and a vote, or when founding). */
+  join(id) {
+    const real = BLOC[id];
+    const b = { ...real, members: [...real.members, this.iso] };
+    this.blocs.push(b);
+    const msgs = [];
+    if (b.benefits.trade === 'customs') {
+      // You take on the union's tariff, trade deals and sanctions; your own deals and tariffs lapse.
+      for (const n of Object.values(this.nations)) {
+        n.deal = hasRealDeal(real.members[0], n.iso);
+        n.tariff = 0;
+        n.pending = null;
+      }
+      const theirs = SANCTIONS.filter(([x]) => x === real.members[0]).map(([, y]) => y);
+      const adopted = theirs.filter((y) => this.nations[y] && !this.nations[y].sanctioned);
+      for (const y of adopted) { this.nations[y].sanctioned = true; this.nations[y].deal = false; this.nudge(y, -30); }
+      if (adopted.length) msgs.push(`You adopted ${the(b)}'s sanctions on ${adopted.map((y) => this.nations[y].name).join(', ')}.`);
+    }
+    for (const n of this.rivalsOfBloc(b)) this.nudge(n.iso, b.benefits.defence ? -10 : -3);
+    this.refreshBases();
+    return msgs;
+  }
+
+  /** Leave a bloc. Your own customs union's deals go with it. */
+  leave(id) {
+    const b = this.member(id);
+    if (!b) return;
+    this.blocs = this.blocs.filter((x) => x !== b);
+    if (b.benefits?.trade === 'customs' && !b.custom) {
+      for (const n of Object.values(this.nations)) if (n.deal && hasRealDeal(b.members[0], n.iso)) n.deal = false;
+    }
+    for (const m of b.members) if (this.nations[m]) this.nudge(m, b.custom ? -15 : -20);
+    this.refreshBases();
+  }
+
+  /** Found an alliance with you as its only member; invite others next. */
+  found({ name, short, benefits }) {
+    this.alliances += 1;
+    const b = { id: `A${this.alliances}`, name, short, custom: true, founder: this.iso, members: [this.iso], benefits: { ...benefits }, blurb: describeBenefits(benefits).join(' · ') };
+    this.blocs.push(b);
+    return b;
+  }
+  dissolve(id) {
+    const b = this.member(id);
+    if (!b?.custom) return;
+    for (const m of b.members) if (this.nations[m]) { this.nudge(m, -10); if (this.nations[m].invite?.id === id) this.nations[m].invite = null; }
+    for (const n of Object.values(this.nations)) if (n.invite?.id === id) n.invite = null;
+    this.blocs = this.blocs.filter((x) => x !== b);
+    this.refreshBases();
+  }
+  /** Change an alliance's benefits. Members that no longer want in may leave. */
+  reform(id, benefits) {
+    const b = this.member(id);
+    b.benefits = { ...benefits };
+    b.blurb = describeBenefits(benefits).join(' · ');
+    const gone = [];
+    for (const m of [...b.members]) {
+      if (m === this.iso) continue;
+      if (this.joinChance(b, m, true).chance < 0.15 && rand() < 0.7) { b.members = b.members.filter((x) => x !== m); gone.push(this.nations[m].name); this.nudge(m, -5); }
+    }
+    this.refreshBases();
+    return gone;
+  }
+  expelMember(id, iso) {
+    const b = this.member(id);
+    b.members = b.members.filter((x) => x !== iso);
+    this.nudge(iso, -25);
+    this.refreshBases();
+  }
+
+  /** Would this country join your alliance? { chance, why } (why: a reason it can't). */
+  joinChance(b, iso, already = false) {
+    const n = this.nations[iso];
+    const k = b.benefits || {};
+    if (!already && b.members.includes(iso)) return { chance: 0, why: 'Already a member.' };
+    if (n.territory) return { chance: 0, why: `A territory of ${n.territory}.` };
+    if (n.sanctioned || n.sanctionsUs) return { chance: 0, why: 'Not while there are sanctions between you.' };
+    const theirs = this.blocsOf(iso);
+    const theirUnion = theirs.find((x) => x.benefits.trade === 'customs');
+    if (k.trade && theirUnion) return { chance: 0, why: `Its trade is run by ${the(theirUnion)}.` };
+    if (k.currency && theirs.some((x) => x.id === 'EU')) return { chance: 0, why: 'EU members can\'t adopt another currency.' };
+    let c = 0.15 + n.relation / 70;
+    const ratio = this.gdp / Math.max(1, n.gdp);
+    c += clamp(Math.log10(ratio) * 0.08, -0.2, 0.15); // a big partner is attractive; a small one less so
+    if (k.trade === 'free') c += 0.08;
+    if (k.trade === 'customs') c -= 0.12;
+    if (k.defence) {
+      const threatened = Object.values(this.nations).some((x) => this.between(iso, x.iso) <= -40);
+      c += threatened && ratio > 0.5 ? 0.15 : -0.05;
+      if (theirs.some((x) => x.benefits.defence)) c -= 0.25; // already in a defence pact
+    }
+    const richer = Math.log(perHead(n.stats) / Math.max(1, this.gdpPerHead));
+    if (k.movement) c += richer > 0.3 ? -0.3 : richer < -0.3 ? 0.12 : 0;
+    if (k.currency) c -= ratio > 10 ? 0.1 : 0.35;
+    if (k.dues) c += (richer < -0.2 ? 0.15 : richer > 0.2 ? -0.2 : 0) * k.dues;
+    return { chance: clamp(c, 0.02, 0.95), why: null };
+  }
+  get gdpPerHead() { return this.gdp / Math.max(1, this.population ?? 1); }
+  invite(id, iso, month) { this.nations[iso].invite = { id, at: month + 1 + Math.floor(rand() * 2) }; }
+
+  // ---------- Money and people that move inside blocs ----------
+  /** Yearly net money from shared budgets (positive = you receive more than you pay). */
+  blocBudget(econ) {
+    let net = 0;
+    for (const b of this.blocs) {
+      const dues = (b.benefits?.dues ?? 0) / 100;
+      if (!dues) continue;
+      const others = b.members.filter((m) => m !== this.iso && this.nations[m]).map((m) => this.nations[m].stats);
+      const all = [{ gdp: econ.gdp, population: econ.population }, ...others];
+      const pot = all.reduce((a, st) => a + st.gdp * dues, 0);
+      const avg = all.reduce((a, st) => a + st.gdp, 0) / all.reduce((a, st) => a + st.population, 0);
+      // Three quarters comes back in line with GDP (farm payments, research, running costs);
+      // a quarter goes to members poorer than average, by population.
+      const gdpAll = all.reduce((a, st) => a + st.gdp, 0);
+      const cohesion = (st) => st.population * Math.max(0, 1 - perHead(st) / avg);
+      const cohAll = all.reduce((a, st) => a + cohesion(st), 0) || 1;
+      // Receipts are capped, as the EU caps cohesion money, at the dues plus 2.5% of GDP.
+      const receipts = Math.min(pot * (0.75 * all[0].gdp / gdpAll + 0.25 * cohesion(all[0]) / cohAll), (dues + 0.025) * econ.gdp);
+      net += receipts - dues * econ.gdp;
+    }
+    return net;
+  }
+  /** Yearly population change from free movement (people move toward richer members). */
+  movement(econ) {
+    let flow = 0;
+    const mine = econ.gdp / econ.population;
+    for (const b of this.blocs) {
+      if (!b.benefits?.movement) continue;
+      const others = b.members.filter((m) => m !== this.iso && this.nations[m]).map((m) => this.nations[m].stats);
+      const pop = others.reduce((a, st) => a + st.population, 0);
+      if (!pop) continue;
+      const avg = others.reduce((a, st) => a + st.gdp, 0) / pop;
+      flow += 0.003 * Math.tanh(Math.log(mine / avg)) * Math.min(1, pop / econ.population);
+    }
+    return flow;
+  }
+
+  stepBlocs(econ, month) {
+    this.gdp = econ.gdp;
+    this.population = econ.population;
+    this.migration = this.movement(econ);
+    // Accession talks.
+    for (const a of [...this.applications]) {
+      if (month < a.end) continue;
+      if (this.blocked(a.id)) {
+        if (!a.warned) { a.warned = true; this.log.push({ text: `Talks to join ${the(BLOC[a.id])} are done, but ${this.objectors(a.id).map((n) => n.name).slice(0, 3).join(', ')} won't agree yet.`, tone: 'bad' }); }
+        continue;
+      }
+      this.applications = this.applications.filter((x) => x !== a);
+      this.ready.push(a);
+    }
+    // Leaving.
+    for (const x of [...this.exits]) {
+      if (month < x.at) continue;
+      this.exits = this.exits.filter((y) => y !== x);
+      const b = this.member(x.id);
+      if (!b) continue;
+      const members = b.members.filter((m) => this.nations[m]);
+      const mood = members.reduce((acc, m) => acc + this.nations[m].relation, 0) / Math.max(1, members.length);
+      this.leave(x.id);
+      if (!b.custom && b.benefits?.trade && mood > 0) {
+        // Leaving on decent terms: a basic free trade deal replaces membership.
+        for (const m of members) this.nations[m].deal = true;
+        this.log.push({ text: `You have left ${the(b, 'name')}. A basic free trade deal keeps most trade with its members flowing.`, tone: '' });
+      } else this.log.push({ text: `You have left ${the(b, 'name')}${b.benefits?.trade ? ', with no trade deal' : ''}.`, tone: b.benefits?.trade ? 'bad' : '' });
+    }
+    // Invitations to your alliances.
+    for (const n of Object.values(this.nations)) {
+      if (!n.invite || month < n.invite.at) continue;
+      const b = this.member(n.invite.id);
+      n.invite = null;
+      if (!b) continue;
+      const { chance, why } = this.joinChance(b, n.iso);
+      if (!why && rand() < chance) {
+        b.members.push(n.iso);
+        this.refreshBases();
+        this.log.push({ text: `${n.name} joined ${the(b, 'name')}.`, tone: 'good', iso: n.iso });
+      } else this.log.push({ text: `${n.name} declined to join ${the(b, 'name')}.`, tone: 'bad', iso: n.iso });
+    }
+    // Unhappy members drift away from your alliances.
+    for (const b of this.blocs.filter((x) => x.custom)) {
+      for (const m of [...b.members]) {
+        const n = this.nations[m];
+        if (!n || n.relation > -10 || rand() > 0.05) continue;
+        b.members = b.members.filter((x) => x !== m);
+        this.refreshBases();
+        this.log.push({ text: `${n.name} left ${the(b, 'name')}.`, tone: 'bad', iso: m });
+      }
     }
   }
 

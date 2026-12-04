@@ -235,6 +235,22 @@ export class Currency {
     this.spread = 0.5;
   }
 
+  /** Adopt the euro (from a peg to it): the rate is locked in for good. */
+  joinEuro(gdp) {
+    this.perUsd0 = (this.perUsd0 * EUR_PER_USD) / this.peg; // keeps the real value continuous
+    this.peg = EUR_PER_USD;
+    this.regime = 'union';
+    this.anchor = 'EUR';
+    this.member = true;
+    this.left = false;
+    this.code = 'EUR';
+    this.name = ANCHOR_NAME.EUR;
+    this.fxDebt = 0; // debts are redenominated in euros
+    this.ecbWeight = clamp(gdp / 16.5e12, 0, 0.35);
+    this.pressure = 0;
+    this.defense = 0;
+  }
+
   /** Leave the euro: a new national currency that starts well below the euro's value. */
   leaveUnion() {
     const now = this.perUsd;
