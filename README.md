@@ -13,7 +13,7 @@ You lead a country, but a 100-seat legislature keeps your power in check.
      4 years; lose and it's game over).
    - **National bank:** *Independent* (you appoint the governor) or *Government-controlled* (you set rates).
    - **Votes needed to remove you:** a simple majority (51) or a supermajority (67).
-3. **Govern.** Time runs month by month (pause with Space or the buttons at the top right).
+3. **Govern.** Time runs day by day, about 6 seconds a month at normal speed (3× and 8× for fast and fastest; pause with Space or the buttons at the top right). The game only stops for decisions: budgets, bills on your desk, events and crises. Vote results, election results and reports slide in as cards at the bottom left (top on a phone) while time keeps going; click one to read it in full. Settings has an option to pause for every piece of news instead.
    - **Policy tab:** draft changes to taxes (income, corporate, sales/VAT, payroll, a surcharge on top earners),
      laws (minimum wage, retirement age, immigration, carbon tax, healthcare) and housing laws (building rules,
      property tax, a first-time buyer subsidy, rent control), then introduce them as a bill.

@@ -901,7 +901,7 @@ export class Game {
         cur.float(e, this.world, this.currencyCtx);
         e.addScandal(6);
         this.log(`The peg broke: the bank ran out of reserves and ${the(cur, 'name')} is now floating. It is falling fast.`, 'bad');
-        this.prompts.push({ type: 'info', title: 'The peg has broken', text: `The national bank ran out of foreign currency to defend the fixed rate. ${The(cur, 'name')} now floats, and it is falling fast. Prices of imported goods will jump.` });
+        this.prompts.push({ type: 'info', urgent: true, title: 'The peg has broken', text: `The national bank ran out of foreign currency to defend the fixed rate. ${The(cur, 'name')} now floats, and it is falling fast. Prices of imported goods will jump.` });
       } else if (months < 1.5 && m >= this.attackCalmUntil) {
         this.attackCalmUntil = m + 12;
         this.prompts.push({ type: 'event', id: 'currencyAttack', tone: 'bad', ...CURRENCY_EVENTS.attack(this) });
@@ -1434,7 +1434,7 @@ export class Game {
         this.noConfidence = { voteAt: m + 1, noise: makeNoise(this.members, 0.25) };
         const sponsor = PARTIES.filter((p) => p.id !== this.leaderParty).sort((a, b) => this.seats[b.id] - this.seats[a.id])[0];
         this.log(`${The(sponsor, 'name')} filed a motion of no confidence. Vote next month!`, 'bad');
-        this.prompts.push({ type: 'info', title: 'Motion of no confidence', text: `Your approval is abysmal and ${the(sponsor, 'name')} has called a vote to remove you. It takes place next month and needs ${this.ousterVotes} of 100 votes. Meet, persuade (or bribe) legislators to survive.` });
+        this.prompts.push({ type: 'info', urgent: true, title: 'Motion of no confidence', text: `Your approval is abysmal and ${the(sponsor, 'name')} has called a vote to remove you. It takes place next month and needs ${this.ousterVotes} of 100 votes. Meet, persuade (or bribe) legislators to survive.` });
       }
     }
   }

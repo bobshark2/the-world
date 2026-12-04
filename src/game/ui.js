@@ -16,12 +16,12 @@ import { TRAITS, gstat, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS } f
 import { FUNDING, FOCUS, OPS, SPY_TRAITS, SPY_COSTS, sstat } from './intel.js';
 import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
-import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc, fxRate } from '../format.js';
+import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
-const SECONDS_PER_MONTH = 2;
+const SECONDS_PER_MONTH = 6; // at normal speed; fast is 3x, fastest 8x
 
-export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent', events: 'normal', cycles: true, world: 'realism' };
+export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent', events: 'normal', cycles: true, world: 'realism', newsPause: false };
 
 let game = null;
 let speed = 1;
@@ -135,6 +135,13 @@ function bankSetting(editable) {
     </div>`;
 }
 
+function newsSetting() {
+  return `
+    <div class="setting">
+      <div class="setting-label">News</div>
+      <label class="radio"><input type="checkbox" name="newsPause" ${settings.newsPause ? 'checked' : ''}/> <b>Pause for every piece of news</b> <span class="muted small">Off: vote results, election results and reports slide in as cards while the game keeps going; only decisions stop the clock. Tap a card to read it in full.</span></label>
+    </div>`;
+}
 function eventSetting() {
   return `
     <div class="setting">
@@ -189,16 +196,20 @@ function showSettings() {
     ${bankSetting(false)}
     ${cycleSetting(false)}
     ${eventSetting()}
+    ${newsSetting()}
     ${ousterSetting()}
     <div class="modal-actions"><button class="primary" data-act="close">Done</button></div>`);
   bindOusterSetting(root);
   bindEventSetting(root);
+  root.querySelector('input[name="newsPause"]').addEventListener('change', (ev) => { settings.newsPause = ev.target.checked; });
   root.querySelector('[data-act="close"]').addEventListener('click', () => { closeModal(); setSpeed(prev || 1); });
 }
 
 // ---------- Start ----------
 export function startGame(country, party, h) {
   hooks = h;
+  monthClock = 0;
+  $('news-cards')?.replaceChildren();
   game = new Game(country, party, settings);
   draft = {};
   selectedLeg = null;
@@ -224,6 +235,8 @@ export function toggleMap() {
 // ---------- Clock ----------
 export function tick(dt) {
   if (!game) return;
+  // News that needs no answer becomes a card; only decisions stop the clock.
+  if (!openPrompt) while (game.prompts.length && isPassive(game.prompts[0])) notify(game.prompts.shift());
   if (game.prompts.length) {
     if (!openPrompt) showPrompt(game.prompts[0]);
     return;
@@ -234,7 +247,63 @@ export function tick(dt) {
     monthClock = 0;
     game.step();
     render({ monthly: true });
+  } else showDay();
+}
+
+// ---------- The calendar: days tick by within a month ----------
+let shownDay = 0;
+function showDay() {
+  const d = game.date;
+  const days = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  const day = Math.min(days, 1 + Math.floor(monthClock * days));
+  if (day === shownDay) return;
+  shownDay = day;
+  const el = $('hud-date');
+  el.querySelector('.day').textContent = `${day} ${d.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })}`;
+  el.querySelector('.yr').textContent = d.getUTCFullYear();
+  el.title = d.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  el.querySelector('.month-bar i').style.width = `${((day - 1) / (days - 1 || 1)) * 100}%`;
+}
+
+// ---------- News cards ----------
+const PASSIVE = new Set(['vote', 'election', 'info']);
+function isPassive(p) {
+  if (p.expanded || p.urgent || settings.newsPause) return false;
+  if (p.type === 'leaderElection') return p.won;
+  return PASSIVE.has(p.type);
+}
+const GOOD_NEWS = /Victory|succeeded|survived|Yes wins|Ready to join|confirmed|authorised/;
+const BAD_NEWS = /Defeat|exposed|Scandal|No wins|rejected/;
+function newsSummary(p) {
+  if (p.type === 'vote') return { tone: p.passed ? 'good' : 'bad', icon: '🗳', title: p.title, text: `${p.result.yes}–${p.result.no}${p.lines?.[0] ? ` · ${p.lines[0]}` : ''}` };
+  if (p.type === 'election') {
+    const mine = p.seats[game.leaderParty];
+    const diff = mine - p.before[game.leaderParty];
+    return { tone: mine > 50 ? 'good' : diff < 0 ? 'bad' : '', icon: '🏛', title: 'Election results', text: `Your party won ${mine} seats (${diff >= 0 ? '+' : ''}${diff}). ${mine > 50 ? 'A majority!' : 'No majority: you\'ll need allies.'}` };
   }
+  if (p.type === 'leaderElection') return { tone: 'good', icon: '🎉', title: 'You were re-elected!', text: `You won ${pct(p.share)} of the vote.` };
+  const t = p.text || '';
+  return { tone: GOOD_NEWS.test(p.title) ? 'good' : BAD_NEWS.test(p.title) ? 'bad' : '', icon: '📰', title: p.title, text: t.length > 150 ? `${t.slice(0, 147).replace(/\s+\S*$/, '')}…` : t };
+}
+function notify(p) {
+  let box = $('news-cards');
+  if (!box) { box = document.createElement('div'); box.id = 'news-cards'; document.body.appendChild(box); }
+  const n = newsSummary(p);
+  const el = document.createElement('div');
+  el.className = `news-card ${n.tone}`;
+  el.innerHTML = `<button class="nc-x" title="Dismiss">×</button><div class="nc-title">${n.icon} ${esc(n.title)}</div><div class="nc-text">${esc(n.text)}</div>`;
+  const remove = () => { el.classList.add('out'); setTimeout(() => el.remove(), 300); };
+  el.querySelector('.nc-x').addEventListener('click', (ev) => { ev.stopPropagation(); remove(); });
+  el.addEventListener('click', () => {
+    remove();
+    p.expanded = true;
+    game.prompts.splice(openPrompt ? 1 : 0, 0, p); // shown next, as a full dialog
+  });
+  box.prepend(el);
+  requestAnimationFrame(() => el.classList.add('in'));
+  const max = document.body.classList.contains('mobile') ? 2 : 4;
+  [...box.children].slice(max).forEach((x) => x.remove());
+  setTimeout(remove, 9000);
 }
 
 function setSpeed(s) {
@@ -277,7 +346,10 @@ function render({ monthly = false } = {}) {
 
 function renderHud() {
   const g = game;
-  $('hud-date').textContent = fmtDate(g.date);
+  const hd = $('hud-date');
+  if (!hd.querySelector('.day')) hd.innerHTML = '<span class="day"></span><span class="yr"></span><i class="month-bar"><i></i></i>';
+  shownDay = 0;
+  showDay();
   const nc = g.noConfidence ? `<span class="chip bad">⚠ No-confidence vote ${fmtMonth(new Date(Date.UTC(2026, g.noConfidence.voteAt, 1)))}</span>` : '';
   $('hud-stats').innerHTML = `
     <span class="chip" title="Political capital: spend it on meetings, promises, executive orders and campaigning">⚡ ${Math.floor(g.capital)}</span>

@@ -46,7 +46,7 @@ export const WarMethods = {
     w.aid.defender = 270;
     if (w.playerSide) {
       const foe = w.attacker === 'player' ? 'UKR' : 'RUS';
-      this.prompts.push({ type: 'info', title: 'Your country is at war', text: `The war between Russia and Ukraine, which began in February 2022, is still going on. See the Military tab: your generals are in command, and you can seek peace at any time.${foe === 'UKR' ? '' : ' Western countries are sending arms.'}` });
+      this.prompts.push({ type: 'info', urgent: true, title: 'Your country is at war', text: `The war between Russia and Ukraine, which began in February 2022, is still going on. See the Military tab: your generals are in command, and you can seek peace at any time.${foe === 'UKR' ? '' : ' Western countries are sending arms.'}` });
     }
   },
   nationOrMe(iso) { return iso === this.country.stats.iso3 ? 'me' : this.diplomacy.nations[iso]; },
@@ -643,7 +643,7 @@ export const WarMethods = {
     if (forewarned) w.progress = -12;
     this.callAllies(w);
     this.log(`${n.name} attacked your country!`, 'bad');
-    this.prompts.push({ type: 'info', title: `${n.name} has attacked!`, text: `${n.name} has launched ${goal === 'punitive' ? 'missile and air strikes against' : 'an invasion of'} your country. Its aim: ${{ punitive: 'to punish your government', trade: 'to force open your markets', territory: 'to seize a border region', regime: 'to overthrow your government', annex: 'to conquer and annex your whole country' }[goal]}. ${forewarned ? 'Your spies warned you weeks ago, and your defences were ready. ' : ''}Your generals are organising the defence; check the Military tab to choose who leads it.${w.allies.defender.length ? ` ${w.allies.defender.map((x) => this.diplomacy.nations[x.iso]?.name).join(', ')} came to your aid.` : ''}` });
+    this.prompts.push({ type: 'info', urgent: true, title: `${n.name} has attacked!`, text: `${n.name} has launched ${goal === 'punitive' ? 'missile and air strikes against' : 'an invasion of'} your country. Its aim: ${{ punitive: 'to punish your government', trade: 'to force open your markets', territory: 'to seize a border region', regime: 'to overthrow your government', annex: 'to conquer and annex your whole country' }[goal]}. ${forewarned ? 'Your spies warned you weeks ago, and your defences were ready. ' : ''}Your generals are organising the defence; check the Military tab to choose who leads it.${w.allies.defender.length ? ` ${w.allies.defender.map((x) => this.diplomacy.nations[x.iso]?.name).join(', ')} came to your aid.` : ''}` });
   },
   // ---------- Building your forces ----------
   protectorPower() {
