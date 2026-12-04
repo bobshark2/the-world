@@ -139,6 +139,20 @@ function migrateV2(game) {
 /** New fields every older save needs. Kept in one place so each addition has a default. */
 export function fillDefaults(game) {
   const e = game.economy;
+  // Policies added since the save was made: start them at the country's usual level everywhere.
+  const missing = POLICIES.filter((p) => e.policy[p.key] === undefined || e.start.policy[p.key] === undefined);
+  if (missing.length) {
+    const laws = startingLaws(e.start.gdp / Math.max(1, e.start.population));
+    for (const obj of new Set([e.policy, e.start.policy, e.start.rates, game.start].filter(Boolean))) {
+      for (const p of missing) if (obj[p.key] === undefined) obj[p.key] = clampPolicy(p.key, laws[p.key] ?? 0);
+    }
+    e.publicIdeals = partyIdeals(PUBLIC_PARTY, e.start.policy);
+    game.partyIdeals = Object.fromEntries(PARTIES.map((p) => [p.id, partyIdeals(p, game.start)]));
+    for (const m of game.members || []) {
+      const base = game.partyIdeals[m.party] || {};
+      for (const p of missing) if (m.ideals[p.key] === undefined) m.ideals[p.key] = clampPolicy(p.key, base[p.key] ?? 0);
+    }
+  }
   e.fillDefaults?.();
   game.world.fillDefaults?.();
   game.bank.fillDefaults?.();
@@ -161,7 +175,7 @@ export function deserialize(text) {
   if (!game.rng) game.rng = makeStream();
   useStream(game.rng);
   if (data.v === 1) migrateV1(game);
-  if (data.v < 3) migrateV2(game);
+  migrateV2(game); // every load: fills whatever newer systems the save lacks (does nothing to a complete save)
   game.namesUsed ??= new Set();
   game.nameGen = makeNameGenerator(game.country.stats, game.namesUsed);
   if (game.military) { game.military.namesUsed ??= new Set(); game.military.nameGen = makeNameGenerator(game.country.stats, game.military.namesUsed); }

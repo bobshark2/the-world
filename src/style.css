@@ -583,5 +583,6 @@ p.bill-name { margin: -4px 0 6px; font-size: 1.05em; }
 .forecast { margin: 6px 0 2px; padding: 6px 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.04); font-size: 12px; }
 .fc-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #9fb3c8; margin-bottom: 3px; }
 .fc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 10px; }
-.fc-item { white-space: nowrap; }
+.fc-item { min-width: 0; }
+.fc-item b, .fc-item span { white-space: nowrap; }
 .fc-advisor { margin-top: 4px; font-style: italic; }

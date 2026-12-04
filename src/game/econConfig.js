@@ -18,7 +18,7 @@ export const CORE = {
 /** Taxes: base = share of GDP taxed; jobs/growth/mood = harm per point of rate. */
 export const TAXES = [
   { key: 'income', label: 'Income tax', base: 0.45, nominal: 15, jobs: 0.10, growth: 0.04, mood: 0.9 },
-  { key: 'corporate', label: 'Corporate tax', base: 0.12, nominal: 20, jobs: 0.12, growth: 0.07, mood: 0.3 },
+  { key: 'corporate', label: 'Corporate tax', base: 0.12, nominal: 20, jobs: 0.08, growth: 0.035, mood: 0.3 },
   { key: 'sales', label: 'Sales tax / VAT', base: 0.55, nominal: 10, jobs: 0.05, growth: 0.03, mood: 1.0 },
   { key: 'payroll', label: 'Payroll tax', base: 0.45, nominal: 8, jobs: 0.16, growth: 0.03, mood: 0.5 },
 ];
@@ -62,6 +62,16 @@ export const APPROVAL = {
   lawKeys: {
     minimumWage: 1, retirementAge: 1, immigration: 1, carbonTax: 1, healthcare: 1,
   },
+  // Newer issues the public also has views on: crime, tax structure, unions and energy. They count for less,
+  // getting closer to the public earns only half as much as moving away costs, and the total gain is capped
+  // (in approval points), so no slider is a free source of popularity.
+  lawKeysMore: {
+    policeSize: 0.25, mandatoryMinimums: 0.2, surveillance: 0.2, profiling: 0.2,
+    unionRights: 0.25, wealthTax: 0.2, taxEnforcement: 0.15,
+    renewables: 0.25, drilling: 0.2, nuclear: 0.2,
+  },
+  lawMoreGain: 0.5,
+  lawMoreCap: 2,
 };
 
 /** Business cycle and credit. */
@@ -93,12 +103,13 @@ export const SOCIETY = {
 /** Wages and prices chase each other; unions make it stronger. */
 export const LABOUR = {
   unionCatchUp: 0.006, // extra wage catch-up per union level
-  wagePush: 0.25, // inflation points per 1% that wages run ahead of output
+  wagePush: 0.15, // inflation points per 1% that wages run ahead of output
   strikeMood: -0.3, // a sector this unhappy can strike
 };
 
 /** Newer programmes (programs.js): yearly cost as % of GDP by level. */
 export const COST_PCT = {
+  taxEnforcement: [0, 0.05, 0.12, 0.2], // tax inspectors
   childBenefit: [0, 0.3, 0.7, 1.2, 1.8],
   publicHousing: [0, 0.15, 0.35, 0.7, 1.2],
   renewables: [0, 0.1, 0.25, 0.5, 0.8],
@@ -131,9 +142,9 @@ export const EFFECTS = {
   pop: { childBenefit: 0.0004, skilledVisas: 0.0003, refugees: 0.0002 },
   terms: {
     low: { childBenefit: 1.2, unemploymentBenefits: 2.5, unionRights: 1, publicHousing: 0.8, tuition: 0.5, fuelSubsidies: 1.3, stateOwnership: 0.8, mandatoryMinimums: -0.6, profiling: -0.8, policeArms: -0.5, hoursCut: 0.2, wealthTax: 0.5, competition: 0.4 },
-    middle: { childBenefit: 0.8, fuelSubsidies: 0.8, foreignBuyers: 0.8, mortgageRules: -0.8, tuition: 1, skilledVisas: -0.3, hoursCut: 0.2, wealthTax: 0.5, inheritanceTax: -0.06 },
-    upper: { unionRights: -0.5, stateOwnership: -0.5, inheritanceTax: -0.1, capitalGains: -0.03, hoursCut: 0.05 },
-    rich: { unionRights: -2, stateOwnership: -2, wealthTax: -4, inheritanceTax: -0.12, capitalGains: -0.12, competition: -1.2, foreignBuyers: -0.8, hoursCut: -0.12 },
+    middle: { taxEnforcement: -0.6, childBenefit: 0.8, fuelSubsidies: 0.8, foreignBuyers: 0.8, mortgageRules: -0.8, tuition: 1, skilledVisas: -0.3, hoursCut: 0.2, wealthTax: 0.5, inheritanceTax: -0.06 },
+    upper: { taxEnforcement: -1, unionRights: -0.5, stateOwnership: -0.5, inheritanceTax: -0.1, capitalGains: -0.03, hoursCut: 0.05 },
+    rich: { taxEnforcement: -2, unionRights: -2, stateOwnership: -2, wealthTax: -4, inheritanceTax: -0.12, capitalGains: -0.12, competition: -1.2, foreignBuyers: -0.8, hoursCut: -0.12 },
   },
   common: { surveillance: -0.4, pressFreedom: -0.4, crime: 0.22, crimeClamp: [-10, 20] },
   stocks: { rd: 60, edu: 120, green: 60 }, // months for each to build up
@@ -232,10 +243,33 @@ export const BALANCE = {
 };
 
 /** Trade balance and reserves. */
-export const TRADE = { reserveFlow: 0.5, sentiment: 0.02, deficitWarn: -4 };
+export const TRADE = {
+  priceElasticity: 0.3, // % of GDP the balance improves per 10% fall in the currency (both sides)
+  demand: 0.25, // imports rise with booms: % of GDP per unit of cycle × import share
+  tariff: 0.012, // imports fall per tariff point, × import share
+  reserveFlow: 0.5, // share of a peg's trade gap that drains (or fills) reserves
+  sentiment: 0.5, // floating currency: log points per share of GDP of trade gap (persistent deficits weigh)
+  deficitWarn: -4, // % of GDP: "a large trade deficit"
+};
 
 /** An ageing population. */
-export const AGEING = { drift: 0.18, healthPerPoint: 0.025, pensionPerPoint: 0.3, retirement: 0.6 };
+export const AGEING = {
+  drift: [0.05, 0.4], // points a year the over-65 share rises, poorest to richest countries
+  immigration: 0.04, // each model level of immigration above 2026 slows it (young arrivals)
+  healthPerPoint: 0.025, // health spending needed, share more per point of over-65s
+  pensionPerPoint: 0.3, // % of GDP more for pensions and care per point
+  retirement: 0.6, // points of ageing offset by each year the retirement age goes up
+  labour: 0.006, // workforce share lost per point
+};
 
 /** Tax compliance (0..1) and corruption. */
-export const COMPLIANCE = { start: 0.85, adminPull: 0.04, bribeHit: 0.03, scandalHit: 0.01, recover: 0.01, evasion: 0.6 };
+export const COMPLIANCE = {
+  start: 0.85, // share of taxes owed that are paid, 2026 (each country's take is calibrated to it)
+  enforcement: [-0.08, 0, 0.04, 0.07], // compliance gained by tax enforcement level (lax..aggressive)
+  admin: 0.05, // per unit of admin budget relative to 2026
+  corruption: 0.004, // lost per point of scandal (bribes leaking, ministers on the take)
+  speed: 0.02, // per month toward where it's heading
+  rating: 2, // rating risk per unit lost
+  bribeLeak: 0.015, // lost when a bribe leaks
+  range: [0.4, 0.98],
+};

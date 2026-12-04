@@ -8,12 +8,13 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const at = (table, i) => table[clamp(Math.round(i ?? 0), 0, table.length - 1)];
 
 // Yearly cost as a share of GDP (%) by level, and the other coefficients: see econConfig.js.
-import { COST_PCT, PROGRAMS, EFFECTS, NEW_TAXES, CRIME } from './econConfig.js';
+import { COST_PCT, PROGRAMS, EFFECTS, NEW_TAXES, CRIME, AGEING } from './econConfig.js';
+import { pensionPressure } from './demography.js';
 export const PROGRAM_LABELS = {
   childBenefit: 'Child benefit', unemploymentBenefits: 'Unemployment benefits', basicIncome: 'Basic income',
   publicHousing: 'Public housing', research: 'Public research', renewables: 'Renewable energy subsidies',
   fuelSubsidies: 'Fuel subsidies', refugees: 'Refugees', tuition: 'Universities', policeSize: 'Police',
-  surveillance: 'Surveillance cameras', mandatoryMinimums: 'Prisons (mandatory sentences)', drugPolicy: 'Prisons (drug offences)', nuclear: 'New nuclear plants',
+  surveillance: 'Surveillance cameras', ageing: 'Pensions and care for an older population', taxEnforcement: 'Tax inspectors', mandatoryMinimums: 'Prisons (mandatory sentences)', drugPolicy: 'Prisons (drug offences)', nuclear: 'New nuclear plants',
 };
 export const REVENUE_LABELS = { capitalGains: 'Capital gains tax', wealthTax: 'Wealth tax', inheritanceTax: 'Inheritance tax', drugTax: 'Tax on legal drugs' };
 const REPLACEMENT = PROGRAMS.replacement; // share of a lost wage that unemployment benefits pay
@@ -39,6 +40,11 @@ export function programCosts(e) {
   const then = costs(e, e.start.policy); // at 2026 oil prices
   const out = {};
   for (const k of Object.keys(now)) { const d = now[k] - then[k]; if (Math.abs(d) > 1) out[k] = d; }
+  // Pensions and care for an older population (a later retirement age offsets some).
+  if (e.old650 !== undefined) {
+    const ageing = (e.gdp * AGEING.pensionPerPoint * pensionPressure(e)) / 100;
+    if (Math.abs(ageing) > 1) out.ageing = ageing;
+  }
   return out;
 }
 export function programTotal(e) { return Object.values(programCosts(e)).reduce((a, b) => a + b, 0); }

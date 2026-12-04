@@ -23,7 +23,7 @@ import { serialize, deserialize, hasOpenDecision } from './save.js';
 import { programCosts, PROGRAM_LABELS, REVENUE_LABELS, ADULT_SHARE } from './programs.js';
 import { forecastBill } from './forecast.js';
 import { COMMODITY_KEYS, COMMODITY_LABELS, change12 } from './commodities.js';
-import { BALANCE } from './econConfig.js';
+import { BALANCE, TRADE } from './econConfig.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -567,6 +567,9 @@ function renderCountry() {
     ${row('Employed people', compact(e.employed, 2))}
     ${row('GDP', money(e.gdp, 2), delta(e.gdp, st.gdp))}
     ${row('Approval', pct(e.approval, 0), delta(e.approval, 55, { unit: 'pp' }))}
+    ${e.old65 !== undefined ? row('Aged 65 and over', pct(e.old65, 1), delta(e.old65, e.old650, { unit: 'pp', goodWhenUp: false })) : ''}
+    ${e.compliance !== undefined ? row('Taxes owed that get paid', pct(e.compliance * 100, 0), delta(e.compliance * 100, 85, { unit: 'pp' })) : ''}
+    <div class="muted small">An older population needs more health care and pensions and leaves fewer people working; a later retirement age and immigration slow it. Tax inspectors and a well-funded tax office raise what gets paid; scandals and bribes wear it down.</div>
     <div class="section">Income groups</div>
     ${groupTable(e)}
     <div class="muted small">Yearly income per worker. Take-home is after taxes, plus benefits and pensions. Each group votes, and their approval decides elections.</div>
@@ -749,10 +752,12 @@ function currencyBox(g) {
     ${cur.regime === 'union' ? '' : row('Value abroad, after inflation', `${sign(change)} since 2026 · ${sign(year)} this year`)}
     ${cur.regime === 'union' ? '' : row('Reserves', `${money(cur.reserves)} (${cur.reserveMonths(e).toFixed(1)} months of imports)`)}
     ${cur.regime === 'peg' ? row('Pressure on the peg', pressure) : ''}
+    ${cur.regime === 'union' && !cur.imports ? '' : row('Trade balance', `<span class="${cur.tradeBalance < TRADE.deficitWarn ? 'bad' : cur.tradeBalance >= 0 ? 'good' : ''}">${cur.tradeBalance >= 0 ? '+' : ''}${cur.tradeBalance.toFixed(1)}% of GDP</span> <span class="muted">(${(cur.tradeGap || 0) >= 0 ? '+' : ''}${(cur.tradeGap || 0).toFixed(1)} since 2026)</span>`)}
     ${cur.fxDebt >= 0.05 ? row('Government debt owed in foreign currency', pct(cur.fxDebt * 100, 0)) : ''}
     <div class="muted small">${cur.regime === 'union'
       ? 'No exchange rate of your own: if prices rise faster here than in the rest of the euro area, your goods get dearer abroad and the economy slows until they catch up.'
-      : 'A cheaper currency makes imports dearer (prices rise) and helps exporters, farming and tourism. It also makes foreign-currency debt heavier.'}</div>
+      : 'A cheaper currency makes imports dearer (prices rise) and helps exporters, farming and tourism. It also makes foreign-currency debt heavier.'}
+      ${cur.regime === 'union' ? '' : ' Trade deficits drain reserves under a peg and weigh on a floating currency; booms suck in imports, tariffs cut them, dear oil helps exporters and hurts importers.'}</div>
     ${actions.length ? `<div class="btns">${actions.map((a) => `<button class="${a.danger ? 'danger' : 'secondary'}" data-fx="${a.id}" ${a.ok ? '' : 'disabled'} title="${esc(a.blurb)}">${esc(a.label)}</button>`).join('')}</div>
     <div class="muted small">One currency move a month.</div>` : ''}
   </div>`;

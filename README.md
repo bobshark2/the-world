@@ -118,6 +118,43 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 - **Old saves** from before these policies load and are converted.
 - **Settings:** how often events happen (Calm, Normal, Chaotic), and whether booms and busts are on.
 
+## Economic realism
+
+- **Bill forecasts.** While you draft a bill, the Policy tab shows where deficit, debt, inflation, unemployment and
+  approval are likely to be in 12 months, as a range across a few possible futures, and the change against doing
+  nothing. Your economic advisor adds a one-line opinion. The forecast runs on a copy, so it never changes your game.
+- **Taxing the top.** A high top-earner surcharge or wealth tax raises less than it looks: the rich move income,
+  hide it, or leave, and investment slows. Cutting corporate tax helps investment over a few years, but costs revenue
+  and looks like a giveaway to most voters.
+- **Crisis choices cost something.** Printing money cuts the debt but brings years of inflation, a weaker currency and
+  a bank nobody believes. Default wipes out part of the debt but shuts you out of markets (the deficit gets printed),
+  shrinks the economy and stains your record for years. Austerity and euro rescues hurt growth and approval.
+- **Basic income.** The Policy tab shows what it costs. The unfunded part feeds inflation, and some people work less.
+- **Working week.** Limits are shown in hours; shorter weeks cut the hours people actually work.
+- **World prices.** Oil, food and metals (2026 = 100) wander and sometimes jump; the Economy tab charts them.
+  Exporters earn royalties, a stronger currency and a boom in energy and mining (and, over time, "Dutch disease");
+  importers pay at the pump and in the shops. Fuel subsidies and years of renewables soften oil shocks, and fuel
+  subsidies cost more when oil is dear.
+- **Managing the debt (Budget tab).** Choose how much of the debt is short-term (cheaper, but it reprices fast and
+  worries lenders). Oil states start with sovereign wealth funds: save commodity windfalls in them, or spend 3% a
+  year. **Bond buying (QE)** is a bank action on the Economy tab: it lowers long-term rates and supports lending, but
+  weakens the currency, raises prices and costs the bank credibility if inflation runs hot.
+- **Trade balance (Economy tab).** A cheaper currency, slumps and tariffs improve it; booms and dear oil (for
+  importers) worsen it. Deficits drain a peg's reserves and weigh on a floating currency.
+- **An ageing population (Country tab).** The share aged 65 and over rises each year, faster in rich countries.
+  It raises health needs and pension costs (shown in the Budget tab) and shrinks the workforce. A later retirement
+  age and immigration slow it.
+- **Unions and wages.** When prices outrun pay, wages catch up over time, faster with strong unions, and catching up
+  pushes prices up a little (a wage-price spiral if you let inflation run). Gloomy industries can strike.
+- **Tax enforcement (Policy tab, Taxes).** The share of taxes owed that actually gets paid starts at 85%. Inspectors
+  and a well-funded tax office raise it; scandals and leaked bribes lower it, which also worries lenders. Audits
+  annoy the middle class and the rich, and inspectors cost money.
+- **Public opinion** now also covers police, sentencing, cameras, profiling, unions, the wealth tax, tax
+  enforcement and energy. These count for less than the big issues, and moving toward what voters want earns at most
+  about 2 points of approval.
+- **Replays.** Each game has a random seed, saved with it: the same seed and the same decisions play out the same way.
+- All the numbers behind these systems are in `src/game/econConfig.js`. Playtest notes are in `BALANCE.md`.
+
 ## Industries
 
 - **Eight industries:** farming, energy and mining, manufacturing, construction, banking and finance, tech, tourism, and other services. Each country starts with its real mix of output and jobs (World Bank data: farming, industry and manufacturing shares, oil, gas and mineral rents, tourism receipts, bank lending, tech exports and jobs by sector). Saudi Arabia runs on oil, Greece on tourism, India still employs 4 in 10 people on farms.

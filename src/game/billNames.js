@@ -20,6 +20,7 @@ const NAMES = {
   basicIncome: { start: ['Basic Income', 'Universal Dividend'], up: ['Basic Income Expansion'], down: ['Basic Income Reform'], end: ['Basic Income Repeal'] },
   workWeek: { up: ['Time to Live', 'Shorter Working Week'], down: ['Working Hours Flexibility', 'Freedom to Work'] },
   unionRights: { up: ["Workers' Rights", 'Right to Organise'], down: ['Right to Work', 'Labour Market Flexibility'] },
+  taxEnforcement: { up: ['Tax Compliance', 'Fair Share Enforcement'], down: ['Taxpayer Protection', 'Audit Relief'] },
   zoning: { up: ['Homes for Everyone', 'Build More Homes'], down: ['Neighbourhood Protection', 'Green Belt Protection'] },
   propertyTax: { up: ['Property Tax Reform', 'Land Value'], down: ["Homeowners' Relief", 'Property Tax Relief'] },
   buyerSubsidy: { up: ['First Home', 'Generation Buy'], down: ['Housing Subsidy Reform'] },

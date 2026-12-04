@@ -140,10 +140,18 @@ export class Society {
 
     // ---- Incomes ----
     const surprise = Math.max(0, econ.inflation - econ.expectedInflation);
-    for (const k of GROUP_KEYS) {
+    // Wages catch up with prices over time, faster where unions are strong; catching up pushes prices
+    // in turn (the wage-price channel, read by the economy as wagePush, in points a year).
+    const speed = Math.max(0.005, SOCIETY.wageCatchUp + LABOUR.unionCatchUp * dn('unionRights'));
+    let push = 0;
+    for (const g of GROUPS) {
+      const k = g.key;
       this.lag[k] *= 1 - (surprise / 100 / 12) * INFLATION_HIT[k];
-      this.lag[k] += (1 - this.lag[k]) * SOCIETY.wageCatchUp; // wages catch up over time
+      const catchUp = (1 - this.lag[k]) * speed;
+      this.lag[k] += catchUp;
+      push += g.pop * catchUp * 12 * 100;
     }
+    this.wagePush = push;
     const adj = {
       low: (1 + 0.04 * (p.minimumWage - st.minimumWage)) * (1 - 0.015 * du) * (1 + 0.02 * dn('unionRights')),
       middle: (1 - 0.008 * du) * (1 + 0.01 * dn('unionRights')),

@@ -1,6 +1,6 @@
 // Ties the economy and the legislature together and runs the monthly clock.
 import { rand, makeStream, useStream } from './rng.js';
-import { CRISIS, BALANCE } from './econConfig.js';
+import { CRISIS, BALANCE, COMPLIANCE } from './econConfig.js';
 import { GROUP_KEYS } from './society.js';
 import { RATINGS, PREMIUM, CCC, DEFAULTED, REVIEW_EVERY, creditRisk, ratingFor, review, outlook } from './credit.js';
 import { Economy } from '../economy.js';
@@ -438,7 +438,7 @@ export class Game {
         [`inc_${k}`, (100 * soc.takeHome(k, e)) / soc.takeHome0[k]],
         [`appr_${k}`, e.groupApproval[k]],
       ])),
-      rating: e.rating, stocks: e.stocks, fx: 100 * e.currency.q, reserves: e.currency.reserveMonths(e), standing: this.diplomacy.standing, trade: 100 * this.diplomacy.tradeVolume(e.policy),
+      rating: e.rating, stocks: e.stocks, fx: 100 * e.currency.q, reserves: e.currency.reserveMonths(e), tradeBal: e.currency.tradeBalance, standing: this.diplomacy.standing, trade: 100 * this.diplomacy.tradeVolume(e.policy),
       ...Object.fromEntries(Object.entries(e.sectors.index).map(([k, v]) => [`sec_${k}`, 100 * v * (e.gdp / e.start.gdp)])),
       price: (100 * soc.price) / soc.price0, rent: (100 * soc.rent) / soc.rent0, ownership: soc.ownership,
       oil: this.world.commodities?.oil, food: this.world.commodities?.food, metals: this.world.commodities?.metals,
@@ -737,6 +737,7 @@ export class Game {
       growth: e.gdpGrowth, gdpPerPerson: this.gdpPerPerson,
       // A default or printing spree stains the record; lots of short debt risks a failed rollover.
       defaultPenalty: e.defaultPenalty + (e.creditStain || 0)
+        + COMPLIANCE.rating * Math.max(0, COMPLIANCE.start - (e.compliance ?? COMPLIANCE.start)) // taxes going unpaid
         + BALANCE.shortRisk * Math.max(0, (e.shortShare ?? 0.3) - 0.45) * Math.max(0, e.debtPct) / 100
         + BALANCE.qe.ratingRisk * (e.qe || 0), // agencies see a bank financing its government
     });
@@ -1498,6 +1499,8 @@ export class Game {
       if (leg.bribedUntil >= m && rand() < 0.015) {
         leg.bribedUntil = -1;
         this.scandal(`Leaked: ${leg.name} took money from the leader's office!`, 10);
+        // If the government buys votes, why pay taxes? Compliance takes a knock.
+        this.economy.compliance = Math.max(COMPLIANCE.range[0], (this.economy.compliance ?? COMPLIANCE.start) - COMPLIANCE.bribeLeak);
       }
       // Promises come due.
       if (leg.promise && m >= leg.promise.deadline) {

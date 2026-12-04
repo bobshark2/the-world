@@ -8,7 +8,8 @@ import { PARTIES, PARTY, partyBase } from './policies.js';
 import { money, fxRate } from '../format.js';
 import { BLOC, the, The } from './worldData.js';
 import { describeBenefits } from './diplomacy.js';
-import { isOilProducer } from './sectors.js';
+import { isOilProducer, SECTORS } from './sectors.js';
+import { LABOUR } from './econConfig.js';
 import { change3 } from './commodities.js';
 
 const pickOne = (list) => list[Math.floor(rand() * list.length)];
@@ -420,6 +421,29 @@ export const EVENTS = {
     make(g) { return strikeEvent(g, false); },
   },
   strike2: { followUpOnly: true, make(g) { return strikeEvent(g, true); } },
+  // Workers in one struggling, gloomy industry walk out. Stronger unions make it likelier.
+  sectorStrike: {
+    cooldown: 15,
+    weight: (g) => {
+      const s = unhappySector(g);
+      if (!s) return 0;
+      const unions = 1 + 0.35 * ((g.policy.unionRights ?? 2) - (g.start.unionRights ?? 2));
+      return Math.max(0, (0.3 + 1.2 * (LABOUR.strikeMood - g.economy.sectors.mood[s.key])) * unions);
+    },
+    make(g) {
+      const s = unhappySector(g);
+      const name = s.label.toLowerCase();
+      return {
+        icon: '✊', title: `${s.label} workers strike`,
+        text: `With ${name} struggling, its workers walk out, demanding pay that keeps up with prices and promises about jobs.`,
+        choices: [
+          { label: 'Fund a pay deal', run: () => { H.spend(g, 0.06); H.prices(g, 0.3, 12); g.economy.sectors.mood[s.key] += 0.25; H.mood(g, { low: 2, middle: 1 }); H.relate(g, ['workers'], 0.08); return `Public money tops up pay in ${name}. The strike ends.`; } },
+          { label: 'Send in mediators', run: () => { g.capital = Math.max(0, g.capital - 8); if (rand() < 0.6) { g.economy.sectors.mood[s.key] += 0.1; return 'Mediators broker a modest deal.'; } H.sector(g, s.key, -3, 4); return 'Talks stall, and the strike drags on for weeks.'; } },
+          { label: 'Refuse to intervene', run: () => { H.sector(g, s.key, -5, 6); g.economy.sectors.mood[s.key] -= 0.1; H.mood(g, { low: -2 }); H.relate(g, ['liberty'], 0.05); H.relate(g, ['workers'], -0.1); return `The walkout costs ${name} weeks of output before it fizzles out.`; } },
+        ],
+      };
+    },
+  },
 
   lawProtest: {
     cooldown: 8,
@@ -1137,6 +1161,17 @@ const WORLD_EVENTS = {
   },
 };
 for (const [id, ev] of Object.entries(WORLD_EVENTS)) EVENTS[id] = ev;
+
+/** The gloomiest industry with enough workers to matter, if any is unhappy enough to strike. */
+function unhappySector(g) {
+  const sec = g.economy.sectors;
+  let worst = null;
+  for (const s of SECTORS) {
+    if (s.key === 'finance' || s.key === 'tech' || sec.share[s.key] < 3) continue;
+    if (sec.mood[s.key] < LABOUR.strikeMood && (!worst || sec.mood[s.key] < sec.mood[worst.key])) worst = s;
+  }
+  return worst;
+}
 
 function strikeEvent(g, second) {
   return {

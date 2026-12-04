@@ -6,6 +6,7 @@
 // that real figure. Money is shown in constant 2026 dollars. From there it's a game, not a forecast.
 import { rand } from './game/rng.js';
 import { commodityEffects } from './game/commodities.js';
+import { old65Start, stepAgeing } from './game/demography.js';
 import MILITARY from './data/military.json' with { type: 'json' };
 import { startingLaws, PUBLIC_PARTY, partyIdeals, policyScale, startingBudget, BUDGET_KEYS, modelPolicy, POLICY } from './game/policies.js';
 import { programTotal, policyRevenue, policyEffects, stepStocks, stepCrime, hoursOf } from './game/programs.js';
@@ -16,7 +17,7 @@ import { Sectors } from './game/sectors.js';
 import { Currency } from './game/currency.js';
 
 import { PROGRAMS } from './game/econConfig.js';
-import { CORE, TAXES, LAW_SHOCKS as LS, STEP as K, APPROVAL as A, CYCLE, INVESTMENT, CRISIS, BALANCE as BAL } from './game/econConfig.js';
+import { CORE, TAXES, LAW_SHOCKS as LS, STEP as K, APPROVAL as A, CYCLE, INVESTMENT, CRISIS, BALANCE as BAL, AGEING, COMPLIANCE as COMP, LABOUR } from './game/econConfig.js';
 
 // base: share of GDP the tax is levied on. jobs/growth/mood: harm per point (see econConfig.js).
 export { TAXES };
@@ -135,6 +136,9 @@ export class Economy {
     if (diplomacy?.lockedTariff != null) this.policy.tariffs = diplomacy.lockedTariff;
     this.crime = 100; // crime rate, 2026 = 100
     this.policyStocks = { rd: 0, edu: 0, green: 0, invest: 0 }; // slow results of research, universities, renewables; investment
+    this.old65 = old65Start(stats); // % of people aged 65 and over
+    this.old650 = this.old65;
+    this.compliance = COMP.start; // share of taxes owed that get paid
     this.world = null; // the rest of the world (rates, commodity prices), set by the game
     this.commodityFx = null; // this month's effects of world prices
     this.creditStain = 0; // risk points lenders add after a default or printing spree; fades over years
@@ -176,6 +180,11 @@ export class Economy {
     this.fund ??= 0;
     this.fund0 ??= this.fund;
     this.fundRule ??= { save: false, draw: false };
+    if (this.old65 === undefined) {
+      this.old65 = old65Start({ iso3: this.currency.iso, gdp: this.start.gdp, population: this.start.population });
+      this.old650 = this.old65;
+    }
+    this.compliance ??= COMP.start;
     this.policyStocks ??= { rd: 0, edu: 0, green: 0 };
     this.policyStocks.invest ??= 0;
     this.creditStain ??= 0;
@@ -197,6 +206,9 @@ export class Economy {
       inc.byTax.topTax = soc.topTaxRevenue(this.policy.topTax, this.employed);
       inc.total += inc.byTax.propertyTax + inc.byTax.topTax;
     }
+    // Taxes owed vs paid: the 2026 take already reflects 2026 compliance.
+    const cf = (this.compliance ?? COMP.start) / COMP.start;
+    if (cf !== 1) { for (const k of Object.keys(inc.byTax)) inc.byTax[k] *= cf; inc.total *= cf; }
     if (this.diplomacy) {
       inc.byTax.tariffs = this.diplomacy.tariffRevenue(this);
       inc.total += inc.byTax.tariffs;
@@ -256,7 +268,10 @@ export class Economy {
     return n >= 3 ? ((this.gdp / this.gdpHistory[0]) ** (12 / n) - 1) * 100 : NORMAL_GDP_GROWTH * 100;
   }
   /** Healthcare spending the current healthcare system needs. */
-  get healthNeed() { return this.start.budget.health * (1 + 0.35 * (this.mp.healthcare - modelPolicy(this.start.policy).healthcare)); }
+  get healthNeed() {
+    const older = 1 + AGEING.healthPerPoint * ((this.old65 ?? 0) - (this.old650 ?? 0)); // more older people need more care
+    return this.start.budget.health * (1 + 0.35 * (this.mp.healthcare - modelPolicy(this.start.policy).healthcare)) * older;
+  }
 
   setPolicy(changes) {
     const p = this.policy;
@@ -398,7 +413,7 @@ export class Economy {
     let shock = 0;
     for (const s of this.shocks) { shock += s.size; s.monthsLeft--; }
     this.shocks = this.shocks.filter((s) => s.monthsLeft > 0);
-    const inflTarget = this.expectedInflation + K.phillips * (this.naturalUnemployment - this.unemployment) + K.deficitInflation * deficitPct + shock + K.cycleInflation * cx + fx.inflation + fx2.inflation + cfx.inflation + monetised + BAL.qe.inflation * this.qe;
+    const inflTarget = this.expectedInflation + K.phillips * (this.naturalUnemployment - this.unemployment) + K.deficitInflation * deficitPct + shock + K.cycleInflation * cx + fx.inflation + fx2.inflation + cfx.inflation + monetised + BAL.qe.inflation * this.qe + LABOUR.wagePush * (this.society.wagePush || 0);
     this.inflation = clamp(this.inflation + (inflTarget - this.inflation) * K.inflSpeed + noise() * K.inflNoise, -5, 200);
     this.inflationHistory.push(this.inflation);
     if (this.inflationHistory.length > 12) this.inflationHistory.shift();
@@ -429,7 +444,9 @@ export class Economy {
       -0.05, 0.05,
     );
     this.population *= 1 + popGrowth / 12;
-    this.laborForce = this.population * this.laborShareBase * (1 + K.retirementLabour * (p.retirementAge - st.retirementAge)) * fx2.labour - this.conscripts;
+    stepAgeing(this, p.immigration - st.immigration);
+    const ageing = 1 - AGEING.labour * (this.old65 - this.old650);
+    this.laborForce = this.population * this.laborShareBase * (1 + K.retirementLabour * (p.retirementAge - st.retirementAge)) * fx2.labour * ageing - this.conscripts;
 
     this.gdpHistory.push(this.gdp);
     if (this.gdpHistory.length > 12) this.gdpHistory.shift();
@@ -466,6 +483,17 @@ export class Economy {
       if (ideal === undefined || now === undefined) continue;
       lawPenalty += (weight * (Math.abs(now - ideal) - Math.abs(then - ideal))) / policyScale(key, this.start.policy);
     }
+    let morePenalty = 0;
+    for (const [key, weight] of Object.entries(A.lawKeysMore)) {
+      const ideal = this.publicIdeals[key];
+      const now = this.policy[key];
+      const then = this.start.policy[key];
+      if (ideal === undefined || now === undefined || then === undefined) continue;
+      const d = (weight * (Math.abs(now - ideal) - Math.abs(then - ideal))) / policyScale(key, this.start.policy);
+      morePenalty += d < 0 ? d * A.lawMoreGain : d;
+    }
+    lawPenalty += Math.max(morePenalty, -A.lawMoreCap / A.lawPenalty);
+    this.lawPenalty = lawPenalty;
     const healthGap = Math.max(0, (this.healthNeed - b.health) / Math.max(0.1, this.healthNeed));
     // Inflation above where it started hurts a lot; bringing it down from a high start earns some credit.
     const inflationPain = A.inflationAbove * Math.max(0, this.inflation - Math.max(3, this.start.inflation))
@@ -500,6 +528,10 @@ export class Economy {
       overall += g.vote * this.groupApproval[k];
     }
     this.approval = overall;
+    // Tax compliance: enforcement and a well-run tax office raise it; corruption and scandal wear it down.
+    const enf = COMP.enforcement[this.policy.taxEnforcement ?? 1] - COMP.enforcement[this.start.policy.taxEnforcement ?? 1];
+    const compTarget = clamp(COMP.start + enf + COMP.admin * (b.admin / Math.max(0.01, sb.admin) - 1) - COMP.corruption * this.scandal, ...COMP.range);
+    this.compliance += (compTarget - this.compliance) * COMP.speed;
     this.scandal *= 0.93;
     this.creditStain *= CRISIS.stainDecay;
 

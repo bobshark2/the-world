@@ -11,7 +11,7 @@
 // imports dearer (inflation) and helps exporters; it also swells any debt owed in foreign currency.
 import { rand } from './rng.js';
 import { newCommodities, stepCommodities } from './commodities.js';
-import { COMMODITIES, BALANCE } from './econConfig.js';
+import { COMMODITIES, BALANCE, TRADE } from './econConfig.js';
 import CURRENCY_DATA from '../data/currency.json' with { type: 'json' };
 import { TARGET_INFLATION, NEUTRAL_REAL_RATE } from './bank.js';
 
@@ -158,7 +158,25 @@ export class Currency {
       // Commodity windfalls pull money in and lift the currency (the start of "Dutch disease").
       + COMMODITIES.dutchDisease * (econ.commodityFx?.windfallPct ?? 0) / 100
       // A bank buying up government bonds weakens the currency.
-      + BALANCE.qe.currency * (econ.qe || 0);
+      + BALANCE.qe.currency * (econ.qe || 0)
+      // A lasting trade deficit weighs on it; a surplus lifts it.
+      + TRADE.sentiment * (this.tradeAvg || 0) / 100;
+  }
+
+  /** Trade balance (% of GDP) now, and its change since 2026 (gap). */
+  get tradeBalance() { return (this.exports - this.imports) * 100 + (this.tradeGap || 0); }
+
+  /** How the trade balance moved from its 2026 level this month (% of GDP). */
+  tradeChange(econ) {
+    const fx = econ.commodityFx || {};
+    const oilRents = econ.sectors?.oilRents ?? 0;
+    const importer = clamp(1 - oilRents / 4, 0, 1);
+    const oil = econ.world?.commodities?.oil ?? 100;
+    return TRADE.priceElasticity * this.fall12 * 10 // a cheaper currency sells more and buys less
+      - TRADE.demand * this.imports * (econ.cycle?.on ? econ.cycle.x : 0) * 10 // booms suck in imports
+      + TRADE.tariff * this.imports * 100 * ((econ.policy.tariffs ?? 0) - (econ.start.policy.tariffs ?? 0)) / 4
+      + (fx.windfallPct ?? 0) // dearer oil and metals for exporters
+      - 0.5 * this.imports * importer * (oil / 100 - 1) * 10 * (fx.oilShield ?? 1) ** 0.5; // the oil bill for importers
   }
 
   /**
@@ -170,6 +188,8 @@ export class Currency {
     this.anchorPrices *= 1 + anchorInfl / 1200;
     const controls = econ.mp?.capitalControls ?? 0; // 0 none, 1 some, 2 strict (2.7 closed)
     const calm = controls <= 1 ? 1 - 0.35 * controls : Math.max(0.15, 0.65 - 0.3 * (controls - 1));
+    this.tradeGap = this.tradeChange(econ);
+    this.tradeAvg = (this.tradeAvg || 0) + (this.tradeGap - (this.tradeAvg || 0)) / 12;
     const target = this.fundamental(econ, world, rating, crisis);
     const qPrev = this.q;
 
@@ -190,7 +210,9 @@ export class Currency {
         this.pressure = target + this.sentiment - Math.log(this.q);
         // Doubts drain reserves; confidence adds to them. Controls slow the flows.
         const flow = clamp(this.pressure, -0.5, 0.2) * econ.gdp * 0.12 / 12 * calm;
-        this.reserves = Math.max(0, this.reserves * (1 + 0.02 / 12) + flow);
+        // Trade deficits are paid out of reserves too (and surpluses add to them).
+        const tradeFlow = TRADE.reserveFlow * (this.tradeGap / 100) * econ.gdp / 12;
+        this.reserves = Math.max(0, this.reserves * (1 + 0.02 / 12) + flow + tradeFlow);
       }
     }
 
