@@ -14,8 +14,9 @@ You lead a country, but a 100-seat legislature keeps your power in check.
    - **National bank:** *Independent* (you appoint the governor) or *Government-controlled* (you set rates).
    - **Votes needed to remove you:** a simple majority (51) or a supermajority (67).
 3. **Govern.** Time runs month by month (pause with Space or the buttons at the top right).
-   - **Policy tab:** draft changes to taxes (income, corporate, sales/VAT, payroll), government spending and
-     laws (minimum wage, retirement age, immigration, carbon tax, healthcare), then introduce them as a bill.
+   - **Policy tab:** draft changes to taxes (income, corporate, sales/VAT, payroll, a surcharge on top earners),
+     laws (minimum wage, retirement age, immigration, carbon tax, healthcare) and housing laws (building rules,
+     property tax, a first-time buyer subsidy, rent control), then introduce them as a bill.
      The whip count shows how the vote is likely to go. Bills are debated for 2 months, then need 51 votes.
      A small tax change (up to 2 points) can be made by **executive order** instead, but legislators dislike it.
    - **Legislature tab:** every one of the 100 legislators has a name, party, views and a relationship with you.
@@ -24,7 +25,17 @@ You lead a country, but a 100-seat legislature keeps your power in check.
      ones may go to the press, and bribes can leak).
    - **The legislature acts too:** parties pass their own bills, which land on your desk to sign or veto.
      A veto can be overridden with 67 votes.
-   - **Elections** for the legislature happen every 2 years; your party's result follows your approval.
+   - **Income groups:** the country is split into low earners (bottom 40%), middle (next 30%), upper-middle
+     (next 25%) and the rich (top 5%). The Country tab shows each group's income, take-home pay after taxes and
+     benefits, and how much they approve of you. Taxes, welfare, the minimum wage, rents, home prices and
+     inflation hit each group differently, and your overall approval is a weighted mix of the four.
+     The rich fund leaders they like, so their approval adds to or takes from your political capital.
+   - **Housing:** average home price, rent, mortgage rate, home ownership and homes built. Higher interest rates
+     cool prices; relaxed building rules add homes; property tax raises money and cools prices; the buyer subsidy
+     helps people buy but pushes prices up; rent control holds rents down but fewer homes get built.
+     Immigration only affects housing at its extremes (Closed or Very open).
+   - **Elections** for the legislature happen every 2 years. Your party gains when the groups it appeals to
+     approve of you; unhappy groups swing to the opposition parties that speak for them.
      In the 6 months before an election you can spend political capital campaigning.
    - **If your approval drops below 30%**, the opposition can call a **no-confidence vote**. You get a month
      to win legislators over before it happens.
@@ -33,7 +44,7 @@ You lead a country, but a 100-seat legislature keeps your power in check.
      will accept. They debate it for a month and send it back, amended if your numbers were outside that band.
      Sign it, or veto it and keep last year's budget.
    - **Economy tab:** the national bank, inflation and charts (inflation and interest rate, unemployment,
-     growth, debt, approval). Interest-rate changes take about 7 months to fully affect the economy. Higher rates
+     growth, debt, approval by income group, take-home pay, home prices and rents, home ownership). Interest-rate changes take about 7 months to fully affect the economy. Higher rates
      cool inflation but slow growth, raise unemployment and make the government's debt more expensive.
      With an **independent** bank, the governor (a hawk, centrist or dove) sets rates; every 5 years you nominate
      a governor and the legislature votes to confirm. You can spend ⚡ to publicly push for a cut or a rise,
@@ -49,7 +60,9 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 Starting figures are real (World Bank World Development Indicators, latest year available, mostly 2025):
 population, GDP, labor force, unemployment, inflation (2025 for most countries; capped at 80% at the start
 of a game) and central-government tax revenue as % of GDP, plus IMF general-government debt (% of GDP, 2018,
-the latest actual year in the copy used) and the World Bank inequality (Gini) index for the next step.
+the latest actual year in the copy used) and the World Bank inequality (Gini) index, used to split income between the four income groups.
+Home ownership rates are rounded published estimates for about 60 countries (65% elsewhere); starting home prices
+and rents are estimates based on incomes and inequality.
 Starting tax rates are *effective* rates calibrated so the model's tax income matches that real tax revenue.
 Where a figure was missing (for example tax revenue for some countries, or places the World Bank doesn't cover,
 like Taiwan), it's filled with the median for its sub-region or a published estimate, and the panel says so.

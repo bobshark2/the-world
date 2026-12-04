@@ -6,6 +6,7 @@
 // that real figure. Money is shown in constant 2026 dollars. From there it's a game, not a forecast.
 import { startingLaws, PUBLIC_PARTY, partyIdeals, policyScale, startingBudget, BUDGET_KEYS } from './game/policies.js';
 import { NEUTRAL_REAL_RATE, TARGET_INFLATION } from './game/bank.js';
+import { Society, GROUPS, GROUP_KEYS } from './game/society.js';
 
 export const TAXES = [
   // base: share of GDP the tax is levied on.
@@ -22,6 +23,7 @@ const NORMAL_GDP_GROWTH = 0.025; // what voters consider normal growth
 const BASE_POP_GROWTH = 0.009; // per year
 const START_APPROVAL = 55;
 const CARBON_REVENUE = 0.004; // share of GDP per carbon-tax level
+const SUBSIDY_COST = 0.0015; // share of GDP per buyer-subsidy level
 const RATE_LAG = 7; // months for interest-rate changes to take (most of their) effect
 const DEBT_RATE_LAG = 36; // government debt is refinanced slowly
 const MAX_START_INFLATION = 80;
@@ -78,7 +80,6 @@ export class Economy {
     const s = snapshot(stats);
     const laws = startingLaws(s.gdp / Math.max(1, s.population));
     this.policy = { ...s.rates, ...laws };
-    const income = taxIncome(s.gdp, this.policy);
 
     this.inflation = clamp(stats.inflation, -2, MAX_START_INFLATION);
     this.expectedInflation = this.inflation;
@@ -87,16 +88,6 @@ export class Economy {
     this.debtRate = Math.max(0.5, Math.min(startRate, 15) - 0.5); // average rate on the existing debt
     this.debt = (s.gdp * stats.debtPct) / 100;
     this.shocks = []; // one-off price shocks: { size, monthsLeft }
-
-    // Start with a modest deficit, as most governments run: about half of what would keep
-    // the debt ratio steady, capped at 3% of GDP.
-    const interestPct = (this.debt * this.debtRate) / 100 / s.gdp * 100;
-    const deficitPct = Math.min(3, (stats.debtPct / 100) * (NORMAL_GDP_GROWTH * 100 + Math.min(this.inflation, 10)) * 0.5);
-    const programPct = Math.max(2, (income.total / s.gdp) * 100 - interestPct + deficitPct);
-    this.budget = startingBudget(programPct);
-
-    this.start = { ...s, policy: { ...this.policy }, budget: { ...this.budget }, income, inflation: this.inflation };
-    this.publicIdeals = partyIdeals(PUBLIC_PARTY, this.start.policy);
 
     this.population = s.population;
     this.laborShareBase = s.population ? s.laborForce / s.population : 0.47;
@@ -107,21 +98,52 @@ export class Economy {
     this.gdp = s.gdp;
     this.gdpHistory = [];
     this.approval = START_APPROVAL;
+    this.groupApproval = Object.fromEntries(GROUP_KEYS.map((k) => [k, START_APPROVAL]));
     this.scandal = 0; // approval penalty that fades over time
     this.month = 0; // months since January 2026
+
+    // Income groups and housing. Property tax is part of the real tax take, so the other
+    // taxes are calibrated to the rest of it.
+    this.society = new Society(stats, this);
+    const propertyPct = (this.society.propertyRevenue(this.policy.propertyTax) / s.gdp) * 100;
+    const otherPct = Math.max(stats.taxRevenuePct * 0.4, stats.taxRevenuePct - propertyPct);
+    Object.assign(this.policy, defaultRates(otherPct));
+    const income = this.income;
+
+    // Start with a modest deficit, as most governments run: about half of what would keep
+    // the debt ratio steady, capped at 3% of GDP.
+    const interestPct = (this.debt * this.debtRate) / 100 / s.gdp * 100;
+    const deficitPct = Math.min(3, (stats.debtPct / 100) * (NORMAL_GDP_GROWTH * 100 + Math.min(this.inflation, 10)) * 0.5);
+    const programPct = Math.max(2, (income.total / s.gdp) * 100 - interestPct + deficitPct);
+    this.budget = startingBudget(programPct);
+
+    this.start = { ...s, rates: { ...this.policy }, policy: { ...this.policy }, budget: { ...this.budget }, income, inflation: this.inflation };
+    this.publicIdeals = partyIdeals(PUBLIC_PARTY, this.start.policy);
+    this.society.init(this);
   }
 
   get rates() { return this.policy; }
   get employed() { return this.laborForce * (1 - this.unemployment / 100); }
   get employmentRate() { return 100 - this.unemployment; }
-  get income() { return taxIncome(this.gdp, this.policy); }
+  get income() {
+    const inc = taxIncome(this.gdp, this.policy);
+    const soc = this.society;
+    if (soc) {
+      inc.byTax.propertyTax = soc.propertyRevenue(this.policy.propertyTax);
+      inc.byTax.topTax = soc.topTaxRevenue(this.policy.topTax, this.employed);
+      inc.total += inc.byTax.propertyTax + inc.byTax.topTax;
+    }
+    return inc;
+  }
+  /** Yearly cost of the first-time buyer subsidy. */
+  get subsidyCost() { return this.gdp * SUBSIDY_COST * (this.policy.buyerSubsidy || 0); }
   get programSpending() { return (this.gdp * BUDGET_KEYS.reduce((a, k) => a + this.budget[k], 0)) / 100; }
   /** Yearly interest on the debt. Savings (negative debt) earn a modest return. */
   get interest() {
     const rate = this.debt > 0 ? Math.max(0, this.debtRate) : Math.min(Math.max(0, this.debtRate), 3);
     return (this.debt * rate) / 100;
   }
-  get spending() { return this.programSpending + this.interest; }
+  get spending() { return this.programSpending + this.subsidyCost + this.interest; }
   get balance() { return this.income.total - this.spending; }
   get debtPct() { return (this.debt / this.gdp) * 100; }
   get treasury() { return -this.debt; }
@@ -195,7 +217,7 @@ export class Economy {
 
     // ---- People ----
     const popGrowth = clamp(
-      BASE_POP_GROWTH + 0.003 * (p.immigration - st.immigration) - sum((t) => t.mood) * 0.0003 - (this.unemployment - this.start.unemployment) * 0.0006,
+      BASE_POP_GROWTH + 0.0015 * (p.immigration - st.immigration) - sum((t) => t.mood) * 0.0003 - (this.unemployment - this.start.unemployment) * 0.0006,
       -0.05, 0.05,
     );
     this.population *= 1 + popGrowth / 12;
@@ -209,6 +231,8 @@ export class Economy {
     this.debt -= this.balance / 12;
     this.debt /= 1 + this.inflation / 100 / 12;
 
+    this.society.step(this);
+
     // ---- Approval ----
     let lawPenalty = 0;
     for (const key of ['minimumWage', 'retirementAge', 'immigration', 'carbonTax', 'healthcare']) {
@@ -217,20 +241,27 @@ export class Economy {
     }
     const healthGap = Math.max(0, (this.healthNeed - b.health) / Math.max(0.1, this.healthNeed));
     const inflationPain = 1.0 * Math.max(0, this.inflation - Math.max(3, this.start.inflation)) + 0.15 * Math.max(0, this.inflation - 3) + 1.5 * Math.max(0, -this.inflation);
-    const approvalTarget = clamp(
-      START_APPROVAL
-        - sum((t) => t.mood) * 1.2
-        + 1.2 * (b.welfare - sb.welfare) + 0.6 * (b.education - sb.education) + 0.4 * (b.health - sb.health)
-        - 12 * healthGap
-        - 4 * lawPenalty
-        - (this.unemployment - this.start.unemployment) * 2.5
-        - Math.min(25, inflationPain)
-        + (this.gdpGrowth / 100 - NORMAL_GDP_GROWTH) * 150
-        - Math.min(15, Math.max(0, this.debtPct - Math.max(60, this.start.debtPct)) * 0.15)
-        - this.scandal,
-      2, 95,
-    );
-    this.approval += (approvalTarget - this.approval) * 0.1;
+    // What everyone shares: jobs, prices, growth, services, laws, debt and scandals.
+    const common = START_APPROVAL
+      + 0.6 * (b.education - sb.education) + 0.4 * (b.health - sb.health)
+      - 12 * healthGap
+      - 4 * lawPenalty
+      - (this.unemployment - this.start.unemployment) * 2.5
+      + (this.gdpGrowth / 100 - NORMAL_GDP_GROWTH) * 150
+      - Math.min(15, Math.max(0, this.debtPct - Math.max(60, this.start.debtPct)) * 0.15)
+      - this.scandal;
+    // Each income group adds its own view of its money and homes. Prices hurt the poor most.
+    const pain = Math.min(25, inflationPain);
+    const painWeight = { low: 1.25, middle: 1, upper: 0.85, rich: 0.6 };
+    const fairness = Math.min(15, p.topTax || 0) * 0.12; // most people like taxing the top
+    let overall = 0;
+    for (const g of GROUPS) {
+      const k = g.key;
+      const target = clamp(common - pain * painWeight[k] + this.society.approvalTerms[k] + (k === 'rich' ? 0 : fairness), 2, 95);
+      this.groupApproval[k] += (target - this.groupApproval[k]) * 0.1;
+      overall += g.vote * this.groupApproval[k];
+    }
+    this.approval = overall;
     this.scandal *= 0.93;
 
     this.month += 1;

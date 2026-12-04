@@ -5,6 +5,7 @@ import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
 import { lineChart } from './charts.js';
 import { expandSheet } from '../mobile.js';
 import { SEATS } from './legislature.js';
+import { GROUPS } from './society.js';
 import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -222,6 +223,11 @@ function renderCountry() {
     ${row('Employed people', compact(e.employed, 2))}
     ${row('GDP', money(e.gdp, 2), delta(e.gdp, st.gdp))}
     ${row('Approval', pct(e.approval, 0), delta(e.approval, 55, { unit: 'pp' }))}
+    <div class="section">Income groups</div>
+    ${groupTable(e)}
+    <div class="muted small">Yearly income per worker. Take-home is after taxes, plus benefits and pensions. Each group votes, and their approval decides elections.</div>
+    <div class="section">Housing</div>
+    ${housingRows(e)}
     <div class="section">Money</div>
     ${row('Tax income', `${money(inc.total, 2)}/yr`, delta(inc.total, st.income.total))}
     ${row('Government spending', `${money(e.spending, 2)}/yr`)}
@@ -234,7 +240,35 @@ function renderCountry() {
     <div class="news">${game.news.slice(0, 12).map((n) => `<div class="news-item ${n.tone}"><span>${fmtMonth(new Date(Date.UTC(2026, n.month, 1)))}</span> ${esc(n.text)}</div>`).join('')}</div>`;
 }
 
+function groupTable(e) {
+  const soc = e.society;
+  const rows = GROUPS.map((g) => {
+    const th = soc.takeHome(g.key, e);
+    const ch = (th / soc.takeHome0[g.key] - 1) * 100;
+    const a = e.groupApproval[g.key];
+    return `<tr>
+      <td>${g.short} <span class="muted">${Math.round(g.pop * 100)}%</span></td>
+      <td>${money(soc.pre[g.key])}</td>
+      <td>${money(th)} <span class="${ch >= 0 ? 'good' : 'bad'} small">${ch >= 0 ? '+' : ''}${ch.toFixed(1)}%</span></td>
+      <td class="${a < 35 ? 'bad' : a >= 55 ? 'good' : ''}">${pct(a, 0)}</td>
+    </tr>`;
+  }).join('');
+  return `<table class="group-table"><thead><tr><th>Group</th><th>Income</th><th>Take-home</th><th>Approve</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function housingRows(e) {
+  const soc = e.society;
+  return `
+    ${row('Average home price', money(soc.price), delta(soc.price, soc.price0, { goodWhenUp: false }))}
+    ${row('Price to middle income', `${soc.priceToIncome.toFixed(1)}×`)}
+    ${row('Average rent', `${money(soc.rent)}/mo`, delta(soc.rent, soc.rent0, { goodWhenUp: false }))}
+    ${row('Mortgage rate', pct(soc.mortgageRateFor(e.effectiveRate), 2))}
+    ${row('Home ownership', pct(soc.ownership, 0), delta(soc.ownership, soc.ownership0, { unit: 'pp' }))}
+    ${row('Homes built', `${compact(soc.built, 1)}/yr`)}`;
+}
+
 // ---- Economy tab ----
+const GROUP_COLORS = ['#ff7b7b', '#ffbe0b', '#8ecae6', '#c9a7ff'];
 const credLabel = (c) => (c > 0.7 ? 'High' : c > 0.45 ? 'Medium' : 'Low');
 
 function renderEconomy() {
@@ -284,8 +318,14 @@ function renderEconomy() {
     ${lineChart(g.history.slice(3), [{ key: 'growth', label: 'Growth (yearly)', color: '#7bd88f' }])}
     <div class="section">Government debt</div>
     ${lineChart(g.history, [{ key: 'debtPct', label: 'Debt, % of GDP', color: '#c9a7ff' }])}
-    <div class="section">Approval</div>
-    ${lineChart(g.history, [{ key: 'approval', label: 'Approval', color: '#ffd166' }], { min: 0, max: 100 })}`;
+    <div class="section">Approval by income group</div>
+    ${lineChart(g.history, [{ key: 'approval', label: 'Overall', color: '#ffd166' }, ...GROUPS.map((gr, i) => ({ key: `appr_${gr.key}`, label: gr.short, color: GROUP_COLORS[i] }))], { min: 0, max: 100 })}
+    <div class="section">Take-home income (start = 100)</div>
+    ${lineChart(g.history, GROUPS.map((gr, i) => ({ key: `inc_${gr.key}`, label: gr.short, color: GROUP_COLORS[i] })), { unit: '' })}
+    <div class="section">Home prices and rents (start = 100)</div>
+    ${lineChart(g.history, [{ key: 'price', label: 'Home prices', color: '#ff9f6b' }, { key: 'rent', label: 'Rents', color: '#9bd0ff' }], { unit: '' })}
+    <div class="section">Home ownership</div>
+    ${lineChart(g.history, [{ key: 'ownership', label: 'Ownership', color: '#7bd88f' }])}`;
   body.querySelectorAll('[data-lean]').forEach((b) => b.addEventListener('click', () => { g.leanOnBank(+b.dataset.lean); render(); }));
   const slider = $('rate-slider');
   if (slider) {
@@ -311,11 +351,14 @@ function renderBudget() {
     ${status}
     <div class="section">Spending</div>
     ${BUDGET.map((b) => row(b.label, `${pct(e.budget[b.key], 2)} · ${money((e.gdp * e.budget[b.key]) / 100)}/yr`)).join('')}
+    ${e.subsidyCost ? row('First-time buyer subsidy', `${money(e.subsidyCost)}/yr`) : ''}
     ${row('Interest on the debt', `${money(e.interest)}/yr`)}
     ${row('<b>Total spending</b>', `<b>${money(e.spending, 2)}/yr</b>`)}
     ${healthShort ? `<div class="note bad">Healthcare is underfunded for a ${POLICY.healthcare.levels[e.policy.healthcare].toLowerCase()} system (needs about ${pct(e.healthNeed, 2)} of GDP). Voters notice.</div>` : ''}
     <div class="section">Income</div>
     ${TAX_KEYS.map((k) => row(`${POLICY[k].label} (${pct(e.policy[k])})`, `${money(inc.byTax[k])}/yr`)).join('')}
+    ${inc.byTax.topTax ? row(`Top earners surcharge (${pct(e.policy.topTax, 0)})`, `${money(inc.byTax.topTax)}/yr`) : ''}
+    ${row(`Property tax (${e.policy.propertyTax.toFixed(1)}%)`, `${money(inc.byTax.propertyTax || 0)}/yr`)}
     ${inc.byTax.carbonTax ? row('Carbon tax', `${money(inc.byTax.carbonTax)}/yr`) : ''}
     ${row('<b>Tax income</b>', `<b>${money(inc.total, 2)}/yr</b>`)}
     <div class="section">Balance</div>
@@ -360,6 +403,7 @@ function policyControl(p) {
         <span class="policy-val">${changed ? `<s>${formatPolicy(p.key, cur)}</s> → <b>${formatPolicy(p.key, val)}</b> <button class="link" data-reset="${p.key}" title="Reset">↺</button>` : formatPolicy(p.key, cur)}</span>
       </div>
       ${control}
+      ${p.note ? `<div class="muted small">${p.note}</div>` : ''}
     </div>`;
 }
 

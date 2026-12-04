@@ -134,16 +134,36 @@ export function startingPopularity(leaderParty) {
   return shares;
 }
 
-/** Vote shares at an election. */
-export function electionResult(basePopularity, leaderParty, approval, campaign) {
+// How strongly each party appeals to each income group (used to see who picks up unhappy voters).
+const AFFINITY = {
+  workers: { low: 0.40, middle: 0.25, upper: 0.12, rich: 0.05 },
+  liberty: { low: 0.08, middle: 0.17, upper: 0.30, rich: 0.45 },
+  green: { low: 0.12, middle: 0.18, upper: 0.22, rich: 0.15 },
+  national: { low: 0.25, middle: 0.22, upper: 0.14, rich: 0.15 },
+  centre: { low: 0.15, middle: 0.18, upper: 0.22, rich: 0.20 },
+};
+const VOTE = { low: 0.36, middle: 0.31, upper: 0.27, rich: 0.06 };
+
+/**
+ * Vote shares at an election. groupApproval: approval of the leader in each income group.
+ * Groups that like the leader move toward the leader's party; unhappy groups go to the
+ * opposition parties that appeal to them most.
+ */
+export function electionResult(basePopularity, leaderParty, groupApproval, campaign) {
   const shares = {};
   for (const p of PARTIES) shares[p.id] = Math.max(0.02, basePopularity[p.id] + (rand() - 0.5) * 0.05);
-  shares[leaderParty] = Math.max(0.03, basePopularity[leaderParty] + 0.4 * ((approval - 50) / 100) + campaign);
-  // Opposition parties pick up what the leader's party loses (or lose what it gains).
+  let swing = 0;
+  for (const [g, w] of Object.entries(VOTE)) swing += w * 0.4 * ((groupApproval[g] - 50) / 100) * (1 + AFFINITY[leaderParty][g]);
+  shares[leaderParty] = Math.max(0.03, basePopularity[leaderParty] + swing + campaign);
   const others = PARTIES.filter((p) => p.id !== leaderParty);
+  for (const p of others) {
+    let pull = 0;
+    for (const [g, w] of Object.entries(VOTE)) pull += 4 * AFFINITY[p.id][g] * w * Math.max(0, (50 - groupApproval[g]) / 50);
+    shares[p.id] *= 1 + pull;
+  }
   const otherSum = others.reduce((a, p) => a + shares[p.id], 0);
   for (const p of others) shares[p.id] = (shares[p.id] / otherSum) * Math.max(0.05, 1 - shares[leaderParty]);
-  const total = Object.values(shares).reduce((a, b) => a + b, 0);
+  const total = Object.values(shares).reduce((a, v) => a + v, 0);
   for (const id in shares) shares[id] /= total;
   return shares;
 }

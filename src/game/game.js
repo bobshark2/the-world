@@ -1,4 +1,5 @@
 // Ties the economy and the legislature together and runs the monthly clock.
+import { GROUP_KEYS } from './society.js';
 import { Economy } from '../economy.js';
 import { PARTIES, PARTY, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, partyIdeals, policyScale, clampPolicy, formatPolicy } from './policies.js';
 import { Bank, STANCES, GOVERNOR_TERM } from './bank.js';
@@ -315,7 +316,7 @@ export class Game {
   // ---------- Elections ----------
   election() {
     const before = this.seats;
-    const shares = electionResult(this.basePopularity, this.leaderParty, this.approval, this.campaign);
+    const shares = electionResult(this.basePopularity, this.leaderParty, this.economy.groupApproval, this.campaign);
     const seats = allocateSeats(shares);
     this.members = reseat(this.members, seats, this.nameGen, this.start, this.startBudget);
     for (const m of this.members) if (m.relationship === 0 && !m.known) m.relationship = m.party === this.leaderParty ? 0.3 : -0.1 + rand() * 0.2;
@@ -350,9 +351,15 @@ export class Game {
   // ---------- Charts ----------
   record() {
     const e = this.economy;
+    const soc = e.society;
     this.history.push({
       month: this.month, inflation: e.inflation, rate: this.bank.rate, unemployment: e.unemployment,
       growth: e.gdpGrowth, debtPct: e.debtPct, approval: e.approval,
+      ...Object.fromEntries(GROUP_KEYS.flatMap((k) => [
+        [`inc_${k}`, (100 * soc.takeHome(k, e)) / soc.takeHome0[k]],
+        [`appr_${k}`, e.groupApproval[k]],
+      ])),
+      price: (100 * soc.price) / soc.price0, rent: (100 * soc.rent) / soc.rent0, ownership: soc.ownership,
     });
   }
 
@@ -476,7 +483,8 @@ export class Game {
       this.nomination = { noise: makeNoise(this.members), candidates: this.governorCandidates(), current: this.bank.governor };
       this.prompts.push({ type: 'nominate' });
     }
-    this.capital = Math.min(100, this.capital + 1 + Math.max(0, this.approval) / 30);
+    // Donors: the rich fund leaders they like.
+    this.capital = Math.max(0, Math.min(100, this.capital + 1 + Math.max(0, this.approval) / 30 + (this.economy.groupApproval.rich - 50) / 100));
 
     for (const leg of this.members) {
       // Bribes can leak.

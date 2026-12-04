@@ -432,3 +432,9 @@ body.mobile .hemicycle circle { r: 7; }
     font-size: 18px; line-height: 1.8; text-align: center;
   }
 }
+
+/* Income groups table */
+.group-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 4px 0; }
+.group-table th { text-align: right; font-weight: 500; color: #8a94a6; padding: 3px 4px; font-size: 11px; }
+.group-table td { text-align: right; padding: 4px; border-top: 1px solid rgba(255,255,255,0.06); white-space: nowrap; }
+.group-table th:first-child, .group-table td:first-child { text-align: left; }
