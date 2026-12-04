@@ -10,6 +10,8 @@
 // q is the real value of the currency (1 at the start; above 1 is stronger). A weaker currency makes
 // imports dearer (inflation) and helps exporters; it also swells any debt owed in foreign currency.
 import { rand } from './rng.js';
+import { newCommodities, stepCommodities } from './commodities.js';
+import { COMMODITIES } from './econConfig.js';
 import CURRENCY_DATA from '../data/currency.json' with { type: 'json' };
 import { TARGET_INFLATION, NEUTRAL_REAL_RATE } from './bank.js';
 
@@ -50,9 +52,12 @@ export class World {
     this.usRate = 3.75; // Federal Reserve, early 2026
     this.ecbRate = 2.0; // European Central Bank
     this.slowdown = 0; // global slowdowns pull rates down for a while
+    this.commodities = newCommodities(); // oil, food and metals price indices (100 = 2026)
   }
+  fillDefaults() { this.commodities ??= newCommodities(); }
   step() {
     this.slowdown *= 0.95;
+    stepCommodities(this.commodities, this.slowdown);
     const usTarget = 3.25 - 1.5 * this.slowdown;
     const ecbTarget = 2.0 - 1.2 * this.slowdown;
     const move = (rate, target) => {
@@ -149,7 +154,9 @@ export class Currency {
       - 0.15 * Math.max(0, econ.defaultPenalty)
       + 0.04 * (econ.cycle.on ? econ.cycle.x : 0)
       // Inflation well above everyone else's makes people dump the currency.
-      - 0.004 * Math.max(0, econ.expectedInflation - 10);
+      - 0.004 * Math.max(0, econ.expectedInflation - 10)
+      // Commodity windfalls pull money in and lift the currency (the start of "Dutch disease").
+      + COMMODITIES.dutchDisease * (econ.commodityFx?.windfallPct ?? 0) / 100;
   }
 
   /**

@@ -5,6 +5,7 @@
 // Starting tax rates are "effective" rates calibrated so that the model's tax income matches
 // that real figure. Money is shown in constant 2026 dollars. From there it's a game, not a forecast.
 import { rand } from './game/rng.js';
+import { commodityEffects } from './game/commodities.js';
 import MILITARY from './data/military.json' with { type: 'json' };
 import { startingLaws, PUBLIC_PARTY, partyIdeals, policyScale, startingBudget, BUDGET_KEYS, modelPolicy, POLICY } from './game/policies.js';
 import { programTotal, policyRevenue, policyEffects, stepStocks, stepCrime, hoursOf } from './game/programs.js';
@@ -129,6 +130,8 @@ export class Economy {
     if (diplomacy?.lockedTariff != null) this.policy.tariffs = diplomacy.lockedTariff;
     this.crime = 100; // crime rate, 2026 = 100
     this.policyStocks = { rd: 0, edu: 0, green: 0, invest: 0 }; // slow results of research, universities, renewables; investment
+    this.world = null; // the rest of the world (rates, commodity prices), set by the game
+    this.commodityFx = null; // this month's effects of world prices
     this.creditStain = 0; // risk points lenders add after a default or printing spree; fades over years
     this.defaulted = false; // cut off from lending: deficits are paid for by printing
     this.hoursFx = 1; // output lost (or gained) to a shorter working week
@@ -181,6 +184,11 @@ export class Economy {
       inc.total += inc.byTax.tariffs;
       const net = this.diplomacy.blocBudget(this);
       if (net > 0) { inc.byTax.blocFunds = net; inc.total += net; }
+    }
+    if (this.commodityFx?.revenuePct) {
+      // Royalties and state oil and mining companies earn more (or less) than at 2026 prices.
+      inc.byTax.commodities = (this.gdp * this.commodityFx.revenuePct) / 100;
+      inc.total += inc.byTax.commodities;
     }
     if (this.start) {
       inc.newTaxes = policyRevenue(this); // newer taxes, change since 2026
@@ -314,6 +322,7 @@ export class Economy {
     const st = modelPolicy(this.start.policy);
     stepStocks(this);
     const fx2 = policyEffects(this, POLICY); // newer policies
+    const cfx = (this.commodityFx = commodityEffects(this)); // world prices
     const b = this.budget;
     const sb = this.start.budget;
     const d = {};
@@ -356,7 +365,7 @@ export class Economy {
     let shock = 0;
     for (const s of this.shocks) { shock += s.size; s.monthsLeft--; }
     this.shocks = this.shocks.filter((s) => s.monthsLeft > 0);
-    const inflTarget = this.expectedInflation + K.phillips * (this.naturalUnemployment - this.unemployment) + K.deficitInflation * deficitPct + shock + K.cycleInflation * cx + fx.inflation + fx2.inflation + monetised;
+    const inflTarget = this.expectedInflation + K.phillips * (this.naturalUnemployment - this.unemployment) + K.deficitInflation * deficitPct + shock + K.cycleInflation * cx + fx.inflation + fx2.inflation + cfx.inflation + monetised;
     this.inflation = clamp(this.inflation + (inflTarget - this.inflation) * K.inflSpeed + noise() * K.inflNoise, -5, 200);
     this.inflationHistory.push(this.inflation);
     if (this.inflationHistory.length > 12) this.inflationHistory.shift();
@@ -370,7 +379,7 @@ export class Economy {
     if (this.debtPct > K.debtDrag.above) growth -= K.debtDrag.size;
     for (const g of this.growthShocks) { growth += g.size; g.monthsLeft--; }
     this.growthShocks = this.growthShocks.filter((g) => g.monthsLeft > 0);
-    growth += sec.realGrowth + fx.growth + fx2.growth;
+    growth += sec.realGrowth + fx.growth + fx2.growth + cfx.growth;
     // Investment adjusts over a few years to corporate tax and to a punishing top rate.
     const inv = INVESTMENT.corporate * (this.policy.corporate - this.start.policy.corporate)
       + INVESTMENT.topTaxFlight * Math.max(0, (this.policy.topTax || 0) - 10);

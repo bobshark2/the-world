@@ -23,9 +23,10 @@ export const ADULT_SHARE = PROGRAMS.adultShare;
 export const meanPay = (e) => (PROGRAMS.labourShare * e.gdp) / Math.max(1, e.employed);
 
 /** Yearly cost of each programme at a policy set. */
-function costs(e, p) {
+function costs(e, p, oilFactor = 1) {
   const out = {};
   for (const [k, t] of Object.entries(COST_PCT)) out[k] = (e.gdp * at(t, p[k])) / 100;
+  out.fuelSubsidies *= oilFactor; // holding pump prices down costs more when oil is dear
   out.research = (e.gdp * (p.research || 0)) / 100;
   const unemployed = e.laborForce * (e.unemployment / 100);
   out.unemploymentBenefits = unemployed * meanPay(e) * 0.7 * at(REPLACEMENT, p.unemploymentBenefits ?? 2);
@@ -34,8 +35,8 @@ function costs(e, p) {
 }
 /** Each programme's yearly cost compared with the 2026 laws (negative: savings). */
 export function programCosts(e) {
-  const now = costs(e, e.policy);
-  const then = costs(e, e.start.policy);
+  const now = costs(e, e.policy, e.commodityFx?.subsidyFactor ?? 1);
+  const then = costs(e, e.start.policy); // at 2026 oil prices
   const out = {};
   for (const k of Object.keys(now)) { const d = now[k] - then[k]; if (Math.abs(d) > 1) out[k] = d; }
   return out;

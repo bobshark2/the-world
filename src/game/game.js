@@ -83,6 +83,7 @@ export class Game {
     if (forced !== null) this.bank.rate = Math.round(forced * 4) / 4;
     this.diplomacy = new Diplomacy(country.stats, settings.world || 'realism');
     this.economy = new Economy(country.stats, this.bank.rate, currency, this.diplomacy);
+    this.economy.world = this.world;
     this.attackCalmUntil = 6;
     this.plungeCalmUntil = 6;
     this.start = this.economy.start.policy;
@@ -440,6 +441,7 @@ export class Game {
       rating: e.rating, stocks: e.stocks, fx: 100 * e.currency.q, reserves: e.currency.reserveMonths(e), standing: this.diplomacy.standing, trade: 100 * this.diplomacy.tradeVolume(e.policy),
       ...Object.fromEntries(Object.entries(e.sectors.index).map(([k, v]) => [`sec_${k}`, 100 * v * (e.gdp / e.start.gdp)])),
       price: (100 * soc.price) / soc.price0, rent: (100 * soc.rent) / soc.rent0, ownership: soc.ownership,
+      oil: this.world.commodities?.oil, food: this.world.commodities?.food, metals: this.world.commodities?.metals,
     });
   }
 

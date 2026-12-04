@@ -210,8 +210,8 @@ export const COMMODITIES = {
   // How a 10% rise feeds a country: points of inflation (importers) and windfall (exporters).
   oilInflation: 0.25, // inflation points per 10% oil rise, before fuel subsidies and renewables
   foodInflation: 0.3, // per 10% food rise, scaled by how poor the country is
-  windfall: 0.1, // share of rents that a price rise adds to tax income
-  dutchDisease: 0.15, // how much a windfall strengthens the currency (log points per % of GDP)
+  windfall: 0.5, // share of extra rents the state collects (royalties, state oil companies)
+  dutchDisease: 0.5, // how much a windfall strengthens the currency (log points per share of GDP)
   fuelSubsidyShield: 0.25, // share of the oil price that each fuel-subsidy level keeps from pumps
   greenShield: 0.2, // per level of built-up renewables
 };

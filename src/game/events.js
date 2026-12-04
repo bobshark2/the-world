@@ -8,7 +8,8 @@ import { PARTIES, PARTY, partyBase } from './policies.js';
 import { money, fxRate } from '../format.js';
 import { BLOC, the, The } from './worldData.js';
 import { describeBenefits } from './diplomacy.js';
-import { isOilProducer, oilRents } from './sectors.js';
+import { isOilProducer } from './sectors.js';
+import { change3 } from './commodities.js';
 
 const pickOne = (list) => list[Math.floor(rand() * list.length)];
 
@@ -64,6 +65,8 @@ export const helpers = {
   followUp(g, id, months, data = {}) { g.eventState.followUps.push({ id, at: g.month + months, data }); },
 };
 const H = helpers;
+const oilMove = (g) => (g.world.commodities ? change3(g.world.commodities, 'oil') : 0);
+const foodMove = (g) => (g.world.commodities ? change3(g.world.commodities, 'food') : 0);
 
 const biggestOpposition = (g) => PARTIES.filter((p) => p.id !== g.leaderParty).sort((a, b) => g.basePopularity[b.id] - g.basePopularity[a.id])[0];
 
@@ -136,35 +139,38 @@ export const EVENTS = {
   },
 
   // ----- The economy -----
+  // Oil moves come from world prices (commodities.js): these events are the choices a big move brings.
+  // The price effects themselves already flow through the economy; fuel subsidies and renewables shield drivers.
   oilSpike: {
-    cooldown: 24,
-    weight: () => 0.35,
+    cooldown: 18,
+    weight: (g) => (oilMove(g) > 0.2 ? 5 : 0),
     make(g) {
-      const exporter = isOilProducer(g.country.stats);
-      const w = 0.12 * oilRents(g.country.stats); // windfall, % of GDP
-      if (exporter) {
-        H.sector(g, 'energy', 8, 12);
+      const c = g.world.commodities;
+      const rise = Math.round((Math.exp(oilMove(g)) - 1) * 100);
+      const fx = g.economy.commodityFx || { revenuePct: 0, oilShield: 1 };
+      if (isOilProducer(g.country.stats)) {
+        const w = Math.max(0.2, fx.revenuePct); // the extra royalties, % of GDP a year
+        H.sector(g, 'energy', 6, 12);
         return {
           icon: '🛢️', title: 'Oil prices soar',
-          text: 'Global oil prices have jumped. As an oil producer, your country is earning far more than expected.',
+          text: `Oil has jumped ${rise}% in three months, to ${Math.round(c.oil)} on the index. As a producer, your country is earning far more than expected: about ${w.toFixed(1)}% of GDP a year in extra royalties while it lasts.`,
           choices: [
-            { label: 'Save the windfall', run: () => { H.spend(g, -w); return 'The extra money goes into paying down debt.'; } },
-            { label: 'Spend it on public services', run: () => { H.spend(g, -w / 3); H.mood(g, { low: 3, middle: 3, upper: 2, rich: 1 }); return 'Schools and hospitals get a cash injection. Voters like it.'; } },
-            { label: 'Cut taxes for a year', run: () => { H.spend(g, -w / 5); H.mood(g, { low: 1, middle: 3, upper: 3, rich: 3 }); H.confidence(g, 0.1); return 'A one-year tax cut puts money in people\'s pockets.'; } },
+            { label: 'Save the windfall', run: () => { g.economy.saveWindfall = true; return 'The extra money is set aside: it pays down debt or goes into the national fund.'; } },
+            { label: 'Spend it on public services', run: () => { H.spend(g, w / 2); H.mood(g, { low: 3, middle: 3, upper: 2, rich: 1 }); return 'Schools and hospitals get a cash injection. Voters like it, while the money lasts.'; } },
+            { label: 'Cut taxes for a year', run: () => { H.spend(g, w / 2); H.mood(g, { low: 1, middle: 3, upper: 3, rich: 3 }); H.confidence(g, 0.1); return 'A one-year tax cut puts money in people\'s pockets.'; } },
           ],
         };
       }
-      // Years of renewable subsidies (and fuel subsidies, for drivers) soften the blow.
-      const cushion = Math.max(0.4, 1 - 0.2 * Math.max(0, g.economy.policyStocks?.green ?? 0));
-      H.prices(g, 2.5 * cushion, 9);
-      H.mood(g, { low: -2 * cushion, middle: -1 * cushion });
-      H.sector(g, 'manufacturing', -2, 9);
-      H.sector(g, 'tourism', -2, 9);
+      // How much reaches the pumps depends on fuel subsidies and years of renewables.
+      const sh = fx.oilShield ?? 1;
+      H.mood(g, { low: -3 * sh, middle: -1.5 * sh });
+      H.sector(g, 'tourism', -2 * sh, 9);
+      const shielded = sh < 0.7 ? (g.policy.fuelSubsidies ?? 0) > 0 ? ' Fuel subsidies are holding pump prices down, but they cost far more now.' : ' Years of renewable power have softened the blow.' : '';
       return {
         icon: '⛽', title: 'Oil prices soar',
-        text: 'Global oil prices have jumped. Fuel and heating costs are rising fast and people are angry at the pump.',
+        text: `Oil has jumped ${rise}% in three months. Fuel and heating costs are rising and people are angry at the pump.${shielded}`,
         choices: [
-          { label: 'Temporarily cut fuel taxes', run: () => { H.spend(g, 0.3); H.prices(g, -1.2, 9); return 'Fuel taxes are cut for now. Prices at the pump ease a little.'; } },
+          { label: 'Temporarily cut fuel taxes', run: () => { H.spend(g, 0.3); H.prices(g, -1.2 * sh, 9); return 'Fuel taxes are cut for now. Prices at the pump ease a little.'; } },
           { label: 'Give energy payments to low-income households', run: () => { H.spend(g, 0.25); H.mood(g, { low: 4 }); return 'Low-income households receive help with their bills.'; } },
           { label: 'Let prices adjust', run: () => 'You say the market will settle. Drivers grumble.' },
         ],
@@ -172,32 +178,48 @@ export const EVENTS = {
     },
   },
   oilCrash: {
-    cooldown: 24,
-    weight: () => 0.25,
+    cooldown: 18,
+    weight: (g) => (oilMove(g) < -0.2 ? 5 : 0),
     make(g) {
-      const exporter = isOilProducer(g.country.stats);
-      const w = 0.12 * oilRents(g.country.stats); // windfall, % of GDP
-      if (exporter) {
-        H.spend(g, 0.8 * w);
-        H.growth(g, -0.08 * oilRents(g.country.stats), 12);
-        H.sector(g, 'energy', -8, 12);
+      const fall = Math.round((1 - Math.exp(oilMove(g))) * 100);
+      if (isOilProducer(g.country.stats)) {
+        const lost = Math.max(0.2, -(g.economy.commodityFx?.revenuePct ?? 0));
+        H.sector(g, 'energy', -6, 12);
         return {
           icon: '🛢️', title: 'Oil prices collapse',
-          text: 'Global oil prices have crashed. Your oil revenues have fallen sharply and energy companies are cutting jobs.',
+          text: `Oil has fallen ${fall}% in three months. Royalties are down about ${lost.toFixed(1)}% of GDP a year and energy companies are cutting jobs.`,
           choices: [
-            { label: 'Borrow to keep spending steady', run: () => { H.spend(g, 0.5); return 'Spending carries on as planned, financed by borrowing.'; } },
-            { label: 'Cut spending to match', run: () => { H.spend(g, -0.6); H.mood(g, { low: -3, middle: -2 }); H.growth(g, -0.5, 12); return 'Programs are trimmed to balance the books. It hurts.'; } },
+            { label: 'Borrow to keep spending steady', run: () => 'Spending carries on as planned, financed by borrowing.' },
+            { label: 'Cut spending to match', run: () => { H.spend(g, -lost / 2); H.mood(g, { low: -3, middle: -2 }); H.growth(g, -0.5, 12); return 'Programs are trimmed to balance the books. It hurts.'; } },
           ],
         };
       }
-      H.prices(g, -1, 9);
-      H.confidence(g, 0.1);
+      H.confidence(g, 0.08);
       return {
         icon: '⛽', title: 'Oil prices tumble',
-        text: 'Global oil prices have fallen sharply. Fuel is cheaper and businesses are relieved.',
+        text: `Oil has fallen ${fall}% in three months. Fuel is cheaper and businesses are relieved.`,
         choices: [
           { label: 'Let consumers enjoy the savings', run: () => { H.mood(g, { low: 1, middle: 1 }); return 'Cheaper fuel gives households some breathing room.'; } },
           { label: 'Raise fuel taxes while prices are low', run: () => { H.spend(g, -0.3); H.mood(g, { middle: -1 }); return 'Fuel taxes rise quietly. Pump prices are still lower than last year.'; } },
+        ],
+      };
+    },
+  },
+  foodPrices: {
+    cooldown: 18,
+    // Food price jumps hurt most where food is a big share of what families spend.
+    weight: (g) => (foodMove(g) > 0.15 ? (g.gdpPerPerson < 15000 ? 5 : 1.5) : 0),
+    make(g) {
+      const rise = Math.round((Math.exp(foodMove(g)) - 1) * 100);
+      const poor = g.gdpPerPerson < 15000;
+      H.mood(g, { low: poor ? -4 : -1.5, middle: poor ? -2 : -0.5 });
+      return {
+        icon: '🌾', title: poor ? 'Bread protests' : 'Food prices jump',
+        text: `World food prices are up ${rise}% in three months after poor harvests abroad.${poor ? ' Crowds are protesting the price of bread and cooking oil.' : ' Shoppers are noticing.'}`,
+        choices: [
+          { label: 'Subsidise staple foods', run: () => { H.spend(g, poor ? 0.5 : 0.15); H.prices(g, -0.8, 9); H.mood(g, { low: 3 }); return 'Bread and rice prices are held down, at a cost to the budget.'; } },
+          { label: 'Ban food exports', run: () => { H.prices(g, -0.5, 6); H.sector(g, 'agriculture', -4, 12); H.relate(g, ['liberty'], -0.08); return 'More food stays at home. Farmers lose their best customers, and trade partners are annoyed.'; } },
+          { label: 'Let prices adjust', run: () => { H.mood(g, { low: -2 }); return 'Prices stay high. Families cut back.'; } },
         ],
       };
     },

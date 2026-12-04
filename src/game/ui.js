@@ -22,6 +22,7 @@ import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEF
 import { serialize, deserialize, hasOpenDecision } from './save.js';
 import { programCosts, PROGRAM_LABELS, REVENUE_LABELS, ADULT_SHARE } from './programs.js';
 import { forecastBill } from './forecast.js';
+import { COMMODITY_KEYS, COMMODITY_LABELS, change12 } from './commodities.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -678,6 +679,7 @@ function renderEconomy() {
     ${lineChart(g.history, [{ key: 'fx', label: cur.code, color: '#5ec8c0' }], { unit: '' })}
     <div class="section">Reserves (months of imports)</div>
     ${lineChart(g.history, [{ key: 'reserves', label: 'Reserves', color: '#e0a458' }], { unit: '' })}`}
+    ${commodityBox(g)}
     <div class="section">Unemployment</div>
     ${lineChart(g.history, [{ key: 'unemployment', label: 'Unemployment', color: '#ffbe0b' }])}
     <div class="section">GDP growth</div>
@@ -1155,6 +1157,7 @@ function renderBudget() {
     ${inc.byTax.topTax ? row(`Top earners surcharge (${pct(e.policy.topTax, 0)})`, `${money(inc.byTax.topTax)}/yr`) : ''}
     ${row(`Property tax (${e.policy.propertyTax.toFixed(1)}%)`, `${money(inc.byTax.propertyTax || 0)}/yr`)}
     ${inc.byTax.carbonTax ? row('Carbon tax', `${money(inc.byTax.carbonTax)}/yr`) : ''}
+    ${inc.byTax.commodities ? row('Oil & mining royalties <span class="muted">(vs 2026 prices)</span>', `${inc.byTax.commodities < 0 ? '−' : '+'}${money(Math.abs(inc.byTax.commodities))}/yr`) : ''}
     ${inc.byTax.tariffs ? row('Tariffs', `${money(inc.byTax.tariffs)}/yr`) : ''}
     ${Object.entries(inc.newTaxes || {}).map(([k, v]) => row(`${REVENUE_LABELS[k]} <span class="muted">(change since 2026)</span>`, `${v < 0 ? '−' : '+'}${money(Math.abs(v))}/yr`)).join('')}
     ${inc.byTax.blocFunds ? row('Money from shared bloc budgets', `${money(inc.byTax.blocFunds)}/yr`) : ''}
@@ -1169,6 +1172,25 @@ function renderBudget() {
     else { const msg = g.shutdownAct(k); if (msg) toast(msg); }
     render();
   }));
+}
+
+/** World prices for oil, food and metals, and what they're doing to this country. */
+function commodityBox(g) {
+  const c = g.world.commodities;
+  if (!c) return '';
+  const e = g.economy;
+  const fx = e.commodityFx || {};
+  const yr = (k) => { const v = (Math.exp(change12(c, k)) - 1) * 100; return `<span class="${Math.abs(v) < 5 ? 'muted' : v > 0 ? 'warn' : 'good'}">${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(0)}% in a year</span>`; };
+  const producer = (e.sectors.oilRents || 0) + (e.sectors.miningRents || 0) >= 3;
+  const hist = g.history.filter((h) => h.oil !== undefined);
+  return `<div class="section">World prices (2026 = 100)</div>
+    ${COMMODITY_KEYS.map((k) => row(COMMODITY_LABELS[k], `<b>${Math.round(c[k])}</b> ${yr(k)}`)).join('')}
+    ${row(producer ? 'Windfall from oil and mining prices' : 'Oil and food prices are adding to inflation', producer
+      ? `${(fx.windfallPct ?? 0) >= 0 ? '+' : '−'}${Math.abs(fx.windfallPct ?? 0).toFixed(1)}% of GDP <span class="muted">(${Math.abs(fx.revenuePct ?? 0).toFixed(1)}% to the budget)</span>`
+      : `${(fx.inflation ?? 0) >= 0 ? '+' : '−'}${Math.abs(fx.inflation ?? 0).toFixed(1)} pts`)}
+    ${(fx.oilShield ?? 1) < 0.95 ? row('Share of oil moves reaching the pumps', `${Math.round((fx.oilShield ?? 1) * 100)}% <span class="muted">(fuel subsidies, renewables)</span>`) : ''}
+    ${hist.length > 1 ? lineChart(hist, [{ key: 'oil', label: 'Oil', color: '#e0a458' }, { key: 'food', label: 'Food', color: '#a3c96b' }, { key: 'metals', label: 'Metals', color: '#b0b8c8' }], { unit: '' }) : ''}
+    <div class="muted small">${producer ? 'Your country sells oil or minerals: high prices fill the budget and lift the currency, which makes other exports harder to sell.' : 'Your country buys most of its oil: price jumps raise inflation and squeeze incomes. Fuel subsidies and renewables soften them.'}</div>`;
 }
 
 function toast(text) {

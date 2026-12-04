@@ -65,7 +65,7 @@ export function startingSectors(stats) {
     ...split(['energy', 'manufacturing', 'construction'], industryJobs),
     ...split(['finance', 'tech', 'tourism', 'services'], Math.max(10, 100 - agriJobs - industryJobs)),
   };
-  return { output, jobs, oilRents: d.oil ?? 0, fossilShare: clamp(rents / energy, 0.2, 1) };
+  return { output, jobs, oilRents: d.oil ?? 0, miningRents: d.mining ?? 0, fossilShare: clamp(rents / energy, 0.2, 1) };
 }
 
 /** Is this country a big oil and gas producer? */
@@ -78,6 +78,8 @@ export class Sectors {
     this.output0 = s.output; // starting shares of output
     this.jobs0 = s.jobs; // starting shares of jobs
     this.fossilShare = s.fossilShare;
+    this.oilRents = s.oilRents; // % of GDP at 2026 prices
+    this.miningRents = s.miningRents;
     this.index = Object.fromEntries(KEYS.map((k) => [k, 1])); // output relative to the start
     this.shocks = []; // { key, size (% a year), monthsLeft, real }
     this.mood = Object.fromEntries(KEYS.map((k) => [k, 0])); // how each industry feels about you, -1..1
@@ -112,6 +114,15 @@ export class Sectors {
     // A cheap currency helps the industries that sell abroad (and a dear one hurts them).
     const ex = clamp(fx.exporters, -40, 60);
     for (const [k, w] of Object.entries(F.exporters)) mix[k] += w * ex;
+    // World prices: energy and mining boom while oil and metals climb; factories feel dear fuel.
+    const c = econ.world?.commodities;
+    if (c) {
+      const oil = Math.log(c.oil / c.past.oil[0]);
+      const metals = Math.log(c.metals / c.past.metals[0]);
+      mix.energy += 30 * this.fossilShare * oil + 15 * (1 - this.fossilShare) * metals;
+      mix.manufacturing -= 4 * oil;
+      mix.agriculture += 10 * Math.log(c.food / c.past.food[0]);
+    }
     const x = econ.cycle.on ? econ.cycle.x : 0;
     const shock = Object.fromEntries(KEYS.map((k) => [k, { mix: 0, real: 0 }]));
     for (const s of this.shocks) { shock[s.key][s.real ? 'real' : 'mix'] += s.size; s.monthsLeft--; }

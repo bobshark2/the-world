@@ -7,7 +7,7 @@ import { Bank } from './bank.js';
 import { World, Currency } from './currency.js';
 import { Diplomacy, registerCountry } from './diplomacy.js';
 import { Military, War, bumpGeneralIds } from './military.js';
-import { Sectors } from './sectors.js';
+import { Sectors, startingSectors } from './sectors.js';
 import { Society } from './society.js';
 import { setPartySystem, POLICIES, PARTIES, PUBLIC_PARTY, partyIdeals, startingLaws, fromModel, clampPolicy, policyScale } from './policies.js';
 import { makeNameGenerator } from './names.js';
@@ -142,6 +142,12 @@ export function fillDefaults(game) {
   e.fillDefaults?.();
   game.world.fillDefaults?.();
   game.bank.fillDefaults?.();
+  e.world ??= game.world;
+  if (e.sectors.miningRents === undefined) {
+    const s = startingSectors(game.country.stats);
+    e.sectors.oilRents = s.oilRents;
+    e.sectors.miningRents = s.miningRents;
+  }
 }
 
 /** Rebuild a game from serialize()'s output, restoring the module state it depends on. */
