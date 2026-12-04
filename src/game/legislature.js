@@ -72,6 +72,7 @@ export function billSupport(leg, changes, ctx) {
     score += 0.35 * ((ctx.approval - 50) / 50);
     if (leg.party === ctx.leaderParty) score += 0.3;
     if (leg.bribedUntil >= ctx.month) score += 0.7;
+    if (leg.pressured && leg.pressured.until >= ctx.month) score += leg.pressured.bonus; // arm-twisting
     // Promises: they back bills that deliver their pet change.
     if (leg.promise && changes[leg.promise.key] !== undefined) {
       const moved = Math.sign(changes[leg.promise.key] - ctx.policy[leg.promise.key]);

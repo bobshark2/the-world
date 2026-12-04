@@ -13,6 +13,7 @@ import { Currency, World, ANCHORS } from './currency.js';
 import { Diplomacy, DIPLO_COSTS, TARGETED_LABELS, relationLabel, countryName, describeBenefits } from './diplomacy.js';
 import { BLOC, the, The } from './worldData.js';
 import { WarMethods } from './warfare.js';
+import { StaffMethods } from './staff.js';
 import {
   SEATS, createLegislator, billSupport, makeNoise, tally, whipCount,
   allocateSeats, startingPopularity, electionResult, reseat, petPolicy,
@@ -126,6 +127,7 @@ export class Game {
     this.crashCalmUntil = 12; // no crash in the first year
     this.advisor = { name: this.nameGen(), next: 6 };
     this.initMilitary();
+    this.initStaff();
     this.history = [];
     this.record();
     this.log(`You took office as leader of ${country.name} for ${the(PARTY[leaderParty], 'name')}.`);
@@ -344,6 +346,7 @@ export class Game {
     let s = 0.6 * m.relationship + (this.approval - ABYSMAL_APPROVAL) / 20;
     if (m.party === this.leaderParty) s += 1.2;
     if (m.bribedUntil >= this.month) s += 0.7;
+    if (m.pressured && m.pressured.until >= this.month) s += m.pressured.bonus;
     if (m.betrayed) s -= 0.5;
     return s + (noise?.[m.id] ?? 0);
   }
@@ -477,12 +480,13 @@ export class Game {
 
   // ---------- Annual budget ----------
   /** Where the legislature stands on one budget area: its middle ground and how far it will bend. */
-  chamberBudget(key) {
+  /** What the legislature will accept for one budget area. aide: extra room your Chief of Staff wins (0 = none). */
+  chamberBudget(key, aide = 0) {
     const ideals = this.members.map((m) => m.budgetIdeals[key]).sort((a, b) => a - b);
     const median = ideals[Math.floor(ideals.length / 2)];
     const avgRel = this.members.reduce((a, m) => a + m.relationship, 0) / this.members.length;
     const give = Math.max(0.5, Math.min(2, 1 + avgRel + (this.approval - 50) / 100));
-    const tolerance = Math.max(0.05, this.startBudget[key] * 0.2 * give);
+    const tolerance = Math.max(0.05, this.startBudget[key] * 0.2 * give) * (1 + aide);
     return { median, tolerance, lo: Math.max(0, median - tolerance), hi: median + tolerance };
   }
 
@@ -496,12 +500,17 @@ export class Game {
   }
 
   returnBudget() {
-    const { proposal } = this.budgetDebate;
+    const { proposal, aide } = this.budgetDebate;
     this.budgetDebate = null;
+    // Your Chief of Staff's negotiating: more room, and some votes. Results vary.
+    const room = aide ? aide.power * (0.7 + rand() * 0.6) : 0;
+    if (aide && aide.approach !== 'persuade' && rand() < this.leakChance(aide.approach) * 5) {
+      this.scandal(aide.approach === 'pressure' ? `Leaked: your ${this.aideTitle} threatened legislators over the budget.` : `Leaked: your ${this.aideTitle} traded favours for budget votes.`, 4);
+    }
     const amended = {};
     const changes = [];
     for (const b of BUDGET) {
-      const { lo, hi } = this.chamberBudget(b.key);
+      const { lo, hi } = this.chamberBudget(b.key, room);
       const v = Math.round(Math.min(hi, Math.max(lo, proposal[b.key])) * 100) / 100;
       amended[b.key] = v;
       if (Math.abs(v - proposal[b.key]) >= 0.01) changes.push({ key: b.key, label: b.label, from: proposal[b.key], to: v });
@@ -509,7 +518,9 @@ export class Game {
     const current = this.economy.budget;
     const dist = (m, bud) => BUDGET_KEYS.reduce((a, k) => a + Math.abs(bud[k] - m.budgetIdeals[k]) / Math.max(0.1, this.startBudget[k]), 0);
     const pressure = this.shutdownPressure;
-    const result = tally(this.members, (m) => dist(m, current) - dist(m, amended) + 0.3 + 0.4 * m.relationship + (m.party === this.leaderParty ? 0.3 : 0) + pressure);
+    // Budgets are partisan: your party backs it, parties close to yours mostly do, the opposition mostly doesn't.
+    const side = (m) => (m.party === this.leaderParty ? 0.5 : partyBase(m.party) === partyBase(this.leaderParty) ? 0.2 : -0.12);
+    const result = tally(this.members, (m) => dist(m, current) - dist(m, amended) + 0.12 + side(m) + 0.4 * m.relationship + (rand() - 0.5) * 0.4 + pressure + (aide ? 0.1 + room * 0.1 : 0));
     if (result.yes <= SEATS / 2) {
       this.log(`The legislature voted down the budget ${result.yes}–${result.no}.`, 'bad');
       this.prompts.push({ type: 'vote', title: 'Budget rejected', passed: false, result, lines: [this.shutdown ? 'The shutdown goes on.' : 'Without a budget, the government shuts down.'], needed: 51 });
@@ -1355,6 +1366,7 @@ export class Game {
     }
     this.stepMilitary();
     if (this.over) return;
+    this.stepStaff();
     this.stepCurrency();
     this.stepCycle();
     this.stepEvents();
@@ -1423,3 +1435,4 @@ export class Game {
   }
 }
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(WarMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(StaffMethods));

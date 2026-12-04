@@ -13,6 +13,7 @@ import { ANCHORS } from './currency.js';
 import { the, The } from './worldData.js';
 import { WAR_GOALS, COMMIT_LEVELS, COMMANDS, MIL_COSTS } from './warfare.js';
 import { TRAITS, gstat } from './military.js';
+import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
 import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
@@ -995,11 +996,12 @@ function renderPolicySummary() {
         <div class="box-title">Your bill is being debated · vote in ${months} month${months === 1 ? '' : 's'}</div>
         <ul>${describeChanges(bill.changes, g.policy).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
         ${whipBar(w)}
-        <div class="muted small">Lobby legislators in the Legislature tab to win votes.</div>
-        <div class="btns"><button class="primary" data-act="vote">Call the vote now</button><button class="secondary" data-act="withdraw">Withdraw</button></div>
+        ${g.staff.task?.kind === 'bill' ? taskStatus(g) : '<div class="muted small">Lobby legislators in the Legislature tab to win votes.</div>'}
+        <div class="btns"><button class="primary" data-act="vote">Call the vote now</button>${g.staff.chief && g.staff.task?.kind !== 'bill' ? `<button class="secondary" data-aide="bill" ${g.canOrder('bill').ok ? '' : 'disabled'}>Send ${esc(g.staff.chief.name.split(' ')[0])} to win votes (⚡${TASKS.bill.cost})</button>` : ''}<button class="secondary" data-act="withdraw">Withdraw</button></div>
       </div>`;
     billBox.querySelector('[data-act="vote"]').onclick = () => { g.callVote(); render(); };
     billBox.querySelector('[data-act="withdraw"]').onclick = () => { g.withdrawBill(); render(); };
+    bindAide(billBox);
   } else {
     billBox.innerHTML = '';
   }
@@ -1069,7 +1071,7 @@ function legislatorCard(m) {
   const pet = m.pet ? `${m.pet.dir > 0 ? 'Raise' : 'Lower'} ${POLICY[m.pet.key].label.toLowerCase()}` : 'Nothing in particular';
   const tags = [
     m.bribedUntil >= g.month ? '💰 On your payroll' : '',
-    m.promise ? `🤝 Promised: ${m.promise.dir > 0 ? 'raise' : 'lower'} ${POLICY[m.promise.key].label.toLowerCase()} by ${fmtMonth(new Date(Date.UTC(2026, m.promise.deadline, 1)))}` : '',
+    m.promise ? `🤝 Promised: ${m.promise.dir > 0 ? 'raise' : 'lower'} ${POLICY[m.promise.key].label.toLowerCase()} by ${fmtMonth(new Date(Date.UTC(2026, m.promise.deadline, 1)))}${m.promise.byAide ? ` (made by your ${game.aideTitle})` : ''}` : '',
     m.betrayed ? '💔 You broke a promise to them' : '',
   ].filter(Boolean);
   const stances = [];
@@ -1120,6 +1122,7 @@ function renderLegislature() {
     <div class="title">${partySystem.real ? esc(partySystem.chamber) : 'Legislature'}</div>
     <div class="muted small">Bills need 51 votes. Removing you needs ${g.ousterVotes}. Next election ${fmtMonth(new Date(Date.UTC(2026, g.nextElection, 1)))} (${g.monthsToElection} months).</div>
     ${nc}
+    ${aideHtml(g)}
     ${hemicycle(g.members)}
     <div class="parties">
       ${seatOrder().map((pid) => `
@@ -1153,6 +1156,7 @@ function renderLegislature() {
   }));
   $('leg-filter').onchange = (e) => { legFilter = e.target.value; renderLegislature(); };
   body.querySelector('[data-act="campaign"]')?.addEventListener('click', () => { g.campaignRally(); render(); });
+  bindAide(body);
 
   const card = $('leg-card');
   card.querySelector('[data-act="close"]')?.addEventListener('click', () => { selectedLeg = null; renderLegislature(); });
@@ -1334,11 +1338,19 @@ function showBudgetEditor(done) {
   const e = g.economy;
   const draftBudget = { ...e.budget };
   const year = g.date.getUTCFullYear();
-  const views = Object.fromEntries(BUDGET.map((b) => [b.key, g.chamberBudget(b.key)]));
+  let aideAp = null; // how your Chief of Staff negotiates it (null: you don't send them)
+  const viewsFor = (ap) => Object.fromEntries(BUDGET.map((b) => [b.key, g.chamberBudget(b.key, ap && g.staff.chief ? g.aideBudgetPower(ap) : 0)]));
+  let views = viewsFor(null);
+  const widest = viewsFor(g.staff.chief ? 'deals' : null);
   const ranges = Object.fromEntries(BUDGET.map((b) => {
-    const v = views[b.key];
+    const v = widest[b.key];
     return [b.key, Math.max(g.startBudget[b.key] * 2.5, v.hi * 1.4, e.budget[b.key] * 1.5, 0.5)];
   }));
+  const aide = g.staff.chief;
+  const aideBox = aide ? `
+    <div class="section">Your ${esc(g.aideTitle)}</div>
+    <div class="muted small">Send ${esc(aide.name)} to negotiate (⚡${TASKS.budget.cost}) and the legislature will accept more: the band widens. Results vary.</div>
+    <div class="btns">${[['', 'Handle it yourself'], ...Object.entries(APPROACHES).map(([k, x]) => [k, x.label])].map(([k, l]) => `<button class="${k === '' ? 'primary' : 'secondary'}" data-aide-ap="${k}" ${k && g.capital < TASKS.budget.cost ? 'disabled' : ''} title="${esc(APPROACHES[k]?.blurb || '')}">${esc(l)}</button>`).join('')}</div>` : '';
 
   const summary = () => {
     const programs = BUDGET_KEYS.reduce((a, k) => a + draftBudget[k], 0);
@@ -1365,7 +1377,7 @@ function showBudgetEditor(done) {
           <div class="bud-row">
             <div class="policy-head"><span title="${esc(b.blurb)}">${b.label}</span><span class="policy-val" id="bv-${b.key}"></span></div>
             <div class="bud-track">
-              <div class="bud-band" style="left:${left}%;width:${width}%"></div>
+              <div class="bud-band" data-band="${b.key}" style="left:${left}%;width:${width}%"></div>
               <div class="bud-mid" style="left:${(v.median / max) * 100}%"></div>
               <input type="range" data-bkey="${b.key}" min="0" max="${max.toFixed(2)}" step="0.05" value="${draftBudget[b.key]}" />
             </div>
@@ -1373,6 +1385,7 @@ function showBudgetEditor(done) {
           </div>`;
       }).join('')}
     </div>
+    ${aideBox}
     <div class="box" id="bud-summary"></div>
     <div class="modal-actions">
       ${g.shutdown ? '' : `<button class="secondary" data-act="keep">Keep last year's budget</button>`}
@@ -1384,6 +1397,9 @@ function showBudgetEditor(done) {
       const v = views[b.key];
       const val = draftBudget[b.key];
       const outside = val < v.lo || val > v.hi;
+      const band = root.querySelector(`[data-band="${b.key}"]`);
+      band.style.left = `${(v.lo / ranges[b.key]) * 100}%`;
+      band.style.width = `${((v.hi - v.lo) / ranges[b.key]) * 100}%`;
       $(`bv-${b.key}`).innerHTML = `${pct(val, 2)} · ${money((e.gdp * val) / 100)}${outside ? ' <span class="bad small">likely amended</span>' : ''}`;
     }
     $('bud-summary').innerHTML = summary();
@@ -1392,7 +1408,17 @@ function showBudgetEditor(done) {
     draftBudget[el.dataset.bkey] = Math.round(+el.value * 100) / 100;
     refresh();
   }));
-  root.querySelector('[data-act="submit"]').addEventListener('click', () => { g.submitBudget(draftBudget); done(); });
+  root.querySelectorAll('[data-aide-ap]').forEach((el) => el.addEventListener('click', () => {
+    aideAp = el.dataset.aideAp || null;
+    views = viewsFor(aideAp);
+    root.querySelectorAll('[data-aide-ap]').forEach((x) => { x.className = x === el ? 'primary' : 'secondary'; });
+    refresh();
+  }));
+  root.querySelector('[data-act="submit"]').addEventListener('click', () => {
+    g.submitBudget(draftBudget);
+    if (aideAp) g.orderAide('budget', aideAp);
+    done();
+  });
   root.querySelector('[data-act="keep"]')?.addEventListener('click', () => { g.keepBudget(); done(); });
   refresh();
 }
@@ -1630,3 +1656,80 @@ export function militaryInfoHtml(iso) {
     ${war ? `<div class="note bad">You are at war: ${esc(g.frontText(war))}.</div>` : `<div class="btns"><button class="danger" data-mil-plan="${iso}">⚔ Plan a campaign</button></div>`}`;
 }
 export function showMilitaryTab() { tab = 'military'; render(); }
+
+// ---------- Chief of Staff / Chief Whip ----------
+function aideStats(a) {
+  return `<div class="gen-stats small"><span>Persuasion ${statBar(astat(a, 'persuasion'))}</span><span>Connections ${statBar(astat(a, 'connections'))}</span><span>Discretion ${statBar(astat(a, 'discretion'))}</span><span>Loyalty ${statBar(a.loyalty)}</span></div>
+    <div>${a.traits.map((t) => `<span class="tag" title="${esc(AIDE_TRAITS[t].blurb)}">${esc(AIDE_TRAITS[t].label)}</span>`).join('')}</div>`;
+}
+function taskStatus(g) {
+  const t = g.staff.task;
+  if (!t) return '<div class="muted small">Waiting for orders.</div>';
+  const extra = t.kind === 'goodwill' ? ` · ${t.until - g.month} months left` : ` · ${APPROACHES[t.approach].label.toLowerCase()}`;
+  const won = t.won ? ` · ${t.won} won over so far` : '';
+  return `<div class="small warn">Working: ${esc(TASKS[t.kind].label.toLowerCase())}${extra}${won}</div>`;
+}
+function aideHtml(g) {
+  const a = g.staff.chief;
+  const title = g.aideTitle;
+  const orders = ['bill', 'confidence', 'goodwill'].map((k) => {
+    const c = g.canOrder(k);
+    if (!c.ok && (k === 'bill' || k === 'confidence') && c.why !== 'Already doing it.') return '';
+    return `<button class="secondary" data-aide="${k}" ${c.ok ? '' : 'disabled'} title="${esc(c.why || '')}">${esc(TASKS[k].label)} (⚡${TASKS[k].cost})</button>`;
+  }).join('');
+  return `<div class="bloc aide">
+    <div class="bloc-head"><b>${esc(title)}</b> <span class="muted small">Works the ${partySystem.real ? esc(partySystem.chamber) : 'legislature'} for you when you give the order.</span></div>
+    ${a ? `<div><b>${esc(a.name)}</b> <span class="muted small">${esc(PARTY[a.party]?.short || '')}</span></div>${aideStats(a)}${taskStatus(g)}
+      <div class="btns">${orders}</div>
+      <div class="muted small">The budget can be negotiated when you send it. You can still meet legislators yourself.</div>` : `<div class="muted">Vacant.</div>`}
+    <div class="btns"><button class="secondary" data-aide="replace" ${g.capital >= STAFF_COSTS.appoint ? '' : 'disabled'}>${a ? 'Replace' : 'Appoint'} (⚡${STAFF_COSTS.appoint})</button>${a ? `<button class="danger" data-aide="dismiss" ${g.capital >= STAFF_COSTS.dismiss ? '' : 'disabled'}>Dismiss (⚡${STAFF_COSTS.dismiss})</button>` : ''}</div>
+  </div>`;
+}
+function bindAide(root) {
+  const g = game;
+  root.querySelectorAll('[data-aide]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.aide;
+    if (k === 'replace') return aidePicker();
+    if (k === 'dismiss') return confirmDialog(`Dismiss ${g.staff.chief.name}?`, `You will have no ${g.aideTitle} until you appoint one.${g.staff.chief.loyalty <= 3 ? ' They are not loyal to you, and may talk to the press.' : ''}`, 'Dismiss', true, () => g.dismissAide());
+    if (k === 'goodwill') return confirmDialog(`${TASKS.goodwill.label}?`, `${g.staff.chief.name} will spend six months meeting legislators who aren't yet hostile, improving relations a little each month. Costs ⚡${TASKS.goodwill.cost}.`, 'Give the order', false, () => g.orderAide('goodwill'));
+    orderDialog(k);
+  }));
+}
+/** Choose how your aide goes about it. */
+function orderDialog(kind, after) {
+  const g = game;
+  const a = g.staff.chief;
+  const prev = speed;
+  setSpeed(0);
+  const risk = (ap) => { const r = g.leakChance(ap) * (kind === 'budget' ? 5 : g.aideReach() * 2); return ap === 'persuade' ? 'No risk' : `Risk of a leak: ${r < 0.1 ? 'low' : r < 0.25 ? 'medium' : 'high'}`; };
+  const m = modal(`<h2>${esc(TASKS[kind].label)}</h2>
+    <p class="muted small">${esc(a.name)} will ${kind === 'budget' ? 'negotiate with the legislature while it debates your budget, winning more room for your numbers' : `work on the legislators closest to your side, about ${g.aideReach()} a month, until the vote`}. Costs ⚡${TASKS[kind].cost}.</p>
+    ${Object.entries(APPROACHES).map(([k, x]) => `<button class="choice" data-ap="${k}"><b>${esc(x.label)}</b><span>${esc(x.blurb)} ${esc(risk(k))}.</span></button>`).join('')}
+    <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button></div>`);
+  m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); after?.(false); });
+  m.querySelectorAll('[data-ap]').forEach((b) => b.addEventListener('click', () => {
+    closeModal();
+    const msg = g.orderAide(kind, b.dataset.ap);
+    if (msg && !after) toast(msg);
+    setSpeed(prev);
+    after?.(true);
+    render();
+  }));
+}
+function aidePicker() {
+  const g = game;
+  const prev = speed;
+  setSpeed(0);
+  const m = modal(`<h2>${g.staff.chief ? 'Replace' : 'Appoint'} your ${esc(g.aideTitle)}</h2>
+    <p class="muted small">Persuasion decides how many minds they change, connections how many legislators they reach each month, discretion whether their deals and threats stay secret. New candidates come forward each year. Costs ⚡${STAFF_COSTS.appoint}.</p>
+    ${g.staff.pool.map((a) => `<div class="bloc pick"><div><b>${esc(a.name)}</b> <span class="muted small">${esc(PARTY[a.party]?.short || '')}</span></div>${aideStats(a)}<div class="btns"><button class="primary" data-pick="${a.id}">Appoint</button></div></div>`).join('')}
+    <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button></div>`, { wide: true });
+  m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+  m.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
+    closeModal();
+    const msg = g.appointAide(+b.dataset.pick);
+    if (msg) toast(msg);
+    setSpeed(prev);
+    render();
+  }));
+}
