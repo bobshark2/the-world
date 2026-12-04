@@ -4,7 +4,7 @@
 // and builds a prompt with choices. Choices never say what they will do; the result is told afterwards.
 // A choice's `run(g)` applies its effects and returns the outcome text.
 import { PARTIES, PARTY, partyBase } from './policies.js';
-import { money } from '../format.js';
+import { money, fxRate } from '../format.js';
 import { isOilProducer, oilRents } from './sectors.js';
 
 const rand = Math.random;
@@ -204,6 +204,7 @@ export const EVENTS = {
     make(g) {
       H.confidence(g, -0.4);
       H.growth(g, -0.8, 12);
+      g.world.slowdown = 1; // central banks abroad cut rates
       H.sector(g, 'manufacturing', -3, 12);
       H.sector(g, 'tourism', -3, 12);
       return {
@@ -636,6 +637,7 @@ function mediaTopics(g) {
     { claim: 'failing renters and first-time buyers', true: s.rent > s.rent0 * 1.12 || s.priceToIncome > s.priceToIncome0 * 1.12 },
     { claim: 'reckless borrowing', true: e.debtPct > e.start.debtPct + 10 },
     { claim: 'chaos over the budget', true: !!g.shutdown },
+    { claim: `letting the ${e.currency.name} collapse`, true: e.currency.fall12 > 0.12 },
     { claim: 'incompetence', true: g.approval < 35 },
     { claim: 'favouring the rich', true: e.groupApproval.low < e.groupApproval.rich - 15 },
   ];
@@ -673,6 +675,40 @@ export const CRASHES = {
         { label: 'Bail out the banks', run: () => { H.spend(g, 4); H.growth(g, -1.5, 12); H.confidence(g, 0.3); H.mood(g, { low: -4, middle: -3, rich: 2 }); return 'The government rescues the banks. The panic ends, but voters are furious that bankers were saved.'; } },
         { label: 'Let them fail', run: () => { H.growth(g, -4, 18); H.confidence(g, -0.3); H.scandal(g, 2); return 'The failing banks collapse. A deep recession follows.'; } },
         { label: 'Nationalize the troubled banks', run: () => { H.spend(g, 3); H.growth(g, -2, 12); H.relate(g, ['liberty', 'national'], -0.25); H.relate(g, ['workers'], 0.15); H.followUp(g, 'banksSold', 36); return 'The state takes over the failing banks. Markets calm down; the right is outraged.'; } },
+      ],
+    };
+  },
+};
+
+// ---------- Currency troubles (started by the game) ----------
+export const CURRENCY_EVENTS = {
+  attack(g) {
+    const cur = g.economy.currency;
+    const e = g.economy;
+    const months = cur.reserveMonths(e);
+    return {
+      icon: '💱', title: 'Run on the currency',
+      text: `Investors are betting the ${cur.name} can't stay fixed to the ${cur.anchor === 'EUR' ? 'euro' : 'US dollar'}. The national bank is burning through its reserves: only about ${months.toFixed(1)} months of imports are left.`,
+      choices: [
+        { label: 'Devalue the currency', run: () => { cur.devalue(0.2); H.scandal(g, 3); return `The ${cur.name} is devalued by 20%. The pressure eases, but imports get dearer overnight.`; } },
+        { label: 'Raise interest rates sharply to defend it', run: () => { cur.defense = 6; cur.defenseUntil = g.month + 6; cur.sentiment += 0.05; return 'Interest rates jump. The flight of money slows, but borrowers are hurting.'; } },
+        { label: 'Impose capital controls', run: () => { g.setLaw('capitalControls', 2); cur.sentiment += 0.03; H.mood(g, { rich: -4, upper: -2 }); return 'Limits on moving money abroad are in place. The bleeding slows; investors are furious.'; } },
+        { label: 'Ask the IMF for a loan', run: () => { cur.reserves += 0.04 * e.gdp; e.debt += 0.04 * e.gdp; const cut = {}; for (const k of Object.keys(e.budget)) cut[k] = Math.round(e.budget[k] * 0.93 * 100) / 100; e.setBudget(cut); H.scandal(g, 5); g.capital = Math.max(0, g.capital - 10); return 'The IMF lends enough to refill the reserves, on condition that spending is cut by 7%.'; } },
+        { label: 'Let it float', run: () => { cur.float(e, g.world, g.currencyCtx); H.scandal(g, 2); return `The ${cur.name} now floats. It drops sharply at first.`; } },
+      ],
+    };
+  },
+  plunge(g) {
+    const cur = g.economy.currency;
+    const fall = (1 - Math.exp(-cur.fall12)) * 100;
+    return {
+      icon: '💱', title: `The ${cur.name} is plunging`,
+      text: `The ${cur.name} has lost about ${fall.toFixed(0)}% of its value in a year (now ${fxRate(cur.perUsd)} per US dollar). Imported goods are getting expensive and people are worried about their savings.`,
+      choices: [
+        { label: 'Use reserves to prop it up', run: () => { const spent = cur.reserves * 0.2; cur.reserves -= spent; cur.sentiment += Math.min(0.1, (spent / g.economy.gdp) * 4); return `The bank spends ${money(spent)} of its reserves. The fall slows.`; } },
+        { label: 'Urge the bank to raise rates', run: () => { if (g.bankMode === 'government') { g.bank.setRate(g.bank.rate + 2); return 'You raise interest rates by 2 points.'; } g.bank.lean(1); g.bank.lean(1); return 'You publicly urge the national bank to raise rates.'; } },
+        { label: 'Blame foreign speculators', run: () => { if (rand() < 0.5) { H.scandal(g, -1); return 'The message lands with voters at home.'; } cur.sentiment -= 0.03; H.scandal(g, 1); return 'Markets take it as a sign of panic, and the currency drops further.'; } },
+        { label: 'Say a cheaper currency helps exporters', run: () => { H.mood(g, { low: -1, middle: -1 }); return 'Exporters agree. Shoppers less so.'; } },
       ],
     };
   },

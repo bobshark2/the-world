@@ -9,6 +9,7 @@ import { NEUTRAL_REAL_RATE, TARGET_INFLATION } from './game/bank.js';
 import { Society, GROUPS, GROUP_KEYS } from './game/society.js';
 import { creditRisk, ratingFor, PREMIUM } from './game/credit.js';
 import { Sectors } from './game/sectors.js';
+import { Currency } from './game/currency.js';
 
 export const TAXES = [
   // base: share of GDP the tax is levied on.
@@ -78,7 +79,7 @@ export function snapshot(stats) {
 }
 
 export class Economy {
-  constructor(stats, startRate) {
+  constructor(stats, startRate, currency = null) {
     const s = snapshot(stats);
     const laws = startingLaws(s.gdp / Math.max(1, s.population));
     this.policy = { ...s.rates, ...laws };
@@ -118,6 +119,7 @@ export class Economy {
     // taxes are calibrated to the rest of it.
     this.society = new Society(stats, this);
     this.sectors = new Sectors(stats);
+    this.currency = currency || new Currency(stats);
     const propertyPct = (this.society.propertyRevenue(this.policy.propertyTax) / s.gdp) * 100;
     const otherPct = Math.max(stats.taxRevenuePct * 0.4, stats.taxRevenuePct - propertyPct);
     Object.assign(this.policy, defaultRates(otherPct));
@@ -249,7 +251,8 @@ export class Economy {
     // ---- Business cycle and sectors ----
     this.stepCycle(realGap);
     const cx = this.cycle.x;
-    const sec = this.sectors.step(this);
+    const fx = this.currency.effects();
+    const sec = this.sectors.step(this, fx);
 
     // ---- Jobs ----
     // The "natural" level is set by policy; tight or loose money pushes actual unemployment around it.
@@ -268,7 +271,7 @@ export class Economy {
     let shock = 0;
     for (const s of this.shocks) { shock += s.size; s.monthsLeft--; }
     this.shocks = this.shocks.filter((s) => s.monthsLeft > 0);
-    const inflTarget = this.expectedInflation + 0.5 * (this.naturalUnemployment - this.unemployment) + 0.08 * deficitPct + shock + 0.8 * cx;
+    const inflTarget = this.expectedInflation + 0.5 * (this.naturalUnemployment - this.unemployment) + 0.08 * deficitPct + shock + 0.8 * cx + fx.inflation;
     this.inflation = clamp(this.inflation + (inflTarget - this.inflation) * 0.2 + noise() * 0.08, -5, 200);
     this.inflationHistory.push(this.inflation);
     if (this.inflationHistory.length > 12) this.inflationHistory.shift();
@@ -282,7 +285,7 @@ export class Economy {
     if (this.debtPct > 120) growth -= 0.005;
     for (const g of this.growthShocks) { growth += g.size; g.monthsLeft--; }
     this.growthShocks = this.growthShocks.filter((g) => g.monthsLeft > 0);
-    growth += sec.realGrowth;
+    growth += sec.realGrowth + fx.growth;
     if (this.shutdown) growth -= 0.015; // closed offices, unpaid workers, delayed contracts
     // Very high inflation hurts growth (relative to where the country started, so bringing it down pays off).
     growth -= 0.0005 * (Math.max(15, this.inflation) - Math.max(15, this.start.inflation));

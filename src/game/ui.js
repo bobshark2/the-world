@@ -9,7 +9,8 @@ import { SEATS } from './legislature.js';
 import { GROUPS } from './society.js';
 import { FREQUENCY } from './events.js';
 import { SECTORS } from './sectors.js';
-import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc } from '../format.js';
+import { ANCHORS } from './currency.js';
+import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
 const SECONDS_PER_MONTH = 2;
@@ -291,7 +292,8 @@ function renderCountry() {
     ${row('Government debt', `${money(e.debt, 2)} (${pct(e.debtPct, 0)} of GDP)`)}
     ${row('Inflation', pct(e.inflation))}
     ${row('Interest rate', `${game.bank.rate.toFixed(2)}%`)}
-    <div class="muted small">Money is shown in 2026 dollars.</div>
+    ${e.currency.isAnchor ? '' : row('GDP at today\'s exchange rate', money(e.gdp * e.currency.q, 2))}
+    <div class="muted small">Money is shown in 2026 US dollars, at January 2026 exchange rates.</div>
     <div class="section">News</div>
     <div class="news">${game.news.slice(0, 12).map((n) => `<div class="news-item ${n.tone}"><span>${fmtMonth(new Date(Date.UTC(2026, n.month, 1)))}</span> ${esc(n.text)}</div>`).join('')}</div>`;
 }
@@ -347,7 +349,10 @@ function renderEconomy() {
   const move = bank.lastMove > 0 ? `<span class="bad">▲ ${bank.lastMove.toFixed(2)}</span>` : bank.lastMove < 0 ? `<span class="good">▼ ${(-bank.lastMove).toFixed(2)}</span>` : '';
   const advice = bank.ruleRate(e.inflation, e.unemployment, e.naturalUnemployment);
   const gov = bank.governor;
-  const bankControls = g.bankMode === 'independent'
+  const cur = e.currency;
+  const forced = cur.regime !== 'float' && !cur.isAnchor;
+  const bankControls = forced ? forcedRateNote(g)
+    : g.bankMode === 'independent'
     ? `${row('Governor', `${esc(gov.name)} · <b>${STANCES[gov.stance].label}</b>`)}
        ${row('Term ends', fmtMonth(new Date(Date.UTC(2026, gov.termEnds, 1))))}
        <div class="btns">
@@ -370,6 +375,7 @@ function renderEconomy() {
       ${row('Credibility', credLabel(bank.credibility))}
       ${bankControls}
     </div>
+    ${currencyBox(g)}
     <div class="section">Indicators</div>
     ${row('Inflation expected by the public', pct(e.expectedInflation))}
     ${row('Borrowing costs felt by the economy', pct(e.effectiveRate, 2), ' <span class="muted small" title="Rate changes take about 7 months to fully take effect">ⓘ</span>')}
@@ -379,6 +385,10 @@ function renderEconomy() {
     ${row('Interest on the debt', `${money(e.interest, 2)}/yr`, ' <span class="muted small" title="In 2026 dollars: the interest paid beyond what inflation wipes off the debt">ⓘ</span>')}
     <div class="section">Inflation and interest rate</div>
     ${lineChart(g.history, [{ key: 'inflation', label: 'Inflation', color: '#ff7b7b' }, { key: 'rate', label: 'Interest rate', color: '#8ecae6' }], { band: [1, 3] })}
+    ${cur.regime === 'union' ? '' : `<div class="section">Currency value abroad (start = 100, after inflation)</div>
+    ${lineChart(g.history, [{ key: 'fx', label: cur.code, color: '#5ec8c0' }], { unit: '' })}
+    <div class="section">Reserves (months of imports)</div>
+    ${lineChart(g.history, [{ key: 'reserves', label: 'Reserves', color: '#e0a458' }], { unit: '' })}`}
     <div class="section">Unemployment</div>
     ${lineChart(g.history, [{ key: 'unemployment', label: 'Unemployment', color: '#ffbe0b' }])}
     <div class="section">GDP growth</div>
@@ -398,11 +408,75 @@ function renderEconomy() {
     <div class="section">Home ownership</div>
     ${lineChart(g.history, [{ key: 'ownership', label: 'Ownership', color: '#7bd88f' }])}`;
   body.querySelectorAll('[data-lean]').forEach((b) => b.addEventListener('click', () => { g.leanOnBank(+b.dataset.lean); render(); }));
+  body.querySelectorAll('[data-fx]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.fx;
+    const a = g.currencyActions().find((x) => x.id === id);
+    if (!a) return;
+    if (a.danger || id === 'float' || id.startsWith('peg')) { confirmCurrency(a); return; }
+    const msg = g.currencyAct(id);
+    if (msg) toast(msg);
+    render();
+  }));
   const slider = $('rate-slider');
   if (slider) {
     slider.addEventListener('input', () => { $('rate-val').textContent = `${(+slider.value).toFixed(2)}%`; });
     $('rate-apply').addEventListener('click', () => { g.setRate(+slider.value); render(); });
   }
+}
+
+function forcedRateNote(g) {
+  const cur = g.economy.currency;
+  const bankName = cur.anchor === 'EUR' ? 'European Central Bank' : 'US Federal Reserve';
+  const anchorRate = g.world.rate(cur.anchor);
+  if (cur.regime === 'union' && cur.member) {
+    return `<div class="note">Your country uses the euro, so interest rates are set by the ${bankName} for the whole euro area (${anchorRate.toFixed(2)}% for the area). Your inflation counts for about ${Math.max(1, Math.round(cur.ecbWeight * 100))}% of its decisions.</div>`;
+  }
+  if (cur.regime === 'union') return `<div class="note">Your country uses the ${ANCHORS[cur.anchor]}, so interest rates follow the ${bankName} (${anchorRate.toFixed(2)}%).</div>`;
+  const extra = g.bank.rate - anchorRate;
+  return `<div class="note">The ${esc(cur.name)} is fixed to the ${ANCHORS[cur.anchor]}, so the bank must follow the ${bankName} (${anchorRate.toFixed(2)}%), plus ${extra.toFixed(2)} points${cur.defense ? ' (raised to defend the currency)' : ''}. To set your own rates, let the currency float.</div>`;
+}
+
+function currencyBox(g) {
+  const e = g.economy;
+  const cur = e.currency;
+  const regime = cur.isAnchor ? "Floating: the world's main reserve currency"
+    : cur.regime === 'float' ? 'Floating: markets set its value'
+    : cur.regime === 'peg' ? `Fixed to the ${ANCHORS[cur.anchor]}`
+    : cur.member ? 'Shared: the euro' : `Uses the ${ANCHORS[cur.anchor]}`;
+  const change = (cur.q - 1) * 100;
+  const year = (Math.exp(-cur.fall12) - 1) * 100;
+  const sign = (v) => `<span class="${v >= 0 ? 'good' : 'bad'}">${v >= 0 ? '+' : ''}${v.toFixed(1)}%</span>`;
+  const pressure = cur.pressure < -0.08 ? '<span class="bad">High</span>' : cur.pressure < -0.03 ? '<span class="warn">Moderate</span>' : '<span class="good">Low</span>';
+  const actions = g.currencyActions();
+  return `<div class="box">
+    <div class="box-title">💱 Currency · ${esc(cur.name)} (${esc(cur.code)})</div>
+    ${row('Set-up', regime)}
+    ${cur.isAnchor ? '' : row('Exchange rate', `<b>${fxRate(cur.perUsd)}</b> per US dollar`)}
+    ${cur.regime === 'union' ? '' : row('Value abroad, after inflation', `${sign(change)} since 2026 · ${sign(year)} this year`)}
+    ${cur.regime === 'union' ? '' : row('Reserves', `${money(cur.reserves)} (${cur.reserveMonths(e).toFixed(1)} months of imports)`)}
+    ${cur.regime === 'peg' ? row('Pressure on the peg', pressure) : ''}
+    ${cur.fxDebt >= 0.05 ? row('Government debt owed in foreign currency', pct(cur.fxDebt * 100, 0)) : ''}
+    <div class="muted small">${cur.regime === 'union'
+      ? 'No exchange rate of your own: if prices rise faster here than in the rest of the euro area, your goods get dearer abroad and the economy slows until they catch up.'
+      : 'A cheaper currency makes imports dearer (prices rise) and helps exporters, farming and tourism. It also makes foreign-currency debt heavier.'}</div>
+    ${actions.length ? `<div class="btns">${actions.map((a) => `<button class="${a.danger ? 'danger' : 'secondary'}" data-fx="${a.id}" ${a.ok ? '' : 'disabled'} title="${esc(a.blurb)}">${esc(a.label)}</button>`).join('')}</div>
+    <div class="muted small">One currency move a month.</div>` : ''}
+  </div>`;
+}
+
+function confirmCurrency(a) {
+  const prev = speed;
+  setSpeed(0);
+  const root = modal(`<h2>${esc(a.label)}?</h2><p>${esc(a.blurb)}</p>
+    <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button><button class="${a.danger ? 'danger' : 'primary'}" data-act="yes">${esc(a.label)}</button></div>`);
+  root.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+  root.querySelector('[data-act="yes"]').addEventListener('click', () => {
+    closeModal();
+    const msg = game.currencyAct(a.id);
+    if (msg) toast(msg);
+    setSpeed(prev);
+    render();
+  });
 }
 
 // ---- Budget tab ----
@@ -844,7 +918,9 @@ function showPrompt(p) {
       <p>Lenders have lost faith in your government (rated <b>${game.rating}</b>, debt ${pct(e.debtPct, 0)} of GDP, interest ${money(e.interest)}/yr). They are refusing to lend except at punishing rates. You must act now.</p>
       <div class="choices">
         <button class="choice" data-c="austerity"><b>Austerity</b><span>Cut every budget area by 12% right away. Lenders calm down and borrowing costs fall, but voters (especially low earners) are furious and growth slows.</span></button>
-        <button class="choice" data-c="print"><b>Print money</b><span>${game.bankMode === 'independent' ? 'Force the national bank to' : 'Have the national bank'} create money to buy a fifth of the debt. Painless today, but inflation jumps by about 10 points for a year and the bank loses credibility.</span></button>
+        ${e.currency.regime === 'union'
+          ? `<button class="choice" data-c="rescue"><b>Ask for a rescue</b><span>You can't print ${esc(e.currency.name)}s. Your currency partners and the IMF lend you money and ease some of the debt, but only if you cut every budget area by 8%. Voters resent the outside control, and it costs political capital.</span></button>`
+          : `<button class="choice" data-c="print"><b>Print money</b><span>${game.bankMode === 'independent' ? 'Force the national bank to' : 'Have the national bank'} create money to buy a fifth of the debt. Painless today, but inflation jumps by about 10 points for a year and the bank loses credibility.${e.currency.regime === 'peg' ? ' The fixed exchange rate will come under heavy pressure.' : ''}</span></button>`}
         <button class="choice danger" data-c="default"><b>Default</b><span>Stop paying: lenders get back only half of what they're owed. Your debt halves, but you're rated D and cut off for 18 months, a recession follows and approval takes a big hit.</span></button>
       </div>`;
     wire = (root) => root.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { game.resolveDebtCrisis(b.dataset.c); done(); }));

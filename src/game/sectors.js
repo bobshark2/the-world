@@ -101,7 +101,7 @@ export class Sectors {
       agriculture: 0.7 * d('farmSubsidy'),
       manufacturing: 0.6 * d('industrialPolicy'),
       tech: 0.5 * d('industrialPolicy'),
-      finance: -0.6 * d('bankRules'),
+      finance: -0.6 * d('bankRules') - 1.5 * d('capitalControls'), // controls scare off investors
       energy: (d('drilling') > 0 ? 1.5 : 2) * this.fossilShare * d('drilling'),
     };
     return { mix, real };
@@ -110,8 +110,14 @@ export class Sectors {
   /**
    * One month. Returns { realGrowth: extra yearly growth of total output (fraction), displaced: % of workers }.
    */
-  step(econ) {
+  step(econ, fx = { exporters: 0 }) {
     const { mix, real } = this.policyEffects(econ.policy, econ.start.policy);
+    // A cheap currency helps the industries that sell abroad (and a dear one hurts them).
+    const ex = clamp(fx.exporters, -40, 60);
+    mix.manufacturing += 0.15 * ex;
+    mix.tourism += 0.25 * ex;
+    mix.agriculture += 0.1 * ex;
+    mix.energy += 0.05 * ex;
     const x = econ.cycle.on ? econ.cycle.x : 0;
     const shock = Object.fromEntries(KEYS.map((k) => [k, { mix: 0, real: 0 }]));
     for (const s of this.shocks) { shock[s.key][s.real ? 'real' : 'mix'] += s.size; s.monthsLeft--; }

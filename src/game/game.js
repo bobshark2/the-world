@@ -5,7 +5,9 @@ import { Economy } from '../economy.js';
 import { PARTIES, PARTY, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, partyIdeals, policyScale, clampPolicy, formatPolicy, setPartySystem, partySystem, partyBase } from './policies.js';
 import { Bank, STANCES, GOVERNOR_TERM } from './bank.js';
 import { makeNameGenerator } from './names.js';
-import { FREQUENCY, CRASHES, drawEvent, buildEvent, helpers } from './events.js';
+import { money, fxRate } from '../format.js';
+import { FREQUENCY, CRASHES, CURRENCY_EVENTS, drawEvent, buildEvent, helpers } from './events.js';
+import { Currency, World, ANCHORS } from './currency.js';
 import {
   SEATS, createLegislator, billSupport, makeNoise, tally, whipCount,
   allocateSeats, startingPopularity, electionResult, reseat, petPolicy,
@@ -58,7 +60,15 @@ export class Game {
     const r = rand();
     const governor = { name: this.nameGen(), stance: r < 0.25 ? 'hawk' : r < 0.75 ? 'centrist' : 'dove', termEnds: 18 + Math.floor(rand() * 24) };
     this.bank = new Bank(settings.bank, Math.min(country.stats.inflation, 80), governor);
-    this.economy = new Economy(country.stats, this.bank.rate);
+    // The currency: pegged and shared currencies follow the anchor's interest rate from day one.
+    this.world = new World();
+    const currency = new Currency(country.stats);
+    currency.initSpread(this.bank.rate, this.world);
+    const forced = currency.forcedRate(this.world, { inflation: Math.min(country.stats.inflation, 80) }, 0);
+    if (forced !== null) this.bank.rate = Math.round(forced * 4) / 4;
+    this.economy = new Economy(country.stats, this.bank.rate, currency);
+    this.attackCalmUntil = 6;
+    this.plungeCalmUntil = 6;
     this.start = this.economy.start.policy;
     this.startBudget = this.economy.start.budget;
     this.partyIdeals = Object.fromEntries(PARTIES.map((p) => [p.id, partyIdeals(p, this.start)]));
@@ -393,7 +403,7 @@ export class Game {
         [`inc_${k}`, (100 * soc.takeHome(k, e)) / soc.takeHome0[k]],
         [`appr_${k}`, e.groupApproval[k]],
       ])),
-      rating: e.rating, stocks: e.stocks,
+      rating: e.rating, stocks: e.stocks, fx: 100 * e.currency.q, reserves: e.currency.reserveMonths(e),
       ...Object.fromEntries(Object.entries(e.sectors.index).map(([k, v]) => [`sec_${k}`, 100 * v * (e.gdp / e.start.gdp)])),
       price: (100 * soc.price) / soc.price0, rent: (100 * soc.rent) / soc.rent0, ownership: soc.ownership,
     });
@@ -699,9 +709,21 @@ export class Game {
       this.crisisCalmUntil = m + 18;
       e.debtPremium = Math.max(PREMIUM[e.rating], e.debtPremium - 3);
       this.log('You announced austerity: every budget area is cut by 12%. Lenders calm down; voters are angry.', 'bad');
+    } else if (choice === 'rescue') {
+      // Euro countries can't print money; partners and the IMF lend, with strings attached.
+      const cut = {};
+      for (const k of BUDGET_KEYS) cut[k] = Math.round(e.budget[k] * 0.92 * 100) / 100;
+      e.setBudget(cut);
+      e.debtPremium = Math.max(PREMIUM[e.rating], e.debtPremium - 4);
+      e.debt *= 0.9; // partly restructured on easier terms
+      e.addScandal(8);
+      this.capital = Math.max(0, this.capital - 20);
+      this.crisisCalmUntil = m + 24;
+      this.log('You accepted a rescue from your euro partners and the IMF. Lenders calm down, but the conditions mean deep cuts and inspectors in your ministries.', 'bad');
     } else if (choice === 'print') {
       e.debt *= 0.8;
       e.shocks.push({ size: 10, monthsLeft: 12 });
+      e.currency.sentiment -= 0.15; // nobody wants a currency being printed
       this.bank.credibility = Math.max(0.1, this.bank.credibility - 0.3);
       e.addScandal(4);
       this.crisisCalmUntil = m + 12;
@@ -835,18 +857,121 @@ export class Game {
     };
   }
 
+  // ---------- Currency ----------
+  get inDebtCrisis() { return this.economy.debtPremium > PREMIUM[this.economy.rating] + 2; }
+  get currency() { return this.economy.currency; }
+  get currencyCtx() { return { rating: this.economy.rating, crisis: this.inDebtCrisis, month: this.month }; }
+
+  stepCurrency() {
+    const cur = this.currency;
+    const e = this.economy;
+    const m = this.month;
+    if (cur.regime === 'peg') {
+      const months = cur.reserveMonths(e);
+      if (months < 0.5) {
+        cur.float(e, this.world, this.currencyCtx);
+        e.addScandal(6);
+        this.log(`The peg broke: the bank ran out of reserves and the ${cur.name} is now floating. It is falling fast.`, 'bad');
+        this.prompts.push({ type: 'info', title: 'The peg has broken', text: `The national bank ran out of foreign currency to defend the fixed rate. The ${cur.name} now floats, and it is falling fast. Prices of imported goods will jump.` });
+      } else if (months < 1.5 && m >= this.attackCalmUntil) {
+        this.attackCalmUntil = m + 12;
+        this.prompts.push({ type: 'event', id: 'currencyAttack', tone: 'bad', ...CURRENCY_EVENTS.attack(this) });
+      }
+    } else if (cur.regime === 'float' && cur.fall12 > 0.22 && m >= this.plungeCalmUntil) {
+      this.plungeCalmUntil = m + 18;
+      this.prompts.push({ type: 'event', id: 'currencyPlunge', tone: 'bad', ...CURRENCY_EVENTS.plunge(this) });
+    }
+  }
+
+  /** What the government can do with the currency right now. */
+  currencyActions() {
+    const cur = this.currency;
+    const e = this.economy;
+    if (cur.isAnchor) return [];
+    const used = cur.lastAction === this.month;
+    const list = [];
+    if (cur.regime === 'float') {
+      list.push({ id: 'buy', label: 'Buy up the currency', blurb: 'Spend a tenth of the reserves buying it, to push its value up for a while.', ok: cur.reserves > 0.01 * e.gdp });
+      list.push({ id: 'sell', label: 'Sell the currency', blurb: 'Create money to buy foreign currency: it weakens, reserves grow, prices rise a little.', ok: true });
+      for (const a of ['USD', 'EUR']) list.push({ id: `peg${a}`, label: `Peg to the ${ANCHORS[a]}`, blurb: `Fix the rate at today's level. Interest rates must then follow the ${ANCHORS[a]}, and you need reserves to defend it (at least 4 months of imports).`, ok: cur.reserveMonths(e) >= 4 });
+    } else if (cur.regime === 'peg') {
+      list.push({ id: 'devalue', label: 'Devalue by 15%', blurb: 'A cheaper currency helps exporters and eases pressure, but imports and foreign debt get dearer.', ok: true });
+      list.push({ id: 'float', label: 'Let the currency float', blurb: 'Abandon the fixed rate. Markets will decide its value, and you get control of interest rates back.', ok: true });
+    } else if (cur.member && cur.anchor === 'EUR') {
+      list.push({ id: 'leave', label: 'Leave the euro', blurb: 'Bring back a national currency. Expect a plunge, bank runs, a recession and fury from your partners, in exchange for control of your money.', ok: true, danger: true });
+    }
+    return list.map((a) => ({ ...a, ok: a.ok && !used }));
+  }
+
+  currencyAct(id) {
+    const cur = this.currency;
+    const e = this.economy;
+    const a = this.currencyActions().find((x) => x.id === id);
+    if (!a || !a.ok) return null;
+    cur.lastAction = this.month;
+    let msg = '';
+    if (id === 'buy') {
+      const spent = cur.reserves * 0.1;
+      cur.reserves -= spent;
+      cur.sentiment += Math.min(0.06, (spent / e.gdp) * 4);
+      msg = `The national bank spent ${money(spent)} of its reserves buying the ${cur.name}.`;
+    } else if (id === 'sell') {
+      const bought = 0.01 * e.gdp;
+      cur.reserves += bought;
+      cur.sentiment -= 0.03;
+      e.shocks.push({ size: 0.3, monthsLeft: 12 });
+      msg = `The national bank created money to buy ${money(bought)} of foreign currency. The ${cur.name} weakened.`;
+    } else if (id === 'pegUSD' || id === 'pegEUR') {
+      const anchor = id.slice(3);
+      cur.pegTo(anchor);
+      this.bank.credibility = Math.max(this.bank.credibility, 0.75);
+      msg = `You fixed the ${cur.name} to the ${ANCHORS[anchor]} at ${fxRate(cur.perUsd)} per US dollar. Interest rates now follow the ${ANCHORS[anchor]}.`;
+    } else if (id === 'devalue') {
+      cur.devalue(0.15);
+      e.addScandal(3);
+      msg = `You devalued the ${cur.name} by 15%. Exporters cheer; shoppers and anyone with foreign debts don't.`;
+    } else if (id === 'float') {
+      cur.float(e, this.world, this.currencyCtx);
+      e.addScandal(2);
+      msg = `You let the ${cur.name} float. Interest rates are back in the national bank's hands.`;
+    } else if (id === 'leave') {
+      cur.leaveUnion();
+      e.addScandal(10);
+      e.growthShocks.push({ size: -0.05, monthsLeft: 12 });
+      e.sectors.jolt('finance', -0.15);
+      e.debtPremium += 2;
+      this.setLaw('capitalControls', 2); // to stop money fleeing
+      for (const m of this.members) if (['centre', 'liberty', 'green'].includes(partyBase(m.party))) m.relationship = Math.max(-1, m.relationship - 0.3);
+      msg = 'You took the country out of the euro. A new national currency is launched; it is plunging, banks have limited withdrawals and capital controls are in place.';
+    }
+    this.log(msg, id === 'leave' || id === 'devalue' ? 'bad' : '');
+    return msg;
+  }
+
   // ---------- Monthly tick ----------
   step() {
     if (this.over) return;
     const e = this.economy;
+    const cur = e.currency;
     this.bank.decide(e.inflation, e.unemployment, e.naturalUnemployment);
+    const forced = cur.forcedRate(this.world, e, this.month);
+    if (forced !== null) {
+      const next = Math.round(forced * 4) / 4;
+      this.bank.lastMove = next - this.bank.rate;
+      this.bank.rate = next;
+    }
     e.step(this.bank.rate, this.bank.credibility);
     this.bank.update(e.inflation);
+    if (cur.regime !== 'float') this.bank.credibility = Math.max(this.bank.credibility, 0.75); // borrowed from the anchor
+    cur.step(e, this.world, { rating: e.rating, crisis: this.inDebtCrisis, month: this.month });
+    if (cur.isAnchor) this.world.usRate = this.bank.rate;
+    this.world.step();
     this.record();
     const m = this.month;
 
     if (m % 12 === 0) this.prompts.push({ type: 'budget' });
     this.watchLaws();
+    this.stepCurrency();
     this.stepCycle();
     this.stepEvents();
     if (this.shutdown) this.updateShutdown();

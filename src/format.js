@@ -24,3 +24,10 @@ export function delta(now, start, { goodWhenUp = true, unit = '' } = {}) {
 export const row = (label, value, extra = '') => `<div class="row"><span>${label}</span><span>${value}${extra}</span></div>`;
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/** An exchange rate, with sensible precision: 0.885, 7.19, 87.2, 1,518. */
+export function fxRate(v) {
+  if (v >= 1000) return Math.round(v).toLocaleString('en-US');
+  if (v >= 100) return v.toFixed(1);
+  if (v >= 10) return v.toFixed(2);
+  return v.toPrecision(3);
+}

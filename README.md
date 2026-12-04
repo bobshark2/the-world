@@ -82,6 +82,16 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 - **Jobs and moods.** When an industry shrinks because of policy or a shock, its workers take time to find new jobs, which raises unemployment for a while. Each industry has a mood toward your government; happy industries donate (political capital).
 - **Industry events:** farmers blockading the capital, factories closing, companies shopping for a place to build a plant, banks pushing back against strict rules, a bank collapsing, energy workers protesting. Oil price swings now hit countries by how much oil and gas they actually produce, and disasters hit the industries they would really hurt (droughts hit farms, storms hit tourism).
 
+## Currency
+
+- **Every country's real currency and set-up.** Floating currencies (most), fixed rates (the Gulf states to the US dollar, Denmark and the CFA franc countries to the euro), the euro area (including Bulgaria, which joined in January 2026), and countries that just use the dollar or euro. Starting exchange rates, central bank reserves and trade come from World Bank data.
+- **What moves a floating currency:** interest rates compared with the rest of the world (after inflation), the credit rating, debt crises and defaults, the business cycle, very high inflation, and market mood. Capital controls calm it down.
+- **What the currency does:** a cheaper currency makes imports dearer (inflation) and helps exporters, farming and tourism; a dearer one does the reverse. Poorer countries owe part of their debt in foreign currency, so a falling currency makes that debt heavier.
+- **Fixed rates:** the bank must follow the US Federal Reserve or the European Central Bank. When markets doubt the peg, reserves drain; if they run low there is a run on the currency (devalue, raise rates, capital controls, an IMF loan, or float), and if they run out the peg breaks.
+- **The euro:** rates are set by the ECB for the whole euro area (big members count for more). There is no exchange rate to fall back on: if prices rise faster than in the rest of the area, the economy slows until it is competitive again. In a debt crisis you can't print money, but you can ask your partners and the IMF for a rescue. You can also leave the euro, at a heavy price.
+- **What you can do (Economy tab):** buy up or sell your currency, peg it to the dollar or the euro (with enough reserves), devalue a peg, let it float, or leave the euro. One move a month. **Capital controls** are a new policy in the Policy tab.
+- Money in the game is still shown in 2026 US dollars at January 2026 exchange rates; the Country tab also shows GDP at today's exchange rate.
+
 ## Real parties
 
 The United States, Canada, the United Kingdom, France, Germany and Japan use their real political parties instead
@@ -93,6 +103,8 @@ moved by how each income group feels about you. Every country's seats are alloca
 simplification of real electoral systems. Party data is in `src/game/realParties.js`.
 
 ## Data
+
+Currencies: `node scripts/build-currency.mjs <dir>` builds `src/data/currency.json` (exchange rates, reserves, imports and exports from the World Bank, currency names from datasets/country-codes).
 
 Industry shares: `node scripts/build-sectors.mjs <dir>` builds `src/data/sectors.json` from World Bank indicators (see the script for the list and source).
 

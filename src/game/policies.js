@@ -19,6 +19,7 @@ export const POLICIES = [
   { key: 'industrialPolicy', group: 'Industry', label: 'Industrial policy', kind: 'level', levels: ['None', 'Targeted', 'Aggressive'], note: 'Grants and tax credits for factories and tech. Costs money.' },
   { key: 'bankRules', group: 'Industry', label: 'Bank rules', kind: 'level', levels: ['Light', 'Standard', 'Strict'], note: 'Light rules let banks lend and grow more freely; strict rules make them safer.' },
   { key: 'drilling', group: 'Industry', label: 'Oil, gas & mining', kind: 'level', levels: ['No new projects', 'Normal', 'Expand'], note: 'Matters most where energy and mining are big business.' },
+  { key: 'capitalControls', group: 'Industry', label: 'Capital controls', kind: 'level', levels: ['None', 'Some', 'Strict'], note: 'Limits on moving money in and out of the country. They calm the currency, but scare off investors.' },
   { key: 'rentControl', group: 'Housing', label: 'Rent control', kind: 'level', levels: ['None', 'Moderate', 'Strict'], note: 'Holds rents down, but fewer homes get built.' },
 ];
 export const POLICY = Object.fromEntries(POLICIES.map((p) => [p.key, p]));
@@ -48,31 +49,31 @@ const GENERIC_PARTIES = [
     id: 'workers', base: 'workers', lr: 2, name: "Workers' Party", short: 'WP', color: '#e63946',
     blurb: 'Tax the rich and corporations, spend more, raise the minimum wage, universal healthcare.',
     budget: { health: 1.3, education: 1.2, welfare: 1.5, infrastructure: 1.1, defence: 0.75, admin: 1.0 },
-    wants: { income: 1.3, corporate: 1.6, sales: 0.8, payroll: 1.0, minimumWage: 3, retirementAge: 60, carbonTax: 1, healthcare: 2, topTax: 15, propertyTax: 1.0, zoning: 1, buyerSubsidy: 1, rentControl: 2, immigration: 2, farmSubsidy: 1, industrialPolicy: 2, bankRules: 2, drilling: 1 },
+    wants: { income: 1.3, corporate: 1.6, sales: 0.8, payroll: 1.0, minimumWage: 3, retirementAge: 60, carbonTax: 1, healthcare: 2, topTax: 15, propertyTax: 1.0, zoning: 1, buyerSubsidy: 1, rentControl: 2, immigration: 2, farmSubsidy: 1, industrialPolicy: 2, bankRules: 2, drilling: 1, capitalControls: 1 },
   },
   {
     id: 'liberty', base: 'liberty', lr: 7, name: 'Liberty Union', short: 'LU', color: '#3a86ff',
     blurb: 'Low taxes, small government, free markets, open borders for workers.',
     budget: { health: 0.8, education: 0.9, welfare: 0.6, infrastructure: 0.95, defence: 1.1, admin: 0.7 },
-    wants: { income: 0.6, corporate: 0.5, sales: 0.9, payroll: 0.6, minimumWage: 0, retirementAge: 68, carbonTax: 0, healthcare: 0, topTax: 0, propertyTax: 0.3, zoning: 2, buyerSubsidy: 0, rentControl: 0, immigration: 3, farmSubsidy: 0, industrialPolicy: 0, bankRules: 0, drilling: 2 },
+    wants: { income: 0.6, corporate: 0.5, sales: 0.9, payroll: 0.6, minimumWage: 0, retirementAge: 68, carbonTax: 0, healthcare: 0, topTax: 0, propertyTax: 0.3, zoning: 2, buyerSubsidy: 0, rentControl: 0, immigration: 3, farmSubsidy: 0, industrialPolicy: 0, bankRules: 0, drilling: 2, capitalControls: 0 },
   },
   {
     id: 'green', base: 'green', lr: 3, name: 'Green Alliance', short: 'GA', color: '#2fbf71',
     blurb: 'High carbon tax, public services, open and welcoming, earlier retirement.',
     budget: { health: 1.2, education: 1.3, welfare: 1.15, infrastructure: 1.25, defence: 0.6, admin: 1.0 },
-    wants: { income: 1.2, corporate: 1.3, sales: 1.0, payroll: 1.0, minimumWage: 2, retirementAge: 63, carbonTax: 3, healthcare: 2, topTax: 10, propertyTax: 1.0, zoning: 0.5, buyerSubsidy: 0, rentControl: 1, immigration: 3, farmSubsidy: 1, industrialPolicy: 1, bankRules: 2, drilling: 0 },
+    wants: { income: 1.2, corporate: 1.3, sales: 1.0, payroll: 1.0, minimumWage: 2, retirementAge: 63, carbonTax: 3, healthcare: 2, topTax: 10, propertyTax: 1.0, zoning: 0.5, buyerSubsidy: 0, rentControl: 1, immigration: 3, farmSubsidy: 1, industrialPolicy: 1, bankRules: 2, drilling: 0, capitalControls: 1 },
   },
   {
     id: 'national', base: 'national', lr: 9, name: 'National Party', short: 'NP', color: '#9b5de5',
     blurb: 'Closed borders, lower taxes for families, no carbon tax, traditional values.',
     budget: { health: 1.0, education: 1.0, welfare: 0.85, infrastructure: 1.1, defence: 1.6, admin: 0.85 },
-    wants: { income: 0.85, corporate: 1.0, sales: 0.9, payroll: 0.85, minimumWage: 1, retirementAge: 65, carbonTax: 0, healthcare: 1, topTax: 3, propertyTax: 0.4, zoning: 1, buyerSubsidy: 2, rentControl: 0, immigration: 0, farmSubsidy: 2, industrialPolicy: 2, bankRules: 1, drilling: 2 },
+    wants: { income: 0.85, corporate: 1.0, sales: 0.9, payroll: 0.85, minimumWage: 1, retirementAge: 65, carbonTax: 0, healthcare: 1, topTax: 3, propertyTax: 0.4, zoning: 1, buyerSubsidy: 2, rentControl: 0, immigration: 0, farmSubsidy: 2, industrialPolicy: 2, bankRules: 1, drilling: 2, capitalControls: 1 },
   },
   {
     id: 'centre', base: 'centre', lr: 5, name: 'Centre Coalition', short: 'CC', color: '#f4a261',
     blurb: 'Moderate on everything; prefers small, careful changes.',
     budget: { health: 1.05, education: 1.05, welfare: 1.0, infrastructure: 1.05, defence: 1.0, admin: 0.95 },
-    wants: { income: 1.0, corporate: 1.0, sales: 1.0, payroll: 1.0, minimumWage: 1.5, retirementAge: 65, carbonTax: 1, healthcare: 1.3, topTax: 3, propertyTax: 0.6, zoning: 1.3, buyerSubsidy: 1, rentControl: 0.5, immigration: 2, farmSubsidy: 1, industrialPolicy: 1, bankRules: 1, drilling: 1 },
+    wants: { income: 1.0, corporate: 1.0, sales: 1.0, payroll: 1.0, minimumWage: 1.5, retirementAge: 65, carbonTax: 1, healthcare: 1.3, topTax: 3, propertyTax: 0.6, zoning: 1.3, buyerSubsidy: 1, rentControl: 0.5, immigration: 2, farmSubsidy: 1, industrialPolicy: 1, bankRules: 1, drilling: 1, capitalControls: 0 },
   },
 ];
 /** The five generic party types. Real parties are built on one of them. */
@@ -126,7 +127,7 @@ export const PUBLIC_PARTY = ARCHETYPE.centre;
 
 /** Starting laws depend on how rich the country is (game defaults, not real data). */
 export function startingLaws(gdpPerPerson) {
-  const housing = { zoning: 1, buyerSubsidy: 0, rentControl: 0, topTax: 0, bankRules: 1, drilling: 1 };
+  const housing = { zoning: 1, buyerSubsidy: 0, rentControl: 0, topTax: 0, bankRules: 1, drilling: 1, capitalControls: 0 };
   if (gdpPerPerson > 30000) return { minimumWage: 2, retirementAge: 66, immigration: 2, carbonTax: 1, healthcare: 2, propertyTax: 0.8, farmSubsidy: 1, industrialPolicy: 1, ...housing };
   if (gdpPerPerson > 8000) return { minimumWage: 1, retirementAge: 63, immigration: 2, carbonTax: 0, healthcare: 1, propertyTax: 0.5, farmSubsidy: 1, industrialPolicy: 1, ...housing };
   return { minimumWage: 1, retirementAge: 60, immigration: 2, carbonTax: 0, healthcare: 0, propertyTax: 0.2, farmSubsidy: 0, industrialPolicy: 0, ...housing };
