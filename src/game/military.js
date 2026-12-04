@@ -214,7 +214,7 @@ export class Military {
 export const WAR_GOALS = {
   punitive: { label: 'Punitive strikes', blurb: 'Air and missile strikes to punish their government. Short, few troops, limited losses.', difficulty: 0.5, intensity: 0.12, commit: 0.08, months: 3, vote: false, outrage: 8 },
   trade: { label: 'Force open their markets', blurb: 'Blockade and pressure until they sign a trade deal on your terms and drop their tariffs.', difficulty: 0.8, intensity: 0.3, commit: 0.2, months: 8, vote: true, outrage: 12 },
-  territory: { label: 'Take territory', blurb: 'Seize a border region with its people and economy. Only a neighbour.', difficulty: 1.0, intensity: 1, commit: 0.35, months: 10, vote: true, outrage: 25 },
+  territory: { label: 'Take territory', blurb: 'Seize a region with its people and economy: across a border, or from the sea with a landing.', difficulty: 1.0, intensity: 1, commit: 0.35, months: 10, vote: true, outrage: 25 },
   regime: { label: 'Change their government', blurb: 'Invade and install a friendly leader. They become your client state, though insurgents may fight on.', difficulty: 1.3, intensity: 0.8, commit: 0.35, months: 8, vote: true, outrage: 20 },
   annex: { label: 'Annex the country', blurb: 'Conquer and absorb the whole country. Only small countries, and the world will be outraged.', difficulty: 1.6, intensity: 0.8, commit: 0.4, months: 10, vote: true, outrage: 40 },
 };
@@ -261,6 +261,9 @@ export function fightMonth(w, a, b, proj) {
   let atk = a.power * (goal.commit * commit.factor * 2.5) * proj
     * (1 + skill(ga, 'attack') + skill(ga, 'leadership') + 0.6 * skill(ga, 'logistics') * (proj < 1 ? 1 : 0.3) + sup(a.support, keysFor));
   if (w.goal === 'regime' || w.goal === 'annex') atk *= traitMul(ga, 'regime');
+  // Landing from the sea: costly, unless air power shields the beaches.
+  const land = w.amphibious ? amphibious(w, a, b, proj) : null;
+  if (land) atk *= land.attack * (1 + sup(a.support, ['navy']));
   if (proj < 0.8) atk *= traitMul(ga, 'overseas');
   atk += w.aid.attacker;
   // Defenders fight at home with everything, dug in.
@@ -288,6 +291,7 @@ export function fightMonth(w, a, b, proj) {
   let killedA = deaths * aShare * traitMul(ga, 'losses') * (1 - (gstat(ga, 'leadership') - 5) * 0.03);
   let killedB = deaths * (1 - aShare) * traitMul(gb, 'losses');
   if (w.goal === 'punitive') { killedA *= 0.05; }
+  if (land) killedA *= land.losses;
   const civilians = (killedA + killedB) * (w.goal === 'punitive' ? 0.5 : 0.15) * traitMul(ga, 'civilians');
   killedA = Math.round(killedA);
   killedB = Math.round(killedB);
@@ -295,6 +299,28 @@ export function fightMonth(w, a, b, proj) {
   w.killed.defender += killedB;
   w.killed.civilians += Math.round(civilians);
   return { ratio, step, killedA, killedB, civilians: Math.round(civilians), even };
+}
+
+/** Air superiority over the landing zone, 0 (none) to 1 (total), from both sides' strength in reach. */
+export function airEdge(a, b, proj) {
+  const airChief = a.support?.air ? (gstat(a.support.air, 'attack') + gstat(a.support.air, 'logistics') - 10) * 0.04 : 0;
+  const mine = a.power * proj * (1 + airChief) * (a.doctrine ? DOCTRINES[a.doctrine].reach : 1);
+  return clamp(Math.log(mine / Math.max(0.01, b.power)) / Math.log(6), 0, 1); // 6x their strength: total control of the air
+}
+/**
+ * An invasion from the sea. Getting ashore is the hard part: until a beachhead is secure
+ * (progress under 20) the attack is much weaker and far bloodier; after that, supply by sea
+ * still drags. Air superiority offsets most of it.
+ */
+export function amphibious(w, a, b, proj) {
+  const edge = airEdge(a, b, proj);
+  const beach = w.progress < 20;
+  return {
+    edge,
+    beach,
+    attack: beach ? 0.4 + 0.55 * edge : 0.75 + 0.22 * edge,
+    losses: beach ? 1 + 1.6 * (1 - edge) : 1 + 0.4 * (1 - edge),
+  };
 }
 
 /** Odds estimate for the campaign planner: runs the war many times, quietly. */

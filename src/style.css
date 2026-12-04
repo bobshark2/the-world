@@ -547,3 +547,4 @@ body.mobile .news-card { padding: 7px 34px 7px 10px; border-radius: 9px; }
 body.mobile .news-card .nc-title { font-size: 13px; }
 body.mobile .news-card .nc-text { font-size: 12px; -webkit-line-clamp: 1; }
 body.mobile .news-card .nc-x { width: 32px; height: 32px; }
+.radio.sub { padding-left: 22px; }

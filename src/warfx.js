@@ -270,6 +270,8 @@ export function createWarFx(ctx) {
         if (rate(0.5, dt, k * busy)) explode(pick(pointsIn(D)), sizeD * 0.8);
       } else {
         // A ground war: shelling along the front, and long-range strikes behind the lines both ways.
+        // Landing craft and troopships streaming in from the sea, heaviest while the beachhead is fought for.
+        if (w.amphibious && rate(w.progress < 20 ? 0.9 : 0.3, dt, k * busy)) arc(jitter(ca.anchor, 3), nearFront(w, D), { color: 0x9ad0ff, headColor: 0xe0f2ff, life: 2.4, trail: 26, height: 0.015, headSize: 0.011, onArrive: (ll) => explode(ll, sizeD * 0.6, { noSmoke: true }) });
         for (let i = count(4, dt, k * busy); i > 0; i--) explode(jitter(nearFront(w, D), 0.4), sizeD * 0.75, { noSmoke: Math.random() < 0.5 });
         if (rate(far > 0.25 ? 0.6 : 0.25, dt, k * busy)) arc(jitter(ca.anchor, 2), pick(pointsIn(D)), { onArrive: (ll) => explode(ll, sizeD * 1.1) });
         if (rate(w.progress < 0 ? 0.5 : 0.2, dt, k * busy)) arc(jitter(cd.anchor, 2), pick(pointsIn(A)), { color: 0xff8c6b, onArrive: (ll) => explode(ll, sizeA * 1.1) });

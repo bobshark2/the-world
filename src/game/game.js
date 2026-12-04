@@ -779,7 +779,19 @@ export class Game {
   /** Pick the choice the player made on an event; returns the outcome text. */
   chooseEvent(prompt, index) {
     const choice = prompt.choices[index];
-    const outcome = choice.run() ?? '';
+    const e = this.economy;
+    const debt0 = e.debt;
+    let outcome = choice.run() ?? '';
+    // One-off spending (or savings) goes straight onto the national debt: say how much.
+    const spent = e.debt - debt0;
+    if (Math.abs(spent) >= 0.00002 * e.gdp) {
+      const share = (Math.abs(spent) / e.gdp) * 100;
+      const amt = `${money(Math.abs(spent))} (${share < 0.1 ? share.toFixed(2) : share.toFixed(1)}% of GDP)`;
+      outcome = `${outcome}${outcome ? ' ' : ''}${spent > 0 ? `Cost: ${amt}, added to the national debt.` : `Saved: ${amt}, taken off the national debt.`}`;
+      const yr = this.date.getUTCFullYear();
+      if (this.eventSpend?.year !== yr) this.eventSpend = { year: yr, total: 0 };
+      this.eventSpend.total += spent;
+    }
     this.log(`${prompt.title}: ${outcome || choice.label}`, prompt.tone ?? '');
     return outcome;
   }

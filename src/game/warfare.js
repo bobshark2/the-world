@@ -2,7 +2,7 @@
 // you or between other countries, and what winning or losing means. Mixed into Game.
 import {
   Military, War, WAR_GOALS, COMMIT_LEVELS, COMMANDS, NUCLEAR, fightMonth, estimate, nationForces, makeGeneral,
-  projection, reach, traitMul, hasTrait, gstat, quality, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS, DEFAULT_SPLIT,
+  projection, reach, traitMul, airEdge, LANDLOCKED, hasTrait, gstat, quality, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS, DEFAULT_SPLIT,
 } from './military.js';
 import { BLOCS } from './worldData.js';
 import { makeNameGenerator } from './names.js';
@@ -53,6 +53,7 @@ export const WarMethods = {
 
   newWar(spec) {
     const w = new War({ id: this.warSeq++, month: this.month, ...spec });
+    w.amphibious = this.isAmphibious(w.attacker, w.defender, w.goal);
     for (const s of ['attacker', 'defender']) {
       const iso = w[s];
       if (iso !== 'player') {
@@ -64,6 +65,14 @@ export const WarMethods = {
     if (w.defender === 'player' && !w.commander) w.commander = (this.military.commands.army || this.military.commands.chief)?.id ?? null;
     this.wars.push(w);
     return w;
+  },
+  /** A ground war against a country you don't border, across the sea. */
+  isAmphibious(attacker, defender, goal) {
+    if (!['territory', 'regime', 'annex'].includes(goal)) return false;
+    const me = this.country.stats.iso3;
+    const a = attacker === 'player' ? me : attacker;
+    const b = defender === 'player' ? me : defender;
+    return !this.diplomacy.neighbours(a, b) && !LANDLOCKED.includes(b) && !LANDLOCKED.includes(a);
   },
   get activeWars() { return this.wars.filter((w) => !w.over); },
   warName(w) {
@@ -108,7 +117,7 @@ export const WarMethods = {
     if (this.activeWars.some((w) => [w.attacker, w.defender].includes(iso) && w.playerSide)) return { ok: false, why: 'You are already at war with them.' };
     if (this.activeWars.filter((w) => w.attacker === 'player').length >= 2) return { ok: false, why: 'You are already running two campaigns.' };
     if (!this.canReach(iso)) return { ok: false, why: 'Too far away for your forces to reach.' };
-    if (goal === 'territory' && !n.neighbor) return { ok: false, why: 'You can only take land from a neighbour.' };
+    if (goal === 'territory' && !n.neighbor && (this.military.landlocked || LANDLOCKED.includes(iso))) return { ok: false, why: this.military.landlocked ? 'Without a coast, you can only take land from a neighbour.' : 'They have no coast: you can only take their land if you border them.' };
     if ((goal === 'regime' || goal === 'annex') && NUCLEAR.includes(iso)) return { ok: false, why: 'They have nuclear weapons: invading is too dangerous.' };
     if (goal === 'annex' && (n.stats.population > 0.15 * e.population || n.forces.power * 4 > this.military.power(e))) return { ok: false, why: 'Too big to annex: only countries much smaller and weaker than you.' };
     if (n.puppet && goal === 'regime') return { ok: false, why: 'Their government already answers to you.' };
@@ -134,17 +143,20 @@ export const WarMethods = {
     const check = this.warGoalCheck(iso, goal);
     const n = this.diplomacy.nations[iso];
     const proj = projection(n.distance, n.neighbor, this.military.reach());
+    const amph = this.isAmphibious('player', iso, goal);
     const allies = this.likelyDefenders(iso);
     const exp = allies.filter((x) => x.p >= 0.5).map((x) => ({ power: x.n.forces.power }));
     const est = estimate(() => {
       const w = new War({ id: 0, attacker: 'player', defender: iso, goal, commit, month: 0, commander: commanderId });
+      w.amphibious = amph;
       w.allies.defender = exp;
       const a = { power: this.military.power(this.economy), troops: this.military.troops, general: this.military.general(commanderId), support: this.military.commands, doctrine: this.military.doctrine };
       const b = { power: n.forces.power, troops: n.forces.troops, general: null, support: null, nuclear: n.forces.nuclear };
       return { w, a, b, proj, limit: 48 };
     });
-    const cost = this.monthlyWarCost({ attacker: 'player', goal, commit, commander: commanderId });
-    return { ...check, ...est, proj, allies, cost, vote: WAR_GOALS[goal].vote, votes: WAR_GOALS[goal].vote ? this.warVoteEstimate(iso, goal) : null };
+    const cost = this.monthlyWarCost({ attacker: 'player', goal, commit, commander: commanderId, amphibious: amph });
+    const air = amph ? airEdge({ power: this.military.power(this.economy), support: this.military.commands, doctrine: this.military.doctrine }, { power: n.forces.power }, proj) : null;
+    return { ...check, ...est, proj, allies, cost, amphibious: amph, airEdge: air, vote: WAR_GOALS[goal].vote, votes: WAR_GOALS[goal].vote ? this.warVoteEstimate(iso, goal) : null };
   },
   committedTroops(w) {
     const goal = WAR_GOALS[w.goal];
@@ -155,7 +167,7 @@ export const WarMethods = {
   monthlyWarCost(w) {
     const perHead = this.economy.gdp / this.economy.population;
     const g = this.military.general(w.commander);
-    return this.committedTroops(w) * (2.5 * perHead / 12) * (w.attacker === 'player' ? 1 : 0.6) * traitMul(g, 'cost');
+    return this.committedTroops(w) * (2.5 * perHead / 12) * (w.attacker === 'player' ? 1 : 0.6) * traitMul(g, 'cost') * (w.amphibious ? 1.3 : 1); // ships and landing craft
   },
 
   // ---------- Declaring war ----------

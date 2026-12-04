@@ -19,9 +19,11 @@ import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEF
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
-const SECONDS_PER_MONTH = 6; // at normal speed; fast is 3x, fastest 8x
+const SECONDS_PER_MONTH = 10; // at normal speed; fast is 3x, fastest 8x
 
-export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent', events: 'normal', cycles: true, world: 'realism', newsPause: false };
+export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent', events: 'normal', cycles: true, world: 'realism',
+  // Which kinds of news stop the clock (decisions always do).
+  pauseFor: { votes: false, elections: false, war: false, intel: false, other: false } };
 
 let game = null;
 let speed = 1;
@@ -74,6 +76,7 @@ export function showSetup(country, onStart) {
       ${worldSetting(true)}
       ${bankSetting(true)}
       ${eventSetting()}
+      ${newsSetting()}
       ${cycleSetting(true)}
       ${ousterSetting()}
       <div class="modal-actions">
@@ -83,6 +86,7 @@ export function showSetup(country, onStart) {
     root.querySelectorAll('[data-party]').forEach((b) => b.addEventListener('click', () => { party = b.dataset.party; render(); }));
     bindOusterSetting(root);
     bindEventSetting(root);
+    bindNewsSetting(root);
     root.querySelector('input[name="cycles"]')?.addEventListener('change', (ev) => { settings.cycles = ev.target.checked; });
     root.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener('change', () => { settings.mode = r.value; render(); }));
     root.querySelectorAll('input[name="bank"]').forEach((r) => r.addEventListener('change', () => { settings.bank = r.value; render(); }));
@@ -135,12 +139,40 @@ function bankSetting(editable) {
     </div>`;
 }
 
+const NEWS_KINDS = {
+  votes: { label: 'Vote results', blurb: 'Bills, treaties, the budget, war votes' },
+  elections: { label: 'Election results', blurb: 'The legislature and your own re-election' },
+  war: { label: 'War news', blurb: 'Victories, defeats and ceasefires' },
+  intel: { label: 'Intelligence reports', blurb: 'Operations that succeed or are exposed' },
+  other: { label: 'Other news', blurb: 'Scandals, referendums, bloc talks and the rest' },
+};
+function newsKind(p) {
+  if (p.type === 'vote') return 'votes';
+  if (p.type === 'election' || p.type === 'leaderElection') return 'elections';
+  if (/^Operation /.test(p.title || '')) return 'intel';
+  if (/^(Victory|Defeat|Ceasefire|Peace)$/.test(p.title || '')) return 'war';
+  return 'other';
+}
 function newsSetting() {
+  const all = Object.keys(NEWS_KINDS).every((k) => settings.pauseFor[k]);
   return `
     <div class="setting">
-      <div class="setting-label">News</div>
-      <label class="radio"><input type="checkbox" name="newsPause" ${settings.newsPause ? 'checked' : ''}/> <b>Pause for every piece of news</b> <span class="muted small">Off: vote results, election results and reports slide in as cards while the game keeps going; only decisions stop the clock. Tap a card to read it in full.</span></label>
+      <div class="setting-label">Pause the game for news</div>
+      <div class="muted small">Decisions (budgets, bills on your desk, events, crises) always pause the game. Unticked news slides in as a card while time keeps going; tap a card to read it in full.</div>
+      <label class="radio"><input type="checkbox" data-news="all" ${all ? 'checked' : ''}/> <b>Every piece of news</b></label>
+      ${Object.entries(NEWS_KINDS).map(([k, o]) => `
+        <label class="radio sub"><input type="checkbox" data-news="${k}" ${settings.pauseFor[k] ? 'checked' : ''}/> <b>${o.label}</b> <span class="muted small">${o.blurb}</span></label>`).join('')}
     </div>`;
+}
+function bindNewsSetting(root) {
+  const boxes = [...root.querySelectorAll('input[data-news]')];
+  const sync = () => { boxes.find((b) => b.dataset.news === 'all').checked = Object.keys(NEWS_KINDS).every((k) => settings.pauseFor[k]); };
+  for (const b of boxes) b.addEventListener('change', () => {
+    if (b.dataset.news === 'all') {
+      for (const k of Object.keys(NEWS_KINDS)) settings.pauseFor[k] = b.checked;
+      for (const x of boxes) x.checked = b.checked;
+    } else { settings.pauseFor[b.dataset.news] = b.checked; sync(); }
+  });
 }
 function eventSetting() {
   return `
@@ -201,7 +233,7 @@ function showSettings() {
     <div class="modal-actions"><button class="primary" data-act="close">Done</button></div>`);
   bindOusterSetting(root);
   bindEventSetting(root);
-  root.querySelector('input[name="newsPause"]').addEventListener('change', (ev) => { settings.newsPause = ev.target.checked; });
+  bindNewsSetting(root);
   root.querySelector('[data-act="close"]').addEventListener('click', () => { closeModal(); setSpeed(prev || 1); });
 }
 
@@ -268,9 +300,10 @@ function showDay() {
 // ---------- News cards ----------
 const PASSIVE = new Set(['vote', 'election', 'info']);
 function isPassive(p) {
-  if (p.expanded || p.urgent || settings.newsPause) return false;
-  if (p.type === 'leaderElection') return p.won;
-  return PASSIVE.has(p.type);
+  if (p.expanded || p.urgent) return false;
+  if (p.type === 'leaderElection' && !p.won) return false;
+  if (!PASSIVE.has(p.type) && p.type !== 'leaderElection') return false;
+  return !settings.pauseFor[newsKind(p)];
 }
 const GOOD_NEWS = /Victory|succeeded|survived|Yes wins|Ready to join|confirmed|authorised/;
 const BAD_NEWS = /Defeat|exposed|Scandal|No wins|rejected/;
@@ -923,6 +956,7 @@ function renderBudget() {
     ${e.industryCost ? row('Farm subsidies & industrial policy', `${money(e.industryCost)}/yr`) : ''}
     ${e.blocDues ? row('Net payments to shared bloc budgets', `${money(e.blocDues)}/yr`) : ''}
     ${row('Intelligence agency', `${money(e.agencyCost)}/yr`)}
+    ${g.eventSpend?.year === year && g.eventSpend.total ? row('One-off spending from your decisions this year', `${g.eventSpend.total < 0 ? '−' : ''}${money(Math.abs(g.eventSpend.total))} <span class="muted">(on the debt)</span>`) : ''}
     ${row('Interest on the debt', `${money(e.interest)}/yr`)}
     ${row('<b>Total spending</b>', `<b>${money(e.spending, 2)}/yr</b>`)}
     ${healthShort ? `<div class="note bad">Healthcare is underfunded for a ${POLICY.healthcare.levels[e.policy.healthcare].toLowerCase()} system (needs about ${pct(e.healthNeed, 2)} of GDP). Voters notice.</div>` : ''}
@@ -1784,6 +1818,9 @@ export function campaignPlanner(iso) {
         <div class="section">Your generals' forecast</div>
         ${plan.ok ? `
           ${(() => { const fuzz = Math.max(0, (45 - n.intel) / 2); const c = plan.chance * 100; return fuzz > 3 ? row('Chance of success', `<b class="${chanceCls}">${Math.max(0, Math.round((c - fuzz) / 5) * 5)}–${Math.min(100, Math.round((c + fuzz) / 5) * 5)}%</b> <span class="muted small">(little intelligence)</span>`) : row('Chance of success', `<b class="${chanceCls}">${Math.round(c)}%</b>`); })()}
+          ${plan.amphibious ? `<div class="box"><div class="box-title">⚓ Landing from the sea</div>
+            ${row('Air superiority', `<b class="${plan.airEdge >= 0.7 ? 'good' : plan.airEdge >= 0.35 ? 'warn' : 'bad'}">${plan.airEdge >= 0.85 ? 'Total' : plan.airEdge >= 0.6 ? 'Strong' : plan.airEdge >= 0.35 ? 'Contested' : 'Weak'}</b> <span class="muted small">(${Math.round(plan.airEdge * 100)}%)</span>`)}
+            <div class="muted small">You don't border them, so your troops must land on their beaches. Until a beachhead is secure the attack is much weaker and losses run high; supplying by sea also costs about 30% more. Strong air power${mil.commands.air ? '' : ' (and an air force commander)'} offsets most of it${mil.commands.navy ? '' : '; a navy commander helps too'}.</div></div>` : ''}
           ${row('Expected length', `about ${Math.max(1, Math.round(plan.months))} months`)}
           ${row('Your soldiers killed', `about ${num(plan.mine)}`)}
           ${row('Enemy soldiers killed', `about ${num(plan.theirs)}`)}
