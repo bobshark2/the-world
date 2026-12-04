@@ -1673,15 +1673,16 @@ function launchHtml(g, iso, chosen) {
   const d = g.diplomacy;
   const opts = g.stagingOptions(iso);
   const shown = opts.slice(0, 6);
-  if (!shown.includes(opts.find((o) => o.from === chosen.from))) shown.push(opts.find((o) => o.from === chosen.from));
-  const name = (o) => (o.from ? `Base in ${esc(d.nations[o.from]?.name ?? o.from)}` : 'Home');
-  const best = opts.find((o) => o.from === chosen.from);
-  return `<div class="box"><div class="box-title">🎯 Where you attack from: ${best.from ? esc(d.nations[best.from].name) : 'home'}</div>
+  const best = opts.find((o) => o.key === chosen.key);
+  if (!shown.includes(best)) shown.push(best);
+  const name = (o) => (o.outpost ? esc(o.outpost) : o.from ? `Base in ${esc(d.nations[o.from]?.name ?? o.from)}` : 'Home');
+  const where = best.outpost ? esc(best.outpost) : best.from ? esc(d.nations[best.from].name) : 'home';
+  return `<div class="box"><div class="box-title">🎯 Where you attack from: ${where}</div>
     <div class="launch-list">${shown.map((o) => `<div class="launch ${o === best ? 'on' : o.ok ? '' : 'off'}">
-      <span>${o === best ? '★ ' : ''}${name(o)}${o.overland ? ' <span class="muted small">(next door)</span>' : ''}<br><span class="muted small">${esc(o === best ? (o.from ? `${o.why}. ${o.overland ? 'Troops march in overland.' : 'Closest usable launch point.'}` : (g.military.abroad.length ? 'No closer base can be used.' : 'You have no bases abroad.')) : o.ok ? 'Usable, but farther' : o.why)}</span></span>
+      <span>${o === best ? '★ ' : ''}${name(o)}${o.overland ? ' <span class="muted small">(next door)</span>' : ''}<br><span class="muted small">${esc(o === best ? (o.key !== 'home' ? `${o.why}. ${o.overland ? 'Troops march in overland.' : 'Best usable launch point.'}` : (opts.length > 1 ? 'No closer launch point can be used.' : 'You have no bases or land abroad.')) : o.ok ? `${o.outpost ? 'Your land · ' : ''}${o.proj < best.proj ? 'usable, but less of your force arrives' : 'usable'}` : o.why)}</span></span>
       <span class="small">${num(o.km)} km · ${Math.round(o.proj * 100)}%</span></div>`).join('')}</div>
-    ${opts.length > shown.length ? `<div class="muted small">${opts.length - shown.length} farther bases not shown.</div>` : ''}
-    <div class="muted small">% = share of your force that arrives. Hosts won't let you attack a country they are on good terms with or allied to; against one they merely don't mind, only close friends agree.</div></div>`;
+    ${opts.length > shown.length ? `<div class="muted small">${opts.length - shown.length} farther launch points not shown.</div>` : ''}
+    <div class="muted small">% = share of your force that arrives. Your own territories need no permission. Hosts won't let you attack a country they are on good terms with or allied to; against one they merely don't mind, only close friends agree.</div></div>`;
 }
 function abroadDialog() {
   const g = game;
@@ -1855,8 +1856,8 @@ export function campaignPlanner(iso) {
         ${row('Their strength', `${n.forces.power.toFixed(0)} <span class="muted small">(yours ${mil.power(g.economy).toFixed(0)})</span>`)}
         ${row('Their troops', num(n.forces.troops))}
         ${row('Relations', relSpan(n.relation))}
-        ${row('Distance', n.neighbor ? 'Neighbour' : plan.stage.from
-          ? `${num(plan.stage.km)} km from your base in ${esc(d.nations[plan.stage.from].name)}${plan.stage.overland ? ' (next door)' : ''} · ${Math.round(plan.proj * 100)}% of your force arrives`
+        ${row('Distance', n.neighbor ? 'Neighbour' : plan.stage.key !== 'home'
+          ? `${num(plan.stage.km)} km from ${plan.stage.outpost ? esc(plan.stage.outpost) : `your base in ${esc(d.nations[plan.stage.from].name)}`}${plan.stage.overland ? ' (next door)' : ''} · ${Math.round(plan.proj * 100)}% of your force arrives`
           : `${num(n.distance)} km from home · ${Math.round(plan.proj * 100)}% of your force arrives`)}
         ${!n.neighbor ? launchHtml(g, st.iso, plan.stage) : ''}
         <div class="section">War goal</div>

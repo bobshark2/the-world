@@ -141,6 +141,16 @@ export const WarMethods = {
     const n = d.nations[iso];
     const r = this.military.reach();
     const out = [{ from: null, km: n.distance, proj: projection(n.distance, n.neighbor, r), overland: n.neighbor, ok: true, why: n.neighbor ? 'You share a border' : '' }];
+    // Your own land overseas: no host to ask. Small islands can't stage a whole army, though.
+    const me = this.country.stats.iso3;
+    for (const o of d.outposts(me)) {
+      if (o.iso === iso) continue;
+      if (o.iso && this.annexed?.[o.iso]) continue;
+      const near = o.n.includes(iso);
+      const km = d.distanceFrom(o.c, iso);
+      const proj = near ? 0.9 : Math.min(0.8, 0.95 * projection(km, false, r));
+      out.push({ from: null, outpost: o.name, km, proj, overland: near, ok: true, why: `Your ${o.kind === 'territory' ? 'territory' : 'own land'}: no permission needed${!near && proj >= 0.8 ? ' (too small to stage a whole army: 80% at most)' : ''}` });
+    }
     for (const b of this.military.abroad) {
       if (b.iso === iso) continue;
       const near = d.neighbours(b.iso, iso);
@@ -151,6 +161,7 @@ export const WarMethods = {
       const ready = b.ready <= this.month;
       out.push({ from: b.iso, km, proj, overland: near, ok: perm.ok && ready, why: !ready ? `Not ready until ${b.ready - this.month} more month${b.ready - this.month === 1 ? '' : 's'}` : perm.why });
     }
+    for (const o of out) o.key = o.outpost ? `o:${o.outpost}` : o.from || 'home';
     return out.sort((a, b) => a.km - b.km);
   },
   /** Where a campaign against this country would be launched from: the best usable option. */
