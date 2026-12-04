@@ -21,6 +21,7 @@ import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
 import { serialize, deserialize, hasOpenDecision } from './save.js';
 import { programCosts, PROGRAM_LABELS, REVENUE_LABELS } from './programs.js';
+import { forecastBill } from './forecast.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1338,6 +1339,7 @@ function renderPolicySummary() {
     <div class="box-title">Draft: <span class="bill-name">${esc(billName(changes, g.policy, g.date.getUTCFullYear()))}</span> · ${n} change${n === 1 ? '' : 's'}</div>
     <ul class="draft-list">${Object.entries(changes).map(([k, v]) => `<li><button class="link" data-pgroup-go="${POLICY[k].group}">${POLICY_GROUPS[POLICY[k].group].icon} ${esc(POLICY[k].label)}</button>: ${esc(formatPolicy(k, g.policy[k]))} → <b>${esc(formatPolicy(k, v))}</b> <button class="link" data-reset="${k}" title="Undo this change">↺</button></li>`).join('')}</ul>
     ${whipBar(w)}
+    <div id="forecast">${forecastHtml(g, changes)}</div>
     <div class="btns">
       <button class="primary" data-act="introduce" ${bill ? 'disabled title="A bill is already being debated"' : ''}>Introduce bill</button>
       ${decreeable ? `<button class="secondary" data-act="decree" ${canDecree ? '' : 'disabled'} title="Change one tax by up to ${DECREE_LIMIT} points without a vote. Annoys legislators.">Executive order (${COSTS.decree}⚡)</button>` : ''}
@@ -1349,6 +1351,42 @@ function renderPolicySummary() {
   box.querySelector('[data-act="clear"]').onclick = () => { draft = {}; renderPolicy(); };
   box.querySelectorAll('[data-pgroup-go]').forEach((b) => b.addEventListener('click', () => { policyGroup = b.dataset.pgroupGo; renderPolicy(); }));
   bindResets(box);
+}
+
+// ---- Bill forecast: a year ahead with and without the draft (computed off the live game, a moment after the last change) ----
+let forecastCache = { key: null, fc: null };
+let forecastTimer = null;
+function forecastHtml(g, changes) {
+  const key = `${g.month}|${JSON.stringify(changes)}`;
+  if (forecastCache.key !== key) {
+    clearTimeout(forecastTimer);
+    forecastTimer = setTimeout(() => {
+      if (!game || game !== g) return;
+      forecastCache = { key, fc: forecastBill(g, changes) };
+      const el = $('forecast');
+      if (el) el.innerHTML = forecastHtml(g, changes);
+    }, 250);
+    return '<div class="forecast muted small">Forecasting the next 12 months…</div>';
+  }
+  const fc = forecastCache.fc;
+  const sgn = (v, d = 1) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(d)}`;
+  const tone = (v, goodUp) => (Math.abs(v) < 0.05 ? '' : (v > 0) === goodUp ? 'good' : 'bad');
+  const rng = (x, d = 1, unit = '') => (x.lo.toFixed(d) === x.hi.toFixed(d) ? `${x.mid.toFixed(d)}${unit}` : `${x.lo.toFixed(d)}–${x.hi.toFixed(d)}${unit}`);
+  const item = (label, x, goodUp, unit, d = 1) => `<div class="fc-item"><span class="muted">${label}</span> <b>${rng(x, d, unit)}</b> <span class="${tone(x.change.mid, goodUp)}">(${sgn(x.change.mid, d)})</span></div>`;
+  const bal = fc.balance;
+  const crimeMatters = Math.abs(fc.crime.change.mid) >= 0.5;
+  return `<div class="forecast">
+    <div class="fc-title">In 12 months <span class="muted">(change vs no bill)</span></div>
+    <div class="fc-grid">
+      ${item(bal.mid < 0 ? 'Deficit' : 'Surplus', { ...bal, lo: Math.abs(bal.hi), hi: Math.abs(bal.lo), mid: Math.abs(bal.mid), change: { mid: bal.change.mid * (bal.mid < 0 ? -1 : 1) } }, bal.mid >= 0, '% GDP')}
+      ${item('Debt', fc.debtPct, false, '% GDP', 0)}
+      ${item('Inflation', fc.inflation, false, '%')}
+      ${item('Unemployment', fc.unemployment, false, '%')}
+      ${item('Approval', fc.approval, true, '%', 0)}
+      ${crimeMatters ? item('Crime', fc.crime, false, '', 0) : ''}
+    </div>
+    <div class="muted small fc-advisor">🧐 ${esc(g.advisorTake(fc, changes))}</div>
+  </div>`;
 }
 
 // ---- Legislature tab ----

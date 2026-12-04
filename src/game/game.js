@@ -889,6 +889,27 @@ export class Game {
     }
   }
 
+  /**
+   * The advisor's one-line view of a bill forecast. Their read leans one way or the other by a fixed,
+   * bill-specific amount (no random draw), so it can be a little off — but it doesn't change on a second look.
+   */
+  advisorTake(fc, changes) {
+    const who = this.advisor.name.split(' ')[0];
+    let h = 7;
+    for (const c of JSON.stringify(changes)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const lean = 0.7 + (h % 61) / 100; // 0.7–1.3: over- or under-states the effect
+    const d = { balance: fc.balance.change.mid * lean, inflation: fc.inflation.change.mid * lean, unemployment: fc.unemployment.change.mid * lean, approval: fc.approval.change.mid * lean };
+    const pts = (v) => Math.abs(v).toFixed(1);
+    const lines = [];
+    if (Math.abs(d.balance) >= 0.3) lines.push(d.balance < 0 ? `this adds about ${pts(d.balance)}% of GDP a year to borrowing` : `this should cut borrowing by about ${pts(d.balance)}% of GDP a year`);
+    if (Math.abs(d.inflation) >= 0.3) lines.push(d.inflation > 0 ? `prices would run about ${pts(d.inflation)} points hotter` : `it should take some heat out of prices`);
+    if (Math.abs(d.unemployment) >= 0.2) lines.push(d.unemployment > 0 ? `I'd expect about ${pts(d.unemployment)} points more unemployment` : `it should create jobs`);
+    if (!lines.length) return `${who}: "Hard to see this moving the big numbers much in a year."`;
+    const mood = d.approval >= 2 ? ' Voters will like it, at first.' : d.approval <= -2 ? ' Voters won\'t thank you.' : '';
+    const said = lines.slice(0, 2).join(', and ');
+    return `${who}: "My guess: ${said}.${mood}"`;
+  }
+
   advisorWarning(kind) {
     const e = this.economy;
     const soc = e.society;
