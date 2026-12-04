@@ -7,12 +7,13 @@ import { lineChart } from './charts.js';
 import { expandSheet } from '../mobile.js';
 import { SEATS } from './legislature.js';
 import { GROUPS } from './society.js';
+import { FREQUENCY } from './events.js';
 import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
 const SECONDS_PER_MONTH = 2;
 
-export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent' };
+export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent', events: 'normal', cycles: true };
 
 let game = null;
 let speed = 1;
@@ -61,6 +62,8 @@ export function showSetup(country, onStart) {
       </div>
       ${modeSetting(true)}
       ${bankSetting(true)}
+      ${eventSetting()}
+      ${cycleSetting(true)}
       ${ousterSetting()}
       <div class="modal-actions">
         <button class="secondary" data-act="cancel">Back</button>
@@ -68,6 +71,8 @@ export function showSetup(country, onStart) {
       </div>`, { wide: true });
     root.querySelectorAll('[data-party]').forEach((b) => b.addEventListener('click', () => { party = b.dataset.party; render(); }));
     bindOusterSetting(root);
+    bindEventSetting(root);
+    root.querySelector('input[name="cycles"]')?.addEventListener('change', (ev) => { settings.cycles = ev.target.checked; });
     root.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener('change', () => { settings.mode = r.value; render(); }));
     root.querySelectorAll('input[name="bank"]').forEach((r) => r.addEventListener('change', () => { settings.bank = r.value; render(); }));
     root.querySelector('[data-act="cancel"]').addEventListener('click', () => {
@@ -105,6 +110,31 @@ function bankSetting(editable) {
     </div>`;
 }
 
+function eventSetting() {
+  return `
+    <div class="setting">
+      <div class="setting-label">Random events</div>
+      ${Object.entries(FREQUENCY).map(([k, o]) => `
+        <label class="radio"><input type="radio" name="events" value="${k}" ${settings.events === k ? 'checked' : ''}/> <b>${o.label}</b> <span class="muted small">${o.blurb}</span></label>`).join('')}
+      <div class="muted small">Disasters, strikes, scandals, media stories, oil shocks and more, each with a decision to make.</div>
+    </div>`;
+}
+function bindEventSetting(root) {
+  root.querySelectorAll('input[name="events"]').forEach((r) => r.addEventListener('change', () => {
+    settings.events = r.value;
+    if (game) game.log(`Random events: ${FREQUENCY[r.value].label}.`);
+  }));
+}
+function cycleSetting(editable) {
+  if (!editable) {
+    return `<div class="setting"><div class="setting-label">Booms and busts: ${game.economy.cycle.on ? 'On' : 'Off'}</div><div class="muted small">(Chosen when the game starts.)</div></div>`;
+  }
+  return `
+    <div class="setting">
+      <label class="radio"><input type="checkbox" name="cycles" ${settings.cycles ? 'checked' : ''}/> <b>Booms and busts</b> <span class="muted small">The economy swings through good and bad times on its own, and bubbles can burst into crashes.</span></label>
+    </div>`;
+}
+
 function ousterSetting() {
   return `
     <div class="setting">
@@ -131,9 +161,12 @@ function showSettings() {
     <h2>Settings</h2>
     ${modeSetting(false)}
     ${bankSetting(false)}
+    ${cycleSetting(false)}
+    ${eventSetting()}
     ${ousterSetting()}
     <div class="modal-actions"><button class="primary" data-act="close">Done</button></div>`);
   bindOusterSetting(root);
+  bindEventSetting(root);
   root.querySelector('[data-act="close"]').addEventListener('click', () => { closeModal(); setSpeed(prev || 1); });
 }
 
@@ -343,6 +376,8 @@ function renderEconomy() {
     ${lineChart(g.history, GROUPS.map((gr, i) => ({ key: `inc_${gr.key}`, label: gr.short, color: GROUP_COLORS[i] })), { unit: '' })}
     <div class="section">Home prices and rents (start = 100)</div>
     ${lineChart(g.history, [{ key: 'price', label: 'Home prices', color: '#ff9f6b' }, { key: 'rent', label: 'Rents', color: '#9bd0ff' }], { unit: '' })}
+    <div class="section">Stock market (start = 100)</div>
+    ${lineChart(g.history, [{ key: 'stocks', label: 'Stock index', color: '#5ec8c0' }], { unit: '' })}
     <div class="section">Home ownership</div>
     ${lineChart(g.history, [{ key: 'ownership', label: 'Ownership', color: '#7bd88f' }])}`;
   body.querySelectorAll('[data-lean]').forEach((b) => b.addEventListener('click', () => { g.leanOnBank(+b.dataset.lean); render(); }));
@@ -795,6 +830,20 @@ function showPrompt(p) {
         <button class="choice danger" data-c="default"><b>Default</b><span>Stop paying: lenders get back only half of what they're owed. Your debt halves, but you're rated D and cut off for 18 months, a recession follows and approval takes a big hit.</span></button>
       </div>`;
     wire = (root) => root.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { game.resolveDebtCrisis(b.dataset.c); done(); }));
+  } else if (p.type === 'event') {
+    html = `<h2 class="${p.tone === 'bad' ? 'bad' : ''}">${p.icon ? `${p.icon} ` : ''}${esc(p.title)}</h2>
+      <p>${esc(p.text)}</p>
+      <div class="choices">${p.choices.map((c, i) => `<button class="choice" data-i="${i}"><b>${esc(c.label)}</b></button>`).join('')}</div>`;
+    wire = (root) => root.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => {
+      const choice = p.choices[+b.dataset.i];
+      const outcome = game.chooseEvent(p, +b.dataset.i);
+      const card = root.querySelector('.modal-card');
+      card.innerHTML = `<h2>${p.icon ? `${p.icon} ` : ''}${esc(p.title)}</h2>
+        <p class="muted small">You chose: ${esc(choice.label)}</p>
+        <p>${esc(outcome || 'Done.')}</p>
+        <div class="modal-actions"><button class="primary" data-act="ok">Continue</button></div>`;
+      card.querySelector('[data-act="ok"]').addEventListener('click', done);
+    }));
   } else if (p.type === 'nominate') {
     const n = game.nomination;
     const options = [...n.candidates];

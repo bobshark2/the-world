@@ -1,0 +1,589 @@
+// Random events: decisions that pop up as the years go by.
+//
+// Each event has a weight (how likely it is right now, often depending on the state of the country)
+// and builds a prompt with choices. Choices never say what they will do; the result is told afterwards.
+// A choice's `run(g)` applies its effects and returns the outcome text.
+import { PARTIES, PARTY, partyBase } from './policies.js';
+import { money } from '../format.js';
+
+const rand = Math.random;
+const pickOne = (list) => list[Math.floor(rand() * list.length)];
+
+export const FREQUENCY = {
+  calm: { label: 'Calm', blurb: 'A decision every 9 months or so.', months: 9 },
+  normal: { label: 'Normal', blurb: 'A decision every 5 months or so.', months: 5 },
+  chaotic: { label: 'Chaotic', blurb: 'Something happens every few months.', months: 3 },
+};
+
+// ---------- Where natural disasters strike ----------
+const HAZARDS = {
+  earthquake: ['JPN', 'CHL', 'PER', 'ECU', 'MEX', 'GTM', 'SLV', 'CRI', 'COL', 'IDN', 'PHL', 'TUR', 'IRN', 'NPL', 'PAK', 'AFG', 'ITA', 'GRC', 'NZL', 'CHN', 'TWN', 'USA', 'HTI', 'MMR', 'ALB', 'MAR', 'DZA', 'IND', 'PNG'],
+  storm: ['USA', 'MEX', 'CUB', 'DOM', 'HTI', 'JAM', 'BHS', 'HND', 'NIC', 'BLZ', 'PRI', 'PHL', 'JPN', 'CHN', 'TWN', 'VNM', 'KOR', 'BGD', 'IND', 'MMR', 'AUS', 'MDG', 'MOZ', 'FJI', 'VUT', 'OMN', 'LKA'],
+  flood: ['BGD', 'IND', 'PAK', 'CHN', 'VNM', 'THA', 'MMR', 'KHM', 'LAO', 'NGA', 'NER', 'SDN', 'SSD', 'DEU', 'GBR', 'FRA', 'ITA', 'BRA', 'IDN', 'MYS', 'PHL', 'KEN', 'SOM', 'ETH', 'COL', 'PER', 'AUS', 'ZAF', 'ROU', 'POL', 'CZE', 'AUT', 'BEL', 'NLD', 'ESP', 'LBY', 'AFG', 'NPL'],
+  wildfire: ['AUS', 'USA', 'CAN', 'GRC', 'PRT', 'ESP', 'RUS', 'CHL', 'TUR', 'ITA', 'FRA', 'BRA', 'BOL', 'ARG', 'ISR', 'DZA'],
+  drought: ['ETH', 'SOM', 'KEN', 'SDN', 'SSD', 'NER', 'MLI', 'TCD', 'BFA', 'MRT', 'SEN', 'NGA', 'ZAF', 'ZWE', 'ZMB', 'MWI', 'MOZ', 'MDG', 'NAM', 'BWA', 'AGO', 'MAR', 'DZA', 'TUN', 'EGY', 'SYR', 'IRQ', 'IRN', 'AFG', 'PAK', 'IND', 'AUS', 'BRA', 'MEX', 'ESP', 'USA', 'ARG', 'CHL'],
+  heatwave: ['IND', 'PAK', 'ESP', 'ITA', 'GRC', 'PRT', 'FRA', 'USA', 'MEX', 'EGY', 'IRQ', 'IRN', 'SAU', 'ARE', 'KWT', 'CHN', 'JPN', 'BGD', 'TUR'],
+};
+const has = (type, iso3) => HAZARDS[type].includes(iso3);
+
+function stormName(stats) {
+  if (['Eastern Asia', 'South-Eastern Asia'].includes(stats.subregion)) return 'typhoon';
+  if (['Southern Asia', 'Australia and New Zealand', 'Melanesia', 'Eastern Africa', 'Western Asia'].includes(stats.subregion)) return 'cyclone';
+  return 'hurricane';
+}
+
+const OIL_EXPORTERS = ['SAU', 'RUS', 'NOR', 'CAN', 'ARE', 'IRQ', 'IRN', 'KWT', 'NGA', 'AGO', 'VEN', 'KAZ', 'QAT', 'DZA', 'LBY', 'OMN', 'AZE', 'BRN', 'GAB', 'COG', 'GNQ', 'TTO', 'ECU', 'USA', 'BHR', 'TKM', 'SSD', 'GUY', 'COL', 'BRA', 'MEX'];
+
+// ---------- Small helpers that events use ----------
+export const helpers = {
+  /** One-off government spending, as % of GDP (adds to the debt). */
+  spend(g, pct) { g.economy.debt += (pct / 100) * g.economy.gdp; },
+  /** Temporary change to yearly growth, in percentage points, for some months. */
+  growth(g, pts, months) { g.economy.growthShocks.push({ size: pts / 100, monthsLeft: months }); },
+  /** Temporary push to inflation, in points, for some months. */
+  prices(g, pts, months) { g.economy.shocks.push({ size: pts, monthsLeft: months }); },
+  /** Approval nudges for income groups (fade over a few months). */
+  mood(g, by) { for (const [k, v] of Object.entries(by)) g.economy.groupBoost[k] += v; },
+  /** Everyone's approval (a negative scandal is a boost). */
+  scandal(g, pts) { g.economy.addScandal(pts); },
+  /** Change relationships with every legislator whose party is of these types. */
+  relate(g, bases, delta) {
+    for (const m of g.members) if (bases.includes(partyBase(m.party))) m.relationship = Math.max(-1, Math.min(1, m.relationship + delta));
+  },
+  confidence(g, d) { if (g.economy.cycle.on) g.economy.cycle.x += d; },
+  popularity(g, id, factor) {
+    g.basePopularity[id] *= factor;
+    const t = Object.values(g.basePopularity).reduce((a, v) => a + v, 0);
+    for (const k in g.basePopularity) g.basePopularity[k] /= t;
+  },
+  followUp(g, id, months, data = {}) { g.eventState.followUps.push({ id, at: g.month + months, data }); },
+};
+const H = helpers;
+
+const biggestOpposition = (g) => PARTIES.filter((p) => p.id !== g.leaderParty).sort((a, b) => g.basePopularity[b.id] - g.basePopularity[a.id])[0];
+
+// ---------- Event definitions ----------
+// weight(g) → relative chance right now (0 = can't happen). cooldown: months before it can repeat.
+export const EVENTS = {
+  // ----- Natural disasters, by real region -----
+  disaster: {
+    cooldown: 10,
+    weight: (g) => Object.keys(HAZARDS).filter((t) => has(t, g.country.stats.iso3)).length * 0.22,
+    make(g) {
+      const iso = g.country.stats.iso3;
+      const type = pickOne(Object.keys(HAZARDS).filter((t) => has(t, iso)));
+      const severity = 0.3 + rand() * 1.2; // % of GDP in damage
+      const storm = stormName(g.country.stats);
+      const what = {
+        earthquake: { icon: '🌋', title: 'Earthquake', text: 'A powerful earthquake has struck. Buildings and roads have collapsed and thousands are homeless.' },
+        storm: { icon: '🌀', title: `A ${storm} makes landfall`, text: `A major ${storm} has torn through coastal areas, flooding towns and knocking out power.` },
+        flood: { icon: '🌊', title: 'Severe flooding', text: 'Days of heavy rain have flooded rivers. Whole neighbourhoods are under water and farmland is ruined.' },
+        wildfire: { icon: '🔥', title: 'Wildfires', text: 'Wildfires are burning out of control. Towns have been evacuated and smoke covers the region.' },
+        drought: { icon: '🏜️', title: 'Drought', text: 'The rains have failed. Crops are dying, reservoirs are low and food prices are climbing.' },
+        heatwave: { icon: '🌡️', title: 'Deadly heatwave', text: 'A record heatwave is straining hospitals and the power grid.' },
+      }[type];
+      const damage = (severity / 100) * g.economy.gdp;
+      H.growth(g, -severity * 1.5, 4);
+      if (type === 'drought') H.prices(g, severity, 9);
+      const rich = g.gdpPerPerson > 20000;
+      return {
+        ...what,
+        text: `${what.text} Early estimates put the damage at ${money(damage)}.`,
+        choices: [
+          { label: 'Launch a major rebuilding program', run: () => { H.spend(g, severity * 1.2); H.growth(g, severity * 0.4, 12); H.mood(g, { low: 4, middle: 3, upper: 2, rich: 1 }); return 'Crews are rebuilding at speed. People feel the government has their back, but the bill is large.'; } },
+          { label: 'Provide targeted relief', run: () => { H.spend(g, severity * 0.5); H.mood(g, { low: 1, middle: 1, upper: 1, rich: 1 }); return 'Relief is reaching the worst-hit families. Rebuilding will take time.'; } },
+          { label: 'Appeal for international aid', run: () => { H.spend(g, severity * 0.2); if (rich) { H.scandal(g, 3); return 'Aid arrives, but critics ask why a country this rich needs help from abroad.'; } H.mood(g, { low: 2, middle: 1 }); return 'Other countries send aid and rescue teams. The response is praised.'; } },
+        ],
+      };
+    },
+  },
+
+  flu: {
+    cooldown: 12,
+    weight: () => 0.4,
+    make(g) {
+      return {
+        icon: '🤧', title: 'A harsh flu season',
+        text: 'This winter\'s flu is hitting harder than usual. Doctors\' offices are packed and hospital beds are filling up.',
+        choices: [
+          { label: 'Run a free vaccination campaign', run: () => { H.spend(g, 0.05); H.mood(g, { low: 1, middle: 1, upper: 1, rich: 0 }); return 'Clinics vaccinate millions. The season eases off.'; } },
+          { label: 'Give hospitals emergency funding', run: () => { H.spend(g, 0.08); return 'Hospitals add beds and staff and get through the peak.'; } },
+          { label: 'Advise people to take care', run: () => { if (rand() < 0.4) { H.followUp(g, 'hospitalsStrained', 1); return 'Officials urge hand-washing and staying home when sick.'; } return 'Officials urge hand-washing and staying home when sick. The season passes.'; } },
+        ],
+      };
+    },
+  },
+  hospitalsStrained: {
+    followUpOnly: true,
+    make(g) {
+      return {
+        icon: '🏥', title: 'Hospitals overwhelmed',
+        text: 'The flu has kept spreading. Emergency rooms are turning people away and the opposition says you did nothing.',
+        choices: [
+          { label: 'Send emergency funds now', run: () => { H.spend(g, 0.12); H.scandal(g, 1); return 'Money reaches hospitals, late but in time for the worst of it.'; } },
+          { label: 'Hold steady', run: () => { H.scandal(g, 4); return 'The crisis passes, but the images of crowded corridors stick.'; } },
+        ],
+      };
+    },
+  },
+
+  // ----- The economy -----
+  oilSpike: {
+    cooldown: 24,
+    weight: () => 0.35,
+    make(g) {
+      const exporter = OIL_EXPORTERS.includes(g.country.stats.iso3);
+      if (exporter) {
+        return {
+          icon: '🛢️', title: 'Oil prices soar',
+          text: 'Global oil prices have jumped. As an oil producer, your country is earning far more than expected.',
+          choices: [
+            { label: 'Save the windfall', run: () => { H.spend(g, -1.5); return 'The extra money goes into paying down debt.'; } },
+            { label: 'Spend it on public services', run: () => { H.spend(g, -0.5); H.mood(g, { low: 3, middle: 3, upper: 2, rich: 1 }); return 'Schools and hospitals get a cash injection. Voters like it.'; } },
+            { label: 'Cut taxes for a year', run: () => { H.spend(g, -0.3); H.mood(g, { low: 1, middle: 3, upper: 3, rich: 3 }); H.confidence(g, 0.1); return 'A one-year tax cut puts money in people\'s pockets.'; } },
+          ],
+        };
+      }
+      H.prices(g, 2.5, 9);
+      H.mood(g, { low: -2, middle: -1 });
+      return {
+        icon: '⛽', title: 'Oil prices soar',
+        text: 'Global oil prices have jumped. Fuel and heating costs are rising fast and people are angry at the pump.',
+        choices: [
+          { label: 'Temporarily cut fuel taxes', run: () => { H.spend(g, 0.3); H.prices(g, -1.2, 9); return 'Fuel taxes are cut for now. Prices at the pump ease a little.'; } },
+          { label: 'Give energy payments to low-income households', run: () => { H.spend(g, 0.25); H.mood(g, { low: 4 }); return 'Low-income households receive help with their bills.'; } },
+          { label: 'Let prices adjust', run: () => 'You say the market will settle. Drivers grumble.' },
+        ],
+      };
+    },
+  },
+  oilCrash: {
+    cooldown: 24,
+    weight: () => 0.25,
+    make(g) {
+      const exporter = OIL_EXPORTERS.includes(g.country.stats.iso3);
+      if (exporter) {
+        H.spend(g, 1.2);
+        H.growth(g, -1, 12);
+        return {
+          icon: '🛢️', title: 'Oil prices collapse',
+          text: 'Global oil prices have crashed. Your oil revenues have fallen sharply and energy companies are cutting jobs.',
+          choices: [
+            { label: 'Borrow to keep spending steady', run: () => { H.spend(g, 0.5); return 'Spending carries on as planned, financed by borrowing.'; } },
+            { label: 'Cut spending to match', run: () => { H.spend(g, -0.6); H.mood(g, { low: -3, middle: -2 }); H.growth(g, -0.5, 12); return 'Programs are trimmed to balance the books. It hurts.'; } },
+          ],
+        };
+      }
+      H.prices(g, -1, 9);
+      H.confidence(g, 0.1);
+      return {
+        icon: '⛽', title: 'Oil prices tumble',
+        text: 'Global oil prices have fallen sharply. Fuel is cheaper and businesses are relieved.',
+        choices: [
+          { label: 'Let consumers enjoy the savings', run: () => { H.mood(g, { low: 1, middle: 1 }); return 'Cheaper fuel gives households some breathing room.'; } },
+          { label: 'Raise fuel taxes while prices are low', run: () => { H.spend(g, -0.3); H.mood(g, { middle: -1 }); return 'Fuel taxes rise quietly. Pump prices are still lower than last year.'; } },
+        ],
+      };
+    },
+  },
+  globalSlowdown: {
+    cooldown: 36,
+    weight: () => 0.3,
+    make(g) {
+      H.confidence(g, -0.4);
+      H.growth(g, -0.8, 12);
+      return {
+        icon: '🌍', title: 'Global slowdown',
+        text: 'The world economy is slowing. Exports are falling and businesses are putting investment on hold.',
+        choices: [
+          { label: 'Announce a stimulus package', run: () => { H.spend(g, 1); H.growth(g, 0.8, 12); H.confidence(g, 0.15); return 'A stimulus package funds projects and tax rebates.'; } },
+          { label: 'Reassure markets in a speech', run: () => { H.confidence(g, 0.05); return 'You tell the country the fundamentals are strong.'; } },
+          { label: 'Hold steady', run: () => 'You decide to ride it out.' },
+        ],
+      };
+    },
+  },
+  techBoom: {
+    cooldown: 48,
+    weight: (g) => (g.gdpPerPerson > 15000 ? 0.25 : 0.08),
+    make(g) {
+      H.confidence(g, 0.25);
+      g.economy.stockShock *= 1.15;
+      return {
+        icon: '🚀', title: 'Tech boom',
+        text: 'Your tech sector is booming. Start-ups are raising record sums and share prices are soaring.',
+        choices: [
+          { label: 'Let it run', run: () => { g.economy.cycle.credit += 0.2; return 'Money keeps pouring in.'; } },
+          { label: 'Warn about speculation', run: () => { H.confidence(g, -0.05); return 'You warn that prices can fall as well as rise.'; } },
+          { label: 'Tax the windfall gains', run: () => { H.spend(g, -0.2); H.mood(g, { rich: -4, upper: -1, low: 1 }); return 'A one-off tax on soaring tech profits brings in money.'; } },
+        ],
+      };
+    },
+  },
+  companyThreat: {
+    cooldown: 18,
+    weight: (g) => 0.15 + (g.policy.corporate > g.start.corporate + 1 ? 0.6 : 0),
+    make(g) {
+      const name = pickOne(['a major carmaker', 'one of the largest banks', 'a big pharmaceutical company', 'a leading tech company', 'a global retailer', 'a major steelmaker']);
+      return {
+        icon: '🏢', title: 'A big company threatens to leave',
+        text: `The head of ${name} says taxes here are too high and threatens to move thousands of jobs abroad.`,
+        choices: [
+          { label: 'Offer them a tax deal', run: () => { H.spend(g, 0.1); H.relate(g, ['workers', 'green'], -0.05); return 'A deal is struck. The jobs stay; critics call it a giveaway.'; } },
+          { label: 'Call their bluff', run: () => { if (rand() < 0.5) { H.growth(g, -0.5, 12); H.mood(g, { middle: -2, low: -1 }); return 'They were serious: the company is moving jobs abroad.'; } return 'They back down. The jobs stay.'; } },
+          { label: 'Criticize them publicly', run: () => { H.mood(g, { low: 2, rich: -3 }); if (rand() < 0.6) { H.growth(g, -0.5, 12); return 'Your attack plays well with some voters, but the company leaves anyway.'; } return 'Your attack plays well with some voters, and the company quietly stays.'; } },
+        ],
+      };
+    },
+  },
+  discovery: {
+    cooldown: 120,
+    weight: () => 0.06,
+    make(g) {
+      const what = pickOne(['a large natural gas field', 'rich deposits of lithium', 'a major copper deposit', 'rare earth minerals']);
+      return {
+        icon: '⛏️', title: 'A major discovery',
+        text: `Geologists have found ${what}. Companies are already asking for licences.`,
+        choices: [
+          { label: 'Create a national wealth fund', run: () => { H.growth(g, 0.3, 60); H.mood(g, { low: 1, middle: 1 }); return 'Development begins slowly, with profits going into a national fund.'; } },
+          { label: 'Let private companies develop it fast', run: () => { H.growth(g, 0.6, 36); H.mood(g, { rich: 3, upper: 1 }); H.relate(g, ['green'], -0.2); return 'Mining companies move in quickly.'; } },
+          { label: 'Protect the land and leave it', run: () => { H.relate(g, ['green'], 0.25); H.mood(g, { rich: -2 }); return 'The area is protected. Environmental groups cheer.'; } },
+        ],
+      };
+    },
+  },
+
+  // ----- Society -----
+  strike: {
+    cooldown: 18,
+    weight: (g) => {
+      const e = g.economy;
+      const real = e.society.takeHome('low', e) / e.society.takeHome0.low;
+      return 0.15 + (real < 1 ? 0.8 : 0) + (e.inflation > e.start.inflation + 2 ? 0.4 : 0);
+    },
+    make(g) { return strikeEvent(g, false); },
+  },
+  strike2: { followUpOnly: true, make(g) { return strikeEvent(g, true); } },
+
+  lawProtest: {
+    cooldown: 8,
+    weight: (g) => (g.recentLaw && g.month - g.recentLaw.month <= 3 ? 0.9 : 0),
+    make(g) {
+      const law = g.recentLaw;
+      g.recentLaw = null;
+      return {
+        icon: '📣', title: 'Protests over a new law',
+        text: `Thousands have marched against the change to ${law.label.toLowerCase()} (${law.fromText} → ${law.toText}).`,
+        choices: [
+          { label: 'Stand firm', run: () => { H.scandal(g, 1); return 'You defend the change. The marches fade after a few weekends.'; } },
+          { label: 'Promise to review the law', run: () => { H.scandal(g, -1); g.capital = Math.max(0, g.capital - 5); return 'You promise a review. Protesters go home; supporters of the law are uneasy.'; } },
+          { label: 'Reverse the change', run: () => { g.revertLaw(law); g.capital = Math.max(0, g.capital - 10); H.scandal(g, 1); return `You reversed the change to ${law.label.toLowerCase()}. Critics call it a U-turn.`; } },
+        ],
+      };
+    },
+  },
+  housingProtest: {
+    cooldown: 18,
+    weight: (g) => {
+      const s = g.economy.society;
+      return (s.rent > s.rent0 * 1.15 ? 0.6 : 0) + (s.priceToIncome > s.priceToIncome0 * 1.15 ? 0.6 : 0);
+    },
+    make(g) {
+      return {
+        icon: '🏠', title: 'Housing protests',
+        text: 'Young people and renters are marching over the cost of housing. "We can\'t afford to live here," the banners say.',
+        choices: [
+          { label: 'Announce a public housing program', run: () => { H.spend(g, 0.4); g.economy.society.homes *= 1.005; H.mood(g, { low: 3, middle: 2 }); return 'A big public housing program is announced.'; } },
+          { label: 'Promise to act on rents', run: () => { H.mood(g, { low: 2 }); H.followUp(g, 'housingPromise', 12, { rentControl: g.policy.rentControl, zoning: g.policy.zoning }); return 'You promise action on rents within a year.'; } },
+          { label: 'Blame local councils', run: () => { if (rand() < 0.5) return 'The protesters turn their anger on local councils.'; H.scandal(g, 3); return 'Nobody believes it\'s someone else\'s fault.'; } },
+        ],
+      };
+    },
+  },
+  housingPromise: {
+    followUpOnly: true,
+    make(g, data) {
+      const kept = g.policy.rentControl > data.rentControl || g.policy.zoning > data.zoning;
+      if (kept) { H.mood(g, { low: 2, middle: 1 }); return null; }
+      return {
+        icon: '🏠', title: 'A broken housing promise',
+        text: 'A year ago you promised action on rents. Nothing has changed, and renters\' groups say you lied.',
+        choices: [
+          { label: 'Apologize', run: () => { H.scandal(g, 2); return 'You admit you haven\'t delivered yet.'; } },
+          { label: 'Insist progress is being made', run: () => { H.scandal(g, 3); H.mood(g, { low: -2 }); return 'Renters are not convinced.'; } },
+        ],
+      };
+    },
+  },
+  crime: {
+    cooldown: 18,
+    weight: (g) => 0.2 + (g.economy.unemployment > g.economy.start.unemployment + 1.5 ? 0.6 : 0),
+    make(g) {
+      return {
+        icon: '🚨', title: 'Crime wave',
+        text: 'A string of violent robberies has dominated the news. People say they no longer feel safe.',
+        choices: [
+          { label: 'Fund more police', run: () => { H.spend(g, 0.1); H.relate(g, ['national', 'liberty'], 0.1); H.mood(g, { upper: 2, rich: 2, middle: 1 }); return 'More officers are hired and put on the streets.'; } },
+          { label: 'Fund youth and job programs', run: () => { H.spend(g, 0.1); H.relate(g, ['workers', 'green'], 0.1); H.mood(g, { low: 2 }); return 'New programs aim at the causes of crime.'; } },
+          { label: 'Promise to get tough', run: () => { H.mood(g, { upper: 1, rich: 1, low: -1 }); return 'You promise tougher sentences. Not everyone is reassured.'; } },
+        ],
+      };
+    },
+  },
+
+  // ----- Politics -----
+  ministerScandal: {
+    cooldown: 12,
+    weight: (g) => 0.3 + (g.month - (g.lastBribe ?? -99) < 12 ? 0.4 : 0),
+    make(g) {
+      const name = g.nameGen();
+      const what = pickOne(['used government cars for family holidays', 'handed contracts to a friend\'s company', 'lied about their expenses', 'was caught on tape mocking voters']);
+      return {
+        icon: '📰', title: 'A minister in trouble',
+        text: `Your minister ${name} ${what}. The opposition wants them gone.`,
+        choices: [
+          { label: 'Sack the minister', run: () => { H.scandal(g, 1); g.capital = Math.max(0, g.capital - 5); return `${name} is out. The story dies down.`; } },
+          { label: 'Stand by them', run: () => { if (rand() < 0.5) return 'You defend them, and the story fades.'; H.followUp(g, 'scandalWorse', 2, { name }); return 'You defend them.'; } },
+          { label: 'Order an independent inquiry', run: () => { H.scandal(g, 2); return 'An inquiry will report next year. The story drags on, but you look careful.'; } },
+        ],
+      };
+    },
+  },
+  scandalWorse: {
+    followUpOnly: true,
+    make(g, data) {
+      H.scandal(g, 5);
+      return {
+        icon: '📰', title: 'More revelations',
+        text: `New documents show ${data.name} did far worse. You defended them, and now it's your judgement in question.`,
+        choices: [
+          { label: 'Sack them now', run: () => { H.scandal(g, -1); return `${data.name} is gone, but the damage is done.`; } },
+          { label: 'Keep defending them', run: () => { H.scandal(g, 4); return 'The story keeps running.'; } },
+        ],
+      };
+    },
+  },
+  defection: {
+    cooldown: 12,
+    weight: (g) => (g.approval < 45 ? 0.5 : 0.05),
+    make(g) {
+      const target = biggestOpposition(g);
+      const movers = g.members.filter((m) => m.party === g.leaderParty).sort((a, b) => a.relationship - b.relationship).slice(0, 2 + Math.floor(rand() * 2));
+      if (!movers.length || !target) return null;
+      const names = movers.map((m) => m.name).join(', ');
+      const leave = () => { for (const m of movers) { m.party = target.id; m.relationship = -0.3; } };
+      return {
+        icon: '🚪', title: 'Defections',
+        text: `${movers.length} members of your party (${names}) are threatening to cross the floor to the ${target.name}.`,
+        choices: [
+          { label: 'Let them go', run: () => { leave(); return `${names} joined the ${target.name}.`; } },
+          { label: 'Try to win them back', run: () => { g.capital = Math.max(0, g.capital - 15); if (rand() < 0.6) { for (const m of movers) m.relationship = 0.2; return 'After long meetings, they agree to stay.'; } leave(); return `They left anyway, for the ${target.name}.`; } },
+        ],
+      };
+    },
+  },
+  newLeader: {
+    cooldown: 24,
+    weight: () => 0.25,
+    make(g) {
+      const party = pickOne(PARTIES.filter((p) => p.id !== g.leaderParty));
+      const leader = g.nameGen();
+      H.popularity(g, party.id, 1.15);
+      return {
+        icon: '🎙️', title: 'A rival party has a new leader',
+        text: `The ${party.name} has chosen ${leader} as its new leader, and their poll numbers are up.`,
+        choices: [
+          { label: 'Welcome the new leader', run: () => { for (const m of g.members) if (m.party === party.id) m.relationship = Math.min(1, m.relationship + 0.15); return `You congratulate ${leader}. Their members appreciate it.`; } },
+          { label: 'Go on the attack', run: () => { if (rand() < 0.5) { H.popularity(g, party.id, 0.93); return `Your attacks land: ${leader}'s honeymoon is short.`; } H.scandal(g, 2); return 'The attacks look petty and backfire.'; } },
+        ],
+      };
+    },
+  },
+  media: {
+    cooldown: 4,
+    weight: (g) => 0.5 + (g.approval < 45 ? 0.5 : 0) + (mediaTopics(g).some((t) => t.true) ? 0.4 : 0),
+    make(g) {
+      const topics = mediaTopics(g);
+      const real = topics.filter((t) => t.true);
+      const t = real.length && rand() < 0.8 ? pickOne(real) : pickOne(topics);
+      const outlet = pickOne(['A leading newspaper', 'The biggest TV network', 'A popular news website', 'A well-known investigative program', 'A major radio station']);
+      return {
+        icon: '🗞️', title: 'Critical media report',
+        text: `${outlet} ran a report accusing your government of ${t.claim}.`,
+        choices: [
+          { label: 'Issue a statement responding to it', run: () => {
+            if (t.true) { if (rand() < 0.55) { H.scandal(g, 3); return 'Journalists pick your statement apart. The story gets bigger.'; } H.scandal(g, 0.5); return 'Your statement takes some of the heat out of the story.'; }
+            if (rand() < 0.75) { H.scandal(g, -2); return 'Your statement sets the record straight, and the report looks one-sided.'; }
+            return 'Your statement gets little attention.';
+          } },
+          { label: 'Ignore it', run: () => { H.scandal(g, t.true ? 1.5 : 0.5); return 'You say nothing. The story runs its course.'; } },
+          { label: 'Attack the outlet as biased', run: () => { if (rand() < 0.5) { g.capital = Math.min(100, g.capital + 5); H.scandal(g, 1); return 'Your supporters rally behind you.'; } H.scandal(g, 4); return 'The attack becomes the story, and it doesn\'t help you.'; } },
+          { label: 'Admit the problem and promise action', run: () => { g.capital = Math.max(0, g.capital - 8); if (t.true) { H.scandal(g, -1); return 'Voters appreciate the honesty.'; } H.scandal(g, 1); return 'Admitting to a problem that wasn\'t really there makes you look weak.'; } },
+        ],
+      };
+    },
+  },
+
+  // ----- Good news -----
+  tourism: {
+    cooldown: 36,
+    weight: () => 0.15,
+    make(g) {
+      H.spend(g, -0.05);
+      return {
+        icon: '🏖️', title: 'Record tourist season',
+        text: 'Visitors have arrived in record numbers this year. Hotels and restaurants are full.',
+        choices: [
+          { label: 'Take credit for it', run: () => { if (rand() < 0.6) { H.scandal(g, -2); return 'Voters give you some of the credit.'; } H.scandal(g, 1); return 'Taking credit for the weather goes down badly.'; } },
+          { label: 'Invest in promoting tourism', run: () => { H.spend(g, 0.03); H.growth(g, 0.2, 12); return 'A promotion campaign aims to keep visitors coming.'; } },
+        ],
+      };
+    },
+  },
+  sports: {
+    cooldown: 120,
+    weight: (g) => (g.gdpPerPerson > 8000 ? 0.08 : 0.02),
+    make(g) {
+      return {
+        icon: '🏟️', title: 'A chance to host a major tournament',
+        text: 'The world\'s sporting bodies are choosing a host for a major international tournament, and your country could bid.',
+        choices: [
+          { label: 'Bid to host', run: () => { H.spend(g, 0.1); if (rand() < 0.5) { H.followUp(g, 'tournament', 24); H.mood(g, { low: 2, middle: 2, upper: 2, rich: 2 }); return 'You won the bid! The country celebrates. Building begins.'; } H.scandal(g, 1); return 'The bid failed. Critics call it a waste of money.'; } },
+          { label: 'Don\'t bid', run: () => 'You decide the money is better spent elsewhere.' },
+        ],
+      };
+    },
+  },
+  tournament: {
+    followUpOnly: true,
+    make(g) {
+      H.spend(g, 0.3);
+      return {
+        icon: '🏆', title: 'The tournament begins',
+        text: 'The tournament you won the right to host is under way. The world is watching.',
+        choices: [
+          { label: 'Celebrate with the fans', run: () => { H.mood(g, { low: 3, middle: 3, upper: 3, rich: 2 }); return 'A month of national celebration.'; } },
+          { label: 'Keep a low profile', run: () => { H.mood(g, { low: 1, middle: 1, upper: 1, rich: 1 }); return 'The games go smoothly.'; } },
+        ],
+      };
+    },
+  },
+  breakthrough: {
+    cooldown: 60,
+    weight: (g) => (g.gdpPerPerson > 15000 ? 0.12 : 0.04),
+    make(g) {
+      return {
+        icon: '🔬', title: 'Scientific breakthrough',
+        text: 'Researchers at one of your universities have made a breakthrough that could lead to a new treatment for a common disease.',
+        choices: [
+          { label: 'Fund more research', run: () => { H.spend(g, 0.05); H.growth(g, 0.1, 24); return 'New research funding is announced.'; } },
+          { label: 'Celebrate the scientists', run: () => { H.mood(g, { middle: 1, upper: 1 }); return 'You invite the team to meet you. A nice photo opportunity.'; } },
+        ],
+      };
+    },
+  },
+};
+
+function strikeEvent(g, second) {
+  return {
+    icon: '✊', title: second ? 'The strike spreads' : 'General strike',
+    text: second
+      ? 'The unions have widened the strike. Transport has stopped and factories are idle.'
+      : 'Unions have called a general strike, demanding wages that keep up with the cost of living.',
+    choices: [
+      { label: 'Agree to their demands', run: () => { H.prices(g, 0.8, 12); H.mood(g, { low: 5, middle: 2, upper: -2, rich: -3 }); H.relate(g, ['workers'], 0.15); H.relate(g, ['liberty'], -0.1); return 'Wages will rise. Workers are back on the job.'; } },
+      { label: 'Negotiate a compromise', run: () => { g.capital = Math.max(0, g.capital - 10); if (rand() < 0.65) { H.mood(g, { low: 2 }); return 'After long talks, a deal is reached.'; } H.growth(g, -1, 2); if (!second) H.followUp(g, 'strike2', 1); return 'Talks break down.'; } },
+      { label: 'Hold firm', run: () => { H.growth(g, -1.5, 2); H.mood(g, { low: -4, rich: 1 }); H.relate(g, ['liberty'], 0.1); H.relate(g, ['workers'], -0.15); if (!second && rand() < 0.4) H.followUp(g, 'strike2', 2); return 'You refuse to give in.'; } },
+    ],
+  };
+}
+
+function mediaTopics(g) {
+  const e = g.economy;
+  const s = e.society;
+  return [
+    { claim: 'losing control of the cost of living', true: e.inflation > Math.max(4, e.start.inflation + 2) },
+    { claim: 'presiding over rising unemployment', true: e.unemployment > e.start.unemployment + 1 },
+    { claim: 'corruption and buying votes', true: g.month - (g.lastBribe ?? -99) < 12 },
+    { claim: 'failing renters and first-time buyers', true: s.rent > s.rent0 * 1.12 || s.priceToIncome > s.priceToIncome0 * 1.12 },
+    { claim: 'reckless borrowing', true: e.debtPct > e.start.debtPct + 10 },
+    { claim: 'chaos over the budget', true: !!g.shutdown },
+    { claim: 'incompetence', true: g.approval < 35 },
+    { claim: 'favouring the rich', true: e.groupApproval.low < e.groupApproval.rich - 15 },
+  ];
+}
+
+// ---------- Business-cycle events (started by the game, not drawn at random) ----------
+export const CRASHES = {
+  stockCrash(g) {
+    return {
+      icon: '📉', title: 'Stock market crash',
+      text: 'Share prices have plunged. Fortunes have been wiped out overnight and businesses are cancelling investment.',
+      choices: [
+        { label: 'Reassure the public', run: () => { H.confidence(g, 0.05); return 'You tell the country the economy is strong.'; } },
+        { label: 'Announce a stimulus package', run: () => { H.spend(g, 1); H.confidence(g, 0.2); H.growth(g, 0.6, 12); return 'A stimulus package aims to keep the economy moving.'; } },
+        { label: 'Let the markets sort it out', run: () => 'You decide not to intervene.' },
+      ],
+    };
+  },
+  housingBust(g) {
+    return {
+      icon: '🏚️', title: 'The housing market crashes',
+      text: 'Home prices are falling fast. Buyers have vanished, builders are laying off workers and many owners now owe more than their homes are worth.',
+      choices: [
+        { label: 'Help struggling homeowners', run: () => { H.spend(g, 0.5); H.mood(g, { middle: 3, upper: 2 }); H.confidence(g, 0.1); return 'A program helps owners avoid losing their homes.'; } },
+        { label: 'Announce a stimulus package', run: () => { H.spend(g, 1); H.confidence(g, 0.2); H.growth(g, 0.6, 12); return 'A stimulus package aims to keep the economy moving.'; } },
+        { label: 'Let the market adjust', run: () => { H.mood(g, { middle: -2, upper: -2 }); return 'You say prices had to come down.'; } },
+      ],
+    };
+  },
+  bankingCrisis(g) {
+    return {
+      icon: '🏦', title: 'Banking crisis',
+      text: 'Several big banks are on the brink of collapse after the housing crash. Savers are queuing to withdraw their money.',
+      choices: [
+        { label: 'Bail out the banks', run: () => { H.spend(g, 4); H.growth(g, -1.5, 12); H.confidence(g, 0.3); H.mood(g, { low: -4, middle: -3, rich: 2 }); return 'The government rescues the banks. The panic ends, but voters are furious that bankers were saved.'; } },
+        { label: 'Let them fail', run: () => { H.growth(g, -4, 18); H.confidence(g, -0.3); H.scandal(g, 2); return 'The failing banks collapse. A deep recession follows.'; } },
+        { label: 'Nationalize the troubled banks', run: () => { H.spend(g, 3); H.growth(g, -2, 12); H.relate(g, ['liberty', 'national'], -0.25); H.relate(g, ['workers'], 0.15); H.followUp(g, 'banksSold', 36); return 'The state takes over the failing banks. Markets calm down; the right is outraged.'; } },
+      ],
+    };
+  },
+};
+
+EVENTS.banksSold = {
+  followUpOnly: true,
+  make(g) {
+    return {
+      icon: '🏦', title: 'Selling the rescued banks',
+      text: 'The banks the state took over are healthy again. Investors want to buy them.',
+      choices: [
+        { label: 'Sell them', run: () => { H.spend(g, -2.5); H.relate(g, ['liberty'], 0.1); return 'The banks are sold back to private owners, repaying most of the cost.'; } },
+        { label: 'Keep them public', run: () => { H.spend(g, -0.5); H.relate(g, ['workers'], 0.1); return 'The banks stay in public hands and start paying the state a dividend.'; } },
+      ],
+    };
+  },
+};
+
+/** Pick a random event, weighted by how likely each is right now. */
+export function drawEvent(g) {
+  const options = [];
+  for (const [id, ev] of Object.entries(EVENTS)) {
+    if (ev.followUpOnly) continue;
+    if (g.month < (g.eventState.cooldown[id] ?? 0)) continue;
+    const w = ev.weight(g);
+    if (w > 0) options.push([id, w]);
+  }
+  let r = rand() * options.reduce((a, [, w]) => a + w, 0);
+  for (const [id, w] of options) if ((r -= w) < 0) return id;
+  return null;
+}
+
+export function buildEvent(g, id, data) {
+  const ev = EVENTS[id];
+  const made = ev.make(g, data);
+  if (!made) return null;
+  if (ev.cooldown) g.eventState.cooldown[id] = g.month + ev.cooldown;
+  return { type: 'event', id, ...made };
+}
+
+export { PARTY };

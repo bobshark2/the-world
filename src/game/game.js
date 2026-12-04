@@ -5,6 +5,7 @@ import { Economy } from '../economy.js';
 import { PARTIES, PARTY, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, partyIdeals, policyScale, clampPolicy, formatPolicy, setPartySystem, partySystem, partyBase } from './policies.js';
 import { Bank, STANCES, GOVERNOR_TERM } from './bank.js';
 import { makeNameGenerator } from './names.js';
+import { FREQUENCY, CRASHES, drawEvent, buildEvent, helpers } from './events.js';
 import {
   SEATS, createLegislator, billSupport, makeNoise, tally, whipCount,
   allocateSeats, startingPopularity, electionResult, reseat, petPolicy,
@@ -100,6 +101,14 @@ export class Game {
     this.outlook = outlook(this.economy.rating, this.creditRisk);
     this.crisisCalmUntil = 0; // no new debt crisis before this month
     this.defaultUntil = -1;
+    // Random events and the business cycle.
+    this.economy.cycle.on = settings.cycles !== false;
+    this.eventState = { cooldown: {}, followUps: [], next: 3 + Math.floor(rand() * 3) };
+    this.lawSnapshot = { ...this.policy };
+    this.recentLaw = null; // last unpopular law change, which may spark protests
+    this.lastBribe = -99;
+    this.crashCalmUntil = 12; // no crash in the first year
+    this.advisor = { name: this.nameGen(), next: 6 };
     this.history = [];
     this.record();
     this.log(`You took office as leader of ${country.name} for the ${PARTY[leaderParty].name}.`);
@@ -226,6 +235,7 @@ export class Game {
     if (rand() < m.corruptibility) {
       this.economy.treasury -= this.bribeCost;
       m.bribedUntil = this.month + 12;
+      this.lastBribe = this.month;
       m.relationship = Math.min(1, m.relationship + 0.3);
       this.log(`${m.name} quietly accepted your "gift".`);
       return 'accepted';
@@ -383,7 +393,7 @@ export class Game {
         [`inc_${k}`, (100 * soc.takeHome(k, e)) / soc.takeHome0[k]],
         [`appr_${k}`, e.groupApproval[k]],
       ])),
-      rating: e.rating,
+      rating: e.rating, stocks: e.stocks,
       price: (100 * soc.price) / soc.price0, rent: (100 * soc.rent) / soc.rent0, ownership: soc.ownership,
     });
   }
@@ -711,6 +721,112 @@ export class Game {
     }
   }
 
+  // ---------- Events, the business cycle and the economic advisor ----------
+  get eventFrequency() { return FREQUENCY[this.settings.events] ?? FREQUENCY.normal; }
+
+  /** Pick the choice the player made on an event; returns the outcome text. */
+  chooseEvent(prompt, index) {
+    const choice = prompt.choices[index];
+    const outcome = choice.run() ?? '';
+    this.log(`${prompt.title}: ${outcome || choice.label}`, prompt.tone ?? '');
+    return outcome;
+  }
+
+  /** Notice law changes that moved away from what most voters want (or raised taxes). */
+  watchLaws() {
+    const p = this.policy;
+    const ideals = this.economy.publicIdeals;
+    let worst = null;
+    for (const [key, before] of Object.entries(this.lawSnapshot)) {
+      const now = p[key];
+      if (now === before || !POLICY[key]) continue;
+      const scale = policyScale(key, this.start) || 1;
+      let unpopular;
+      if (TAX_KEYS.includes(key) || key === 'propertyTax' || key === 'carbonTax') unpopular = (now - before) / scale;
+      else if (ideals[key] !== undefined) unpopular = (Math.abs(now - ideals[key]) - Math.abs(before - ideals[key])) / scale;
+      else unpopular = 0;
+      if (unpopular > 0.15 && (!worst || unpopular > worst.size)) {
+        worst = { key, size: unpopular, from: before, to: now, label: POLICY[key].label, fromText: formatPolicy(key, before), toText: formatPolicy(key, now), month: this.month };
+      }
+    }
+    if (worst) this.recentLaw = worst;
+    this.lawSnapshot = { ...p };
+  }
+
+  revertLaw(law) {
+    this.economy.setPolicy({ [law.key]: law.from });
+    this.lawSnapshot[law.key] = law.from;
+  }
+
+  stepEvents() {
+    const m = this.month;
+    if (this.prompts.some((p) => p.type === 'event')) return;
+    // Follow-ups to earlier choices come first.
+    const due = this.eventState.followUps.find((f) => m >= f.at);
+    if (due) {
+      this.eventState.followUps.splice(this.eventState.followUps.indexOf(due), 1);
+      const ev = buildEvent(this, due.id, due.data);
+      if (ev) this.prompts.push(ev);
+      return;
+    }
+    if (m < this.eventState.next) return;
+    this.eventState.next = m + Math.max(1, Math.round(this.eventFrequency.months * (0.5 + rand())));
+    const id = drawEvent(this);
+    if (!id) return;
+    const ev = buildEvent(this, id);
+    if (ev) this.prompts.push(ev);
+  }
+
+  stepCycle() {
+    const e = this.economy;
+    if (!e.cycle.on) return;
+    const m = this.month;
+    const soc = e.society;
+    const homes = soc.priceToIncome / soc.priceToIncome0;
+    // Crashes: rare when calm, likelier as booms overheat.
+    if (m >= this.crashCalmUntil && rand() < 0.0015 + 0.02 * e.heat ** 2) {
+      let kind = 'stock';
+      if (homes > 1.2 || (e.cycle.credit > 0.4 && rand() < 0.5)) kind = e.cycle.credit > 0.5 && rand() < 0.5 ? 'banking' : 'housing';
+      e.crash(kind);
+      this.crashCalmUntil = m + 24;
+      const key = { stock: 'stockCrash', housing: 'housingBust', banking: 'bankingCrisis' }[kind];
+      this.prompts.push({ type: 'event', id: key, tone: 'bad', ...CRASHES[key](this) });
+      return;
+    }
+    // The economic advisor sometimes notices warning signs (and is sometimes wrong).
+    if (m >= this.advisor.next) {
+      const worried = e.heat > 0.45 && rand() < 0.15;
+      const falseAlarm = !worried && rand() < 0.008;
+      const turning = e.cycle.x > 0.4 && e.cycle.v < -0.004 && rand() < 0.1;
+      if (worried || falseAlarm || turning) {
+        this.advisor.next = m + 10;
+        this.prompts.push(this.advisorWarning(turning ? 'turning' : null));
+      }
+    }
+  }
+
+  advisorWarning(kind) {
+    const e = this.economy;
+    const soc = e.society;
+    const signs = [];
+    if (kind === 'turning') signs.push('Orders for new machinery and buildings have started to fall. Businesses sound less sure of themselves. I think the economy may be heading for a slowdown.');
+    if (soc.priceToIncome / soc.priceToIncome0 > 1.1) signs.push('Home prices are rising much faster than incomes. People are stretching to buy, expecting prices to keep climbing.');
+    if (e.cycle.credit > 0.3) signs.push('Banks are lending very freely, and households and companies are taking on a lot of debt.');
+    if (e.cycle.x > 0.4) signs.push('Share prices look frothy. Investors are paying a lot for companies on the hope of future profits.');
+    if (!signs.length) signs.push(['Banks are lending very freely, and households and companies are taking on a lot of debt.', 'Share prices look frothy. Investors are paying a lot for companies on the hope of future profits.', 'Home prices are rising much faster than incomes.'][Math.floor(rand() * 3)]);
+    const sign = signs[Math.floor(rand() * signs.length)];
+    const H = helpers;
+    return {
+      type: 'event', id: 'advisor', icon: '🧐', title: 'Your economic advisor is worried',
+      text: `${this.advisor.name}, your economic advisor, asks for a word. "${sign} It may be nothing, but I wanted you to know."`,
+      choices: [
+        { label: 'Thank them and keep an eye on it', run: () => `${this.advisor.name} will keep watching.` },
+        { label: 'Tighten rules on bank lending', run: () => { e.cycle.credit *= 0.7; H.confidence(this, -0.08); H.mood(this, { rich: -2, upper: -1 }); return 'New rules make banks hold more capital and lend more carefully. Bankers complain.'; } },
+        { label: 'Warn the public in a speech', run: () => { H.confidence(this, -0.12); e.cycle.credit *= 0.9; return 'You tell the country that things can\'t go up forever. Some investors take note.'; } },
+      ],
+    };
+  }
+
   // ---------- Monthly tick ----------
   step() {
     if (this.over) return;
@@ -722,6 +838,9 @@ export class Game {
     const m = this.month;
 
     if (m % 12 === 0) this.prompts.push({ type: 'budget' });
+    this.watchLaws();
+    this.stepCycle();
+    this.stepEvents();
     if (this.shutdown) this.updateShutdown();
     // Lenders' extra charge follows the rating; a default's stain fades.
     e.debtPremium += (PREMIUM[e.rating] - e.debtPremium) / 12;

@@ -158,7 +158,8 @@ export class Society {
     // Immigration only moves housing demand at the extremes.
     const migration = p.immigration === 0 ? 0.96 : p.immigration === 4 ? 1.04 : 1;
     const priceTarget = this.price0 * incomeRatio * rateEffect * tightness ** 3 * migration
-      * (1 + 0.02 * p.buyerSubsidy) * (1 - 0.08 * (p.propertyTax - st.propertyTax));
+      * (1 + 0.02 * p.buyerSubsidy) * (1 - 0.08 * (p.propertyTax - st.propertyTax))
+      * (1 + 0.12 * econ.cycle.x + 0.25 * Math.max(0, econ.cycle.credit)); // booms and easy credit
     this.price += (priceTarget - this.price) * 0.02;
     const rentTarget = this.rent0 * incomeRatio * tightness ** 2.5 * (1 - 0.1 * p.rentControl);
     this.rent += (rentTarget - this.rent) * 0.03;

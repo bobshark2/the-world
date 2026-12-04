@@ -106,6 +106,11 @@ export class Economy {
     this.approval = START_APPROVAL;
     this.groupApproval = Object.fromEntries(GROUP_KEYS.map((k) => [k, START_APPROVAL]));
     this.scandal = 0; // approval penalty that fades over time
+    this.groupBoost = Object.fromEntries(GROUP_KEYS.map((k) => [k, 0])); // event mood swings, fade over time
+    // Business cycle: confidence (x) swings around zero; credit builds up in good times.
+    this.cycle = { on: true, x: 0, v: 0, credit: 0 };
+    this.stocks = 100; // stock market index
+    this.stockShock = 1; // multiplier from crashes and booms, fades back to 1
     this.month = 0; // months since January 2026
 
     // Income groups and housing. Property tax is part of the real tax take, so the other
@@ -181,6 +186,35 @@ export class Economy {
   setBudget(budget) { this.budget = { ...budget }; }
   addScandal(points) { this.scandal += points; }
 
+  /** How overheated things are (0 = calm). Drives the chance of a crash. */
+  get heat() {
+    const c = this.cycle;
+    if (!c.on) return 0;
+    const homes = Math.max(0, this.society.priceToIncome / this.society.priceToIncome0 - 1.15);
+    return Math.max(0, c.credit) * 1.5 + Math.max(0, c.x - 0.3) + 1.5 * homes;
+  }
+
+  /** One month of the business cycle: a swing that sustains itself, nudged by random news and by money. */
+  stepCycle(realGap) {
+    const c = this.cycle;
+    if (!c.on) { c.x = 0; c.v = 0; c.credit = 0; return; }
+    const w = (2 * Math.PI) / 96;
+    const n = (Math.random() + Math.random() + Math.random() - 1.5) * 2;
+    c.v += -w * w * c.x - 2 * 0.12 * w * c.v + 0.006 * n - 0.0015 * realGap;
+    c.x = clamp(c.x + c.v, -1.5, 1.5);
+    c.credit += 0.02 * c.x - 0.012 * c.credit - 0.002 * realGap;
+  }
+
+  /** A crash: confidence collapses and credit unwinds. */
+  crash(kind) {
+    const c = this.cycle;
+    c.x = Math.min(c.x, kind === 'banking' ? -1.1 : -0.7);
+    c.v = -0.01;
+    c.credit *= 0.4;
+    if (kind === 'stock' || kind === 'banking') this.stockShock *= 0.65;
+    if (kind === 'housing' || kind === 'banking') this.society.price *= 0.78 + Math.random() * 0.07;
+  }
+
   /** Advance the simulation by one month, given the bank's policy rate and credibility. */
   step(policyRate, credibility) {
     const p = this.policy;
@@ -206,7 +240,9 @@ export class Economy {
         + 0.15 * (b.welfare - sb.welfare) - 0.2 * (b.infrastructure - sb.infrastructure),
       0.5, 45,
     );
-    const uTarget = clamp(this.naturalUnemployment + 0.35 * realGap, 0.3, 50);
+    this.stepCycle(realGap);
+    const cx = this.cycle.x;
+    const uTarget = clamp(this.naturalUnemployment + 0.35 * realGap - 1.0 * cx, 0.3, 50);
     this.unemployment = clamp(this.unemployment + (uTarget - this.unemployment) * 0.08 + noise() * 0.06, 0.3, 50);
 
     // ---- Inflation ----
@@ -216,13 +252,13 @@ export class Economy {
     let shock = 0;
     for (const s of this.shocks) { shock += s.size; s.monthsLeft--; }
     this.shocks = this.shocks.filter((s) => s.monthsLeft > 0);
-    const inflTarget = this.expectedInflation + 0.5 * (this.naturalUnemployment - this.unemployment) + 0.08 * deficitPct + shock;
+    const inflTarget = this.expectedInflation + 0.5 * (this.naturalUnemployment - this.unemployment) + 0.08 * deficitPct + shock + 0.8 * cx;
     this.inflation = clamp(this.inflation + (inflTarget - this.inflation) * 0.2 + noise() * 0.08, -5, 200);
     this.inflationHistory.push(this.inflation);
     if (this.inflationHistory.length > 12) this.inflationHistory.shift();
 
     // ---- Growth ----
-    let growth = PRODUCTIVITY_GROWTH - sum((t) => t.growth) / 100;
+    let growth = PRODUCTIVITY_GROWTH - sum((t) => t.growth) / 100 + 0.012 * cx;
     growth -= 0.0015 * (p.carbonTax - st.carbonTax);
     growth += 0.0012 * (b.education - sb.education) + 0.0015 * (b.infrastructure - sb.infrastructure);
     growth -= 0.002 * Math.max(0, sb.admin * 0.6 - b.admin); // a hollowed-out government works badly
@@ -253,6 +289,11 @@ export class Economy {
 
     this.society.step(this);
 
+    // ---- Stock market: follows the economy's output per worker and confidence ----
+    this.stockShock += (1 - this.stockShock) * 0.04;
+    const stockTarget = 100 * (this.productivity / (this.start.gdp / this.start.employed)) * Math.exp(0.35 * cx + 0.3 * this.cycle.credit) * this.stockShock;
+    this.stocks += (stockTarget - this.stocks) * 0.25 + this.stocks * noise() * 0.03;
+
     // ---- Approval ----
     let lawPenalty = 0;
     for (const key of ['minimumWage', 'retirementAge', 'immigration', 'carbonTax', 'healthcare']) {
@@ -281,7 +322,8 @@ export class Economy {
     let overall = 0;
     for (const g of GROUPS) {
       const k = g.key;
-      const target = clamp(common - pain * painWeight[k] + this.society.approvalTerms[k] + (k === 'rich' ? 0 : fairness), 2, 95);
+      const target = clamp(common - pain * painWeight[k] + this.society.approvalTerms[k] + (k === 'rich' ? 0 : fairness) + this.groupBoost[k], 2, 95);
+      this.groupBoost[k] *= 0.9;
       this.groupApproval[k] += (target - this.groupApproval[k]) * 0.1;
       overall += g.vote * this.groupApproval[k];
     }

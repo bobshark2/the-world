@@ -66,6 +66,14 @@ You lead a country, but a 100-seat legislature keeps your power in check.
 
 Click any other country at any time to see its stats. Drag to rotate the globe, scroll to zoom.
 
+## Booms, busts and events
+
+- **Business cycle.** Business and consumer confidence swings on its own through good and bad times, roughly every 8 years. Booms lower unemployment and raise growth, prices, home prices and shares; slumps do the reverse. High interest rates cool things down.
+- **Bubbles and crashes.** In good times, borrowing builds up. The more overheated things get (easy credit, home prices far ahead of incomes, frothy shares), the likelier a crash: a stock market crash, a housing bust, or a banking crisis where you must bail out, let fail, or nationalize the banks.
+- **Your economic advisor** sometimes notices warning signs and tells you. They are not always right.
+- **Random events** ask for a decision: earthquakes, storms, floods, wildfires, droughts and heatwaves (only where they really happen, with local names like typhoon or cyclone), harsh flu seasons, oil price swings (which help oil producers and hurt everyone else), strikes, protests over new laws or housing costs, crime waves, minister scandals, defections, rival party leaders, critical media reports (respond with a statement, ignore, attack, or admit it), and some good news too. Choices don't say what they'll do: you find out afterwards, and some come back to haunt you.
+- **Settings:** how often events happen (Calm, Normal, Chaotic), and whether booms and busts are on.
+
 ## Real parties
 
 The United States, Canada, the United Kingdom, France, Germany and Japan use their real political parties instead
