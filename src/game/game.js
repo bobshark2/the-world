@@ -1,5 +1,6 @@
 // Ties the economy and the legislature together and runs the monthly clock.
 import { GROUP_KEYS } from './society.js';
+import { RATINGS, PREMIUM, CCC, DEFAULTED, REVIEW_EVERY, creditRisk, ratingFor, review, outlook } from './credit.js';
 import { Economy } from '../economy.js';
 import { PARTIES, PARTY, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, partyIdeals, policyScale, clampPolicy, formatPolicy } from './policies.js';
 import { Bank, STANCES, GOVERNOR_TERM } from './bank.js';
@@ -10,6 +11,14 @@ import {
 } from './legislature.js';
 
 export const COSTS = { meet: 5, promise: 10, decree: 20, campaign: 15, pressure: 15 };
+/** Things you can do during a government shutdown. Each can be used once a month. */
+export const SHUTDOWN_ACTIONS = {
+  speech: { label: 'Give a speech promoting your budget', cost: 10, blurb: 'Works best when your budget was close to what the legislature wanted, and when you are popular.' },
+  condemn: { label: 'Condemn the legislature', cost: 5, blurb: 'Usually shifts blame onto them, but can backfire. Every legislator outside your party resents it.' },
+  singleOut: { label: 'Blame the biggest opposition party', cost: 10, blurb: 'Points the finger at one party: they lose support with voters and their members turn hostile.' },
+  relief: { label: 'Order emergency pay for essential workers', cost: 20, blurb: 'Keeps hospitals and police paid for 3 months, which halves the damage. Legislators call it overreach.' },
+  stopgap: { label: 'Call a vote on a stopgap', cost: 5, blurb: "Keeps last year's budget running. Needs 51 votes now; easier when voters blame the legislature." },
+};
 export const DECREE_LIMIT = 2; // max tax change by executive order, in points
 export const DEBATE_MONTHS = 2;
 export const ELECTION_EVERY = 24;
@@ -78,6 +87,10 @@ export class Game {
     this.over = false;
     this.budgetDebate = null; // { proposal, returnAt }
     this.nomination = null; // governor nomination in progress
+    this.shutdown = null; // { since, blame (0..1: your share), cause, overshoot, used: {action: month}, reliefUntil }
+    this.outlook = outlook(this.economy.rating, this.creditRisk);
+    this.crisisCalmUntil = 0; // no new debt crisis before this month
+    this.defaultUntil = -1;
     this.history = [];
     this.record();
     this.log(`You took office as leader of ${country.name} for the ${PARTY[leaderParty].name}.`);
@@ -359,6 +372,7 @@ export class Game {
         [`inc_${k}`, (100 * soc.takeHome(k, e)) / soc.takeHome0[k]],
         [`appr_${k}`, e.groupApproval[k]],
       ])),
+      rating: e.rating,
       price: (100 * soc.price) / soc.price0, rent: (100 * soc.rent) / soc.rent0, ownership: soc.ownership,
     });
   }
@@ -447,10 +461,12 @@ export class Game {
     }
     const current = this.economy.budget;
     const dist = (m, bud) => BUDGET_KEYS.reduce((a, k) => a + Math.abs(bud[k] - m.budgetIdeals[k]) / Math.max(0.1, this.startBudget[k]), 0);
-    const result = tally(this.members, (m) => dist(m, current) - dist(m, amended) + 0.3 + 0.4 * m.relationship + (m.party === this.leaderParty ? 0.3 : 0));
+    const pressure = this.shutdownPressure;
+    const result = tally(this.members, (m) => dist(m, current) - dist(m, amended) + 0.3 + 0.4 * m.relationship + (m.party === this.leaderParty ? 0.3 : 0) + pressure);
     if (result.yes <= SEATS / 2) {
-      this.log(`The legislature voted down the budget ${result.yes}–${result.no}. Last year's budget continues.`, 'bad');
-      this.prompts.push({ type: 'vote', title: 'Budget rejected', passed: false, result, lines: ["Last year's budget carries on."], needed: 51 });
+      this.log(`The legislature voted down the budget ${result.yes}–${result.no}.`, 'bad');
+      this.prompts.push({ type: 'vote', title: 'Budget rejected', passed: false, result, lines: [this.shutdown ? 'The shutdown goes on.' : 'Without a budget, the government shuts down.'], needed: 51 });
+      this.startShutdown('rejected', proposal);
       return;
     }
     this.log(`The legislature passed the budget ${result.yes}–${result.no}${changes.length ? ` with ${changes.length} change${changes.length > 1 ? 's' : ''}` : ' unchanged'}.`);
@@ -460,11 +476,228 @@ export class Game {
   signBudget(prompt) {
     this.economy.setBudget(prompt.amended);
     this.log(`You signed the ${this.date.getUTCFullYear()} budget.`, 'good');
+    if (this.shutdown) this.endShutdown();
   }
 
-  vetoBudget() {
+  vetoBudget(prompt) {
     for (const m of this.members) m.relationship = Math.max(-1, m.relationship - 0.05);
-    this.log(`You vetoed the budget. Last year's budget continues.`, 'bad');
+    this.log('You vetoed the budget.', 'bad');
+    this.startShutdown('veto', prompt?.fromLegislature ? prompt.amended : prompt?.proposal || this.economy.budget, prompt?.fromLegislature);
+  }
+
+  /** Ask to write a new budget (during a shutdown). */
+  requestNewBudget() {
+    if (this.budgetDebate || this.prompts.some((p) => p.type === 'budget')) return false;
+    this.prompts.push({ type: 'budget' });
+    return true;
+  }
+
+  // ---------- Government shutdown ----------
+  /** How far a budget sits outside what the legislature will accept, in units of its tolerance (0 = reasonable). */
+  budgetOvershoot(budget) {
+    let d = 0;
+    for (const k of BUDGET_KEYS) {
+      const { lo, hi, tolerance } = this.chamberBudget(k);
+      d += Math.max(0, lo - budget[k], budget[k] - hi) / tolerance;
+    }
+    return d / 2;
+  }
+
+  get shutdownMonths() { return this.shutdown ? this.month - this.shutdown.since : 0; }
+
+  /** Legislators feel pressure to end a shutdown voters blame them for, and dig in when voters blame you. */
+  get shutdownPressure() {
+    if (!this.shutdown) return 0;
+    return (0.5 - this.shutdown.blame) * 1.2 * Math.min(1, (this.shutdownMonths + 1) / 3);
+  }
+
+  startShutdown(cause, budget, legislatureBudget = false) {
+    const clampB = (v) => Math.max(0.05, Math.min(0.95, v));
+    if (this.shutdown) {
+      // Vetoing again, or another failed budget, moves the blame.
+      if (cause === 'veto') this.shutdown.blame = clampB(this.shutdown.blame + (legislatureBudget ? 0.15 : 0.1));
+      else this.shutdown.blame = clampB(0.5 * this.shutdown.blame + 0.5 * (0.3 + 0.15 * this.budgetOvershoot(budget)));
+      return;
+    }
+    // Voters judge how reasonable your budget was: far outside what the legislature would accept
+    // puts more of the blame on you. Vetoing makes it look like your choice.
+    const overshoot = this.budgetOvershoot(budget);
+    const blame = clampB((cause === 'veto' ? 0.5 : 0.3) + 0.15 * overshoot);
+    this.shutdown = { since: this.month, blame, cause, overshoot, used: {}, uses: {}, reliefUntil: -1 };
+    this.economy.shutdown = { factor: 0.8, penalty: 0 };
+    this.log('The government has shut down: there is no budget. Non-essential services have stopped.', 'bad');
+    this.prompts.push({ type: 'shutdown', cause, blame });
+  }
+
+  endShutdown(how = 'budget') {
+    const months = this.shutdownMonths;
+    this.shutdown = null;
+    this.economy.shutdown = null;
+    this.log(`The shutdown is over after ${months} month${months === 1 ? '' : 's'}${how === 'stopgap' ? ": a stopgap keeps last year's budget running" : ''}.`, 'good');
+  }
+
+  updateShutdown() {
+    const sd = this.shutdown;
+    const months = this.shutdownMonths + 1;
+    const relief = this.month < sd.reliefUntil;
+    this.economy.shutdown = {
+      factor: relief ? 0.92 : 0.8,
+      penalty: Math.min(18, 1.6 * months) * (0.3 + 1.4 * sd.blame) / 1.0 * (relief ? 0.5 : 1) * 0.6,
+    };
+    // Voters punish whichever side they blame.
+    const lp = this.leaderParty;
+    this.basePopularity[lp] = Math.max(0.03, this.basePopularity[lp] + 0.002 * (0.5 - sd.blame));
+    const total = Object.values(this.basePopularity).reduce((a, v) => a + v, 0);
+    for (const id in this.basePopularity) this.basePopularity[id] /= total;
+    // After a while the legislature passes its own budget and sends it to you.
+    if (months >= 2 && !this.budgetDebate && !this.prompts.some((p) => p.type === 'budgetReturn')
+        && rand() < 0.2 + 0.1 * (months - 2) + 0.3 * (0.5 - sd.blame)) {
+      this.legislatureBudget();
+    }
+  }
+
+  /** The legislature's own budget: its middle ground on every area. */
+  legislatureBudget() {
+    const proposal = { ...this.economy.budget };
+    const amended = {};
+    const changes = [];
+    for (const b of BUDGET) {
+      amended[b.key] = Math.round(this.chamberBudget(b.key).median * 100) / 100;
+      if (Math.abs(amended[b.key] - proposal[b.key]) >= 0.01) changes.push({ key: b.key, label: b.label, from: proposal[b.key], to: amended[b.key] });
+    }
+    const result = tally(this.members, (m) => 0.4 + 0.3 * m.relationship * (m.party === this.leaderParty ? 1 : 0.3) + (m.party === this.leaderParty ? -0.3 : 0.2) + this.shutdownPressure * 0.5 + (rand() - 0.5) * 0.4);
+    if (result.yes <= SEATS / 2) return;
+    this.log(`The legislature passed its own budget ${result.yes}–${result.no} to end the shutdown. It's on your desk.`);
+    this.prompts.push({ type: 'budgetReturn', fromLegislature: true, proposal, amended, changes, result });
+  }
+
+  canShutdownAct(kind) {
+    const a = SHUTDOWN_ACTIONS[kind];
+    if (!this.shutdown || this.capital < a.cost) return false;
+    if (kind === 'relief') return this.month >= this.shutdown.reliefUntil;
+    return this.shutdown.used[kind] !== this.month;
+  }
+
+  shutdownAct(kind) {
+    if (!this.canShutdownAct(kind)) return null;
+    const sd = this.shutdown;
+    const a = SHUTDOWN_ACTIONS[kind];
+    this.capital -= a.cost;
+    sd.used[kind] = this.month;
+    // The same message wears thin with repetition.
+    const fresh = 1 / (1 + 0.5 * (sd.uses[kind] || 0));
+    sd.uses[kind] = (sd.uses[kind] || 0) + 1;
+    const shift = (v) => { sd.blame = Math.max(0.05, Math.min(0.95, sd.blame + (v < 0 ? v * fresh : v))); };
+    const others = this.members.filter((m) => m.party !== this.leaderParty);
+    let msg;
+    if (kind === 'speech') {
+      const reasonable = Math.max(0, 1 - sd.overshoot / 2);
+      const v = (0.025 + 0.05 * reasonable) * (0.6 + this.approval / 125) * (0.7 + rand() * 0.6);
+      shift(-v);
+      msg = v * fresh > 0.05 ? 'Your speech landed well: more voters now blame the legislature.' : 'Your speech got a lukewarm response.';
+    } else if (kind === 'condemn') {
+      for (const m of others) m.relationship = Math.max(-1, m.relationship - 0.08);
+      if (rand() < 0.7) { shift(-0.07); msg = 'You blasted the legislature. Voters are siding with you.'; }
+      else { shift(0.05); msg = 'Your attack on the legislature backfired: it looked petty.'; }
+    } else if (kind === 'singleOut') {
+      const target = PARTIES.filter((p) => p.id !== this.leaderParty).sort((x, y) => this.seats[y.id] - this.seats[x.id])[0];
+      for (const m of this.members) if (m.party === target.id) m.relationship = Math.max(-1, m.relationship - 0.25);
+      this.basePopularity[target.id] *= 0.95;
+      shift(-0.04 * Math.min(1.5, this.seats[target.id] / 25));
+      msg = `You blamed the ${target.name} for the shutdown. Their voters are wavering, and their members are furious.`;
+    } else if (kind === 'relief') {
+      sd.reliefUntil = this.month + 3;
+      for (const m of this.members) m.relationship = Math.max(-1, m.relationship - 0.05);
+      this.economy.shutdown.factor = 0.92;
+      msg = 'By emergency order, essential workers will be paid for 3 months.';
+    } else if (kind === 'stopgap') {
+      const pressure = this.shutdownPressure;
+      const result = tally(this.members, (m) => -0.25 + 0.4 * m.relationship + (m.party === this.leaderParty ? 0.35 : 0) + pressure + (rand() - 0.5) * 0.5);
+      const passed = result.yes > SEATS / 2;
+      this.prompts.push({ type: 'vote', title: passed ? 'Stopgap passed' : 'Stopgap failed', passed, result, lines: ["Keep last year's budget running until a new one passes"], needed: 51 });
+      if (passed) { this.endShutdown('stopgap'); return 'The stopgap passed.'; }
+      msg = `The stopgap failed ${result.yes}–${result.no}.`;
+    }
+    this.log(msg, kind === 'relief' ? '' : sd.blame < 0.5 ? 'good' : '');
+    return msg;
+  }
+
+  // ---------- Credit rating and debt crises ----------
+  get creditRisk() {
+    const e = this.economy;
+    return creditRisk({
+      debtPct: e.debtPct, deficitPct: Math.max(0, (-e.balance / e.gdp) * 100), inflation: e.inflation,
+      growth: e.gdpGrowth, gdpPerPerson: this.gdpPerPerson, defaultPenalty: e.defaultPenalty,
+    });
+  }
+
+  get rating() { return RATINGS[this.economy.rating]; }
+
+  reviewCredit() {
+    const e = this.economy;
+    const risk = this.creditRisk;
+    if (e.rating === DEFAULTED) {
+      if (this.month < this.defaultUntil) return;
+      e.rating = Math.max(ratingFor(risk), CCC - 1);
+      this.outlook = outlook(e.rating, risk);
+      this.log(`Your country can borrow again: agencies rate its debt ${RATINGS[e.rating]}.`, 'good');
+      return;
+    }
+    const r = review(e.rating, risk);
+    if (r.rating > e.rating) {
+      this.log(`Downgrade! Ratings agencies cut your debt to ${RATINGS[r.rating]}. Borrowing gets more expensive.`, 'bad');
+      e.addScandal(2);
+    } else if (r.rating < e.rating) {
+      this.log(`Upgrade: ratings agencies raised your debt to ${RATINGS[r.rating]}.`, 'good');
+      this.capital = Math.min(100, this.capital + 5);
+    }
+    e.rating = r.rating;
+    this.outlook = r.outlook;
+    const interestBurden = e.interest / Math.max(1, e.income.total);
+    if (this.month >= this.crisisCalmUntil && ((r.crisis && e.debtPct > 40) || (interestBurden > 0.5 && e.rating >= 5))) this.startDebtCrisis();
+  }
+
+  startDebtCrisis() {
+    const e = this.economy;
+    e.debtPremium += 4; // lenders panic
+    this.crisisCalmUntil = this.month + 12;
+    this.log("Debt crisis! Lenders are refusing to buy your government's debt.", 'bad');
+    this.prompts.push({ type: 'debtCrisis' });
+  }
+
+  resolveDebtCrisis(choice) {
+    const e = this.economy;
+    const m = this.month;
+    if (choice === 'austerity') {
+      const cut = {};
+      for (const k of BUDGET_KEYS) cut[k] = Math.round(e.budget[k] * 0.88 * 100) / 100;
+      e.setBudget(cut);
+      e.addScandal(6);
+      for (const leg of this.members) if (leg.party === 'workers' || leg.party === 'green') leg.relationship = Math.max(-1, leg.relationship - 0.15);
+      this.crisisCalmUntil = m + 18;
+      e.debtPremium = Math.max(PREMIUM[e.rating], e.debtPremium - 3);
+      this.log('You announced austerity: every budget area is cut by 12%. Lenders calm down; voters are angry.', 'bad');
+    } else if (choice === 'print') {
+      e.debt *= 0.8;
+      e.shocks.push({ size: 10, monthsLeft: 12 });
+      this.bank.credibility = Math.max(0.1, this.bank.credibility - 0.3);
+      e.addScandal(4);
+      this.crisisCalmUntil = m + 12;
+      this.log(this.bankMode === 'independent'
+        ? 'You forced the national bank to print money and buy government debt. The governor protests; prices are rising fast.'
+        : 'The national bank printed money to buy government debt. Prices are rising fast.', 'bad');
+    } else {
+      e.debt *= 0.5;
+      e.rating = DEFAULTED;
+      e.debtPremium = PREMIUM[DEFAULTED];
+      e.defaultPenalty = 1.5;
+      e.growthShocks.push({ size: -0.05, monthsLeft: 18 });
+      e.addScandal(12);
+      this.outlook = 'stable';
+      this.defaultUntil = m + 18;
+      this.crisisCalmUntil = m + 36;
+      this.log('You defaulted: lenders get back half of what they are owed. Your country is cut off from borrowing, and a recession is coming.', 'bad');
+    }
   }
 
   // ---------- Monthly tick ----------
@@ -478,6 +711,11 @@ export class Game {
     const m = this.month;
 
     if (m % 12 === 0) this.prompts.push({ type: 'budget' });
+    if (this.shutdown) this.updateShutdown();
+    // Lenders' extra charge follows the rating; a default's stain fades.
+    e.debtPremium += (PREMIUM[e.rating] - e.debtPremium) / 12;
+    e.defaultPenalty *= 0.95;
+    if (m % REVIEW_EVERY === 3) this.reviewCredit();
     if (this.budgetDebate && m >= this.budgetDebate.returnAt) this.returnBudget();
     if (this.bankMode === 'independent' && m >= this.bank.governor.termEnds && !this.nomination) {
       this.nomination = { noise: makeNoise(this.members), candidates: this.governorCandidates(), current: this.bank.governor };

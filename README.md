@@ -42,7 +42,18 @@ You lead a country, but a 100-seat legislature keeps your power in check.
    - **Every January you propose a budget:** spending on healthcare, education, welfare and pensions,
      infrastructure, defence and administration (as a share of GDP). A green band shows what the legislature
      will accept. They debate it for a month and send it back, amended if your numbers were outside that band.
-     Sign it, or veto it and keep last year's budget.
+     Sign it, or veto it.
+   - **Government shutdown:** if you veto the budget, or the legislature votes it down, the government shuts down.
+     Each month costs growth and approval, and the damage grows. Voters punish whoever they blame: a blame meter
+     starts from how reasonable your budget was (and whether you vetoed it). In the Budget tab you can send a new
+     budget, call a vote on a stopgap (keeps last year's budget), give a speech, condemn the legislature, blame the
+     biggest opposition party, or order emergency pay for essential workers. After a while the legislature may pass
+     its own budget and send it to you.
+   - **Credit rating** (AAA to D, in the Budget tab): agencies review it every April and October, based on debt
+     for a country of your income, the deficit, inflation and growth. Worse ratings make borrowing more expensive.
+     If it falls far enough, a **debt crisis** hits and you must choose: austerity (cut every budget area by 12%),
+     print money (inflation jumps) or default (the debt halves, but you're rated D, cut off for 18 months and a
+     recession follows).
    - **Economy tab:** the national bank, inflation and charts (inflation and interest rate, unemployment,
      growth, debt, approval by income group, take-home pay, home prices and rents, home ownership). Interest-rate changes take about 7 months to fully affect the economy. Higher rates
      cool inflation but slow growth, raise unemployment and make the government's debt more expensive.

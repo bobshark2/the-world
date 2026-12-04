@@ -7,6 +7,7 @@
 import { startingLaws, PUBLIC_PARTY, partyIdeals, policyScale, startingBudget, BUDGET_KEYS } from './game/policies.js';
 import { NEUTRAL_REAL_RATE, TARGET_INFLATION } from './game/bank.js';
 import { Society, GROUPS, GROUP_KEYS } from './game/society.js';
+import { creditRisk, ratingFor, PREMIUM } from './game/credit.js';
 
 export const TAXES = [
   // base: share of GDP the tax is levied on.
@@ -87,9 +88,12 @@ export class Economy {
     this.effectiveReal = startRate - this.inflation; // the real rate the economy "feels" (lagged)
     // Average real (after-inflation) rate on the existing debt. Everything is in constant dollars, so
     // the government pays real interest, and only inflation nobody expected erodes the debt.
-    this.debtRate = clamp(startRate - 0.5 - this.inflation, -1, 6);
+    this.debtRate = clamp(startRate + 0.5 - this.inflation, -1, 6);
     this.debt = (s.gdp * stats.debtPct) / 100;
     this.shocks = []; // one-off price shocks: { size, monthsLeft }
+    this.growthShocks = []; // temporary hits to growth: { size (per year), monthsLeft }
+    this.shutdown = null; // { factor (share of program spending still paid), penalty (approval points) }
+    this.defaultPenalty = 0; // fades after a default
 
     this.population = s.population;
     this.laborShareBase = s.population ? s.laborForce / s.population : 0.47;
@@ -114,8 +118,11 @@ export class Economy {
 
     // Start with a modest deficit, as most governments run: about half of what would keep
     // the debt ratio steady, capped at 3% of GDP.
-    const interestPct = (this.debt * this.debtRate) / 100 / s.gdp * 100;
     const deficitPct = Math.min(3, (stats.debtPct / 100) * 3.5 * 0.6);
+    // The starting credit rating sets the extra interest lenders charge.
+    this.rating = ratingFor(creditRisk({ debtPct: stats.debtPct, deficitPct, inflation: this.inflation, growth: 2.5, gdpPerPerson: s.gdp / Math.max(1, s.population) }));
+    this.debtPremium = PREMIUM[this.rating];
+    const interestPct = (this.debt * (this.debtRate + this.debtPremium)) / 100 / s.gdp * 100;
     const programPct = Math.max(2, (income.total / s.gdp) * 100 - interestPct + deficitPct);
     this.budget = startingBudget(programPct);
 
@@ -141,10 +148,13 @@ export class Economy {
   }
   /** Yearly cost of the first-time buyer subsidy. */
   get subsidyCost() { return this.gdp * SUBSIDY_COST * (this.policy.buyerSubsidy || 0); }
-  get programSpending() { return (this.gdp * BUDGET_KEYS.reduce((a, k) => a + this.budget[k], 0)) / 100; }
+  get programSpending() {
+    const full = (this.gdp * BUDGET_KEYS.reduce((a, k) => a + this.budget[k], 0)) / 100;
+    return full * (this.shutdown ? this.shutdown.factor : 1);
+  }
   /** Yearly interest on the debt. Savings (negative debt) earn a modest return. */
   get interest() {
-    const rate = this.debt > 0 ? Math.max(0, this.debtRate) : Math.min(Math.max(0, this.debtRate), 3);
+    const rate = this.debt > 0 ? Math.max(0, this.debtRate + this.debtPremium) : Math.min(Math.max(0, this.debtRate), 3);
     return (this.debt * rate) / 100;
   }
   get spending() { return this.programSpending + this.subsidyCost + this.interest; }
@@ -185,7 +195,7 @@ export class Economy {
     // ---- Interest rates feed through with a lag ----
     if (this.month === 0) this.effectiveReal = policyRate - this.expectedInflation; // start in balance
     this.effectiveReal += (policyRate - this.expectedInflation - this.effectiveReal) / RATE_LAG;
-    this.debtRate += (clamp(policyRate + 1 - this.expectedInflation, -3, 15) - this.debtRate) / DEBT_RATE_LAG;
+    this.debtRate += (clamp(policyRate + 0.5 - this.expectedInflation, -3, 15) - this.debtRate) / DEBT_RATE_LAG;
     // Tightness is judged against the inflation people expect (the real rate borrowers face).
     const realGap = this.effectiveReal - NEUTRAL_REAL_RATE; // > 0: tight money
 
@@ -218,6 +228,9 @@ export class Economy {
     growth -= 0.002 * Math.max(0, sb.admin * 0.6 - b.admin); // a hollowed-out government works badly
     growth -= 0.005 * realGap;
     if (this.debtPct > 120) growth -= 0.005;
+    for (const g of this.growthShocks) { growth += g.size; g.monthsLeft--; }
+    this.growthShocks = this.growthShocks.filter((g) => g.monthsLeft > 0);
+    if (this.shutdown) growth -= 0.015; // closed offices, unpaid workers, delayed contracts
     // Very high inflation hurts growth (relative to where the country started, so bringing it down pays off).
     growth -= 0.0005 * (Math.max(15, this.inflation) - Math.max(15, this.start.inflation));
     this.productivity *= 1 + (growth + noise() * 0.004) / 12;
@@ -259,7 +272,8 @@ export class Economy {
       - (this.unemployment - this.start.unemployment) * 2.5
       + (this.gdpGrowth / 100 - NORMAL_GDP_GROWTH) * 150
       - Math.min(15, Math.max(0, this.debtPct - Math.max(60, this.start.debtPct)) * 0.15)
-      - this.scandal;
+      - this.scandal
+      - (this.shutdown ? this.shutdown.penalty : 0);
     // Each income group adds its own view of its money and homes. Prices hurt the poor most.
     const pain = clamp(inflationPain, -8, 25);
     const painWeight = { low: 1.25, middle: 1, upper: 0.85, rich: 0.6 };

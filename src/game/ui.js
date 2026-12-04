@@ -1,5 +1,6 @@
 // Game interface: top bar, dashboard tabs (Country / Policy / Legislature), pop-ups.
-import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, describeChanges } from './game.js';
+import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, SHUTDOWN_ACTIONS, describeChanges } from './game.js';
+import { RATINGS, RATING_NOTES, PREMIUM } from './credit.js';
 import { PARTIES, PARTY, POLICIES, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy } from './policies.js';
 import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
 import { lineChart } from './charts.js';
@@ -27,6 +28,7 @@ let hooks = {};
 
 // ---------- Modal ----------
 function modal(html, { wide = false } = {}) {
+  $('toast')?.classList.remove('show');
   const root = $('modal');
   root.innerHTML = `<div class="modal-card ${wide ? 'wide' : ''}">${html}</div>`;
   root.hidden = false;
@@ -201,10 +203,18 @@ function renderHud() {
   $('hud-stats').innerHTML = `
     <span class="chip" title="Political capital: spend it on meetings, promises, executive orders and campaigning">⚡ ${Math.floor(g.capital)}</span>
     <span class="chip ${g.approval < 30 ? 'bad' : g.approval >= 55 ? 'good' : ''}" title="Public approval">👍 ${pct(g.approval, 0)}</span>
+    ${g.shutdown ? `<span class="chip bad" title="Government shutdown: no budget has passed">⛔ Shutdown · ${g.shutdownMonths + 1} mo</span>` : ''}
+    ${g.economy.rating >= 6 ? `<span class="chip bad" title="Credit rating">💳 ${g.rating}</span>` : ''}
     <span class="chip ${g.economy.inflation > 6 ? 'bad' : ''}" title="Inflation · national bank interest rate">📈 ${pct(g.economy.inflation)} · 🏦 ${g.bank.rate.toFixed(2)}%</span>
     <span class="chip" title="Next legislative election">🗳 ${fmtMonth(new Date(Date.UTC(2026, g.nextElection, 1)))}</span>
     ${g.nextLeaderElection !== null ? `<span class="chip ${g.monthsToLeaderElection <= 6 ? 'bad' : ''}" title="Leader election: lose it and the game is over">🏛 You face voters ${fmtMonth(new Date(Date.UTC(2026, g.nextLeaderElection, 1)))}</span>` : ''}
     ${nc}`;
+  // Keep the dashboard just below the top bar, however many lines the chips take (PC layout).
+  const dash = $('dashboard');
+  if (document.body.classList.contains('mobile')) { dash.style.top = ''; dash.style.maxHeight = ''; return; }
+  const bottom = $('hud').getBoundingClientRect().bottom + 8;
+  dash.style.top = `${bottom}px`;
+  dash.style.maxHeight = `calc(100vh - ${bottom + 20}px)`;
 }
 
 function renderCountry() {
@@ -346,9 +356,20 @@ function renderBudget() {
     ? `<div class="box">Your ${year} budget is being debated. The legislature returns it in ${fmtMonth(new Date(Date.UTC(2026, g.budgetDebate.returnAt, 1)))}.</div>`
     : `<div class="muted small">You propose a new budget every January. Next: January ${year + 1}.</div>`;
   const healthShort = e.budget.health < e.healthNeed * 0.97;
+  const r = e.rating;
+  const outlookTxt = { positive: '<span class="good">positive ▲</span>', negative: '<span class="bad">negative ▼</span>', stable: 'stable' }[g.outlook];
+  const nextReview = g.month + (((3 - (g.month % 6) + 6) % 6) || 6); // reviews in April and October
   body.innerHTML = `
     <div class="title">Budget ${year}</div>
-    ${status}
+    ${g.shutdown ? shutdownBox(g) : status}
+    <div class="box">
+      <div class="box-title">💳 Credit rating: <span class="rating r${r}">${g.rating}</span> · outlook ${outlookTxt}</div>
+      <div class="muted small">${RATING_NOTES[r]}</div>
+      ${row('Extra interest lenders charge', `${e.debtPremium.toFixed(2)} pts <span class="muted">(${PREMIUM[r]} at this rating)</span>`)}
+      ${row('Next review', fmtMonth(new Date(Date.UTC(2026, nextReview, 1))))}
+      <div class="rating-scale">${RATINGS.map((x, i) => `<span class="${i === r ? 'on' : ''} r${i}">${x}</span>`).join('')}</div>
+      <div class="muted small">Agencies look at debt for a country of your income, the deficit, inflation and growth. Downgrades raise borrowing costs; below B, a debt crisis can strike.</div>
+    </div>
     <div class="section">Spending</div>
     ${BUDGET.map((b) => row(b.label, `${pct(e.budget[b.key], 2)} · ${money((e.gdp * e.budget[b.key]) / 100)}/yr`)).join('')}
     ${e.subsidyCost ? row('First-time buyer subsidy', `${money(e.subsidyCost)}/yr`) : ''}
@@ -365,6 +386,41 @@ function renderBudget() {
     ${row('Budget balance', `<span class="${e.balance >= 0 ? 'good' : 'bad'}">${money(e.balance, 2)}/yr (${pct((e.balance / e.gdp) * 100)} of GDP)</span>`)}
     ${row('Government debt', `${money(e.debt, 2)} (${pct(e.debtPct, 0)} of GDP)`)}
     <div class="muted small">Spending is set as a share of GDP. Money is shown in 2026 dollars.</div>`;
+  body.querySelectorAll('[data-sd]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.sd;
+    if (k === 'budget') g.requestNewBudget();
+    else { const msg = g.shutdownAct(k); if (msg) toast(msg); }
+    render();
+  }));
+}
+
+function toast(text) {
+  let el = $('toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.classList.remove('show'), 3500);
+}
+
+function shutdownBox(g) {
+  const sd = g.shutdown;
+  const you = Math.round(sd.blame * 100);
+  const acts = Object.entries(SHUTDOWN_ACTIONS).map(([k, a]) => `
+    <button class="secondary shutdown-act" data-sd="${k}" ${g.canShutdownAct(k) ? '' : 'disabled'} title="${esc(a.blurb)}">
+      <span>${a.label}</span><span class="muted">${a.cost}⚡</span></button>
+    <div class="muted small">${a.blurb}${k === 'relief' && g.month < sd.reliefUntil ? ' <b>Active.</b>' : ''}</div>`).join('');
+  return `
+    <div class="box shutdown">
+      <div class="box-title bad">⛔ Government shutdown · month ${g.shutdownMonths + 1}</div>
+      <div class="muted small">No budget has passed, so non-essential services have stopped. Every month costs growth and approval, and the damage grows. Voters punish whoever they blame.</div>
+      <div class="blame">
+        <div class="blame-bar"><i style="width:${you}%"></i></div>
+        <div class="blame-legend"><span class="bad">Voters blame you ${you}%</span><span class="good">the legislature ${100 - you}%</span></div>
+      </div>
+      <div class="btns"><button class="primary" data-sd="budget" ${g.budgetDebate ? 'disabled' : ''}>${g.budgetDebate ? 'Your new budget is being debated' : 'Send a new budget'}</button></div>
+      ${acts}
+    </div>`;
 }
 
 // ---- Policy tab ----
@@ -692,16 +748,43 @@ function showPrompt(p) {
       return `<tr class="${changed ? 'changed' : ''}"><td>${b.label}</td><td>${pct(p.proposal[b.key], 2)}</td><td>${changed ? `<b>${pct(p.amended[b.key], 2)}</b>` : pct(p.amended[b.key], 2)}</td></tr>`;
     }).join('');
     const total = (bud) => BUDGET_KEYS.reduce((a, k) => a + bud[k], 0);
-    html = `<h2>The legislature returned your budget</h2>
+    html = p.fromLegislature
+      ? `<h2>The legislature passed its own budget</h2>
+      <p>To end the shutdown, the legislature passed a budget of its own, ${p.result.yes}–${p.result.no}.</p>
+      <table class="budget-table"><tr><th>% of GDP</th><th>Last year</th><th>Legislature</th></tr>${rows}
+        <tr class="total"><td>Total programs</td><td>${pct(total(p.proposal), 2)}</td><td>${pct(total(p.amended), 2)}</td></tr></table>
+      <p class="muted small">Sign it to end the shutdown. Veto it and the shutdown goes on, and more voters will blame you.</p>`
+      : `<h2>The legislature returned your budget</h2>
       <p>${p.changes.length ? `They made ${p.changes.length} change${p.changes.length > 1 ? 's' : ''} and passed it ${p.result.yes}–${p.result.no}.` : `They passed it unchanged, ${p.result.yes}–${p.result.no}.`}</p>
       <table class="budget-table"><tr><th>% of GDP</th><th>You</th><th>Legislature</th></tr>${rows}
         <tr class="total"><td>Total programs</td><td>${pct(total(p.proposal), 2)}</td><td>${pct(total(p.amended), 2)}</td></tr></table>
-      <p class="muted small">Sign it, or veto it and keep last year's budget (legislators won't like it).</p>
+      <p class="muted small">${game.shutdown ? 'Sign it to end the shutdown, or veto it and the shutdown goes on.' : 'Sign it, or veto it. Without a signed budget, the government shuts down until one passes.'}</p>`;
+    html += `
       <div class="modal-actions"><button class="danger" data-act="veto">Veto</button><button class="primary" data-act="sign">Sign the budget</button></div>`;
     wire = (root) => {
       root.querySelector('[data-act="sign"]').addEventListener('click', () => { game.signBudget(p); done(); });
-      root.querySelector('[data-act="veto"]').addEventListener('click', () => { game.vetoBudget(); done(); });
+      root.querySelector('[data-act="veto"]').addEventListener('click', () => { game.vetoBudget(p); done(); });
     };
+  } else if (p.type === 'shutdown') {
+    const you = Math.round(p.blame * 100);
+    html = `<h2 class="bad">⛔ The government has shut down</h2>
+      <p>${p.cause === 'veto' ? 'You vetoed the budget' : 'The legislature voted down the budget'}, so there is no budget. Non-essential services have stopped. Each month it lasts costs growth and approval, and it gets worse over time.</p>
+      <div class="blame"><div class="blame-bar"><i style="width:${you}%"></i></div>
+        <div class="blame-legend"><span class="bad">Voters blame you ${you}%</span><span class="good">the legislature ${100 - you}%</span></div></div>
+      <p>Voters punish whoever they blame. They judge how reasonable your budget was compared with what the legislature wanted${p.cause === 'veto' ? ', and they saw you veto it' : ''}.</p>
+      <p class="muted small">In the <b>Budget</b> tab you can send a new budget, call a vote on a stopgap, give a speech, condemn the legislature, single out a party, or order emergency pay. After a while the legislature may pass its own budget and send it to you.</p>
+      <div class="modal-actions"><button class="primary" data-act="ok">Go to the Budget tab</button></div>`;
+    wire = (root) => root.querySelector('[data-act="ok"]').addEventListener('click', () => { tab = 'budget'; done(); expandSheet(); });
+  } else if (p.type === 'debtCrisis') {
+    const e = game.economy;
+    html = `<h2 class="bad">💳 Debt crisis</h2>
+      <p>Lenders have lost faith in your government (rated <b>${game.rating}</b>, debt ${pct(e.debtPct, 0)} of GDP, interest ${money(e.interest)}/yr). They are refusing to lend except at punishing rates. You must act now.</p>
+      <div class="choices">
+        <button class="choice" data-c="austerity"><b>Austerity</b><span>Cut every budget area by 12% right away. Lenders calm down and borrowing costs fall, but voters (especially low earners) are furious and growth slows.</span></button>
+        <button class="choice" data-c="print"><b>Print money</b><span>${game.bankMode === 'independent' ? 'Force the national bank to' : 'Have the national bank'} create money to buy a fifth of the debt. Painless today, but inflation jumps by about 10 points for a year and the bank loses credibility.</span></button>
+        <button class="choice danger" data-c="default"><b>Default</b><span>Stop paying: lenders get back only half of what they're owed. Your debt halves, but you're rated D and cut off for 18 months, a recession follows and approval takes a big hit.</span></button>
+      </div>`;
+    wire = (root) => root.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { game.resolveDebtCrisis(b.dataset.c); done(); }));
   } else if (p.type === 'nominate') {
     const n = game.nomination;
     const options = [...n.candidates];
@@ -796,7 +879,7 @@ function showBudgetEditor(done) {
     </div>
     <div class="box" id="bud-summary"></div>
     <div class="modal-actions">
-      <button class="secondary" data-act="keep">Keep last year's budget</button>
+      ${g.shutdown ? '' : `<button class="secondary" data-act="keep">Keep last year's budget</button>`}
       <button class="primary" data-act="submit">Send to the legislature</button>
     </div>`, { wide: true });
 
@@ -814,6 +897,6 @@ function showBudgetEditor(done) {
     refresh();
   }));
   root.querySelector('[data-act="submit"]').addEventListener('click', () => { g.submitBudget(draftBudget); done(); });
-  root.querySelector('[data-act="keep"]').addEventListener('click', () => { g.keepBudget(); done(); });
+  root.querySelector('[data-act="keep"]')?.addEventListener('click', () => { g.keepBudget(); done(); });
   refresh();
 }

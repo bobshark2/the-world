@@ -438,3 +438,32 @@ body.mobile .hemicycle circle { r: 7; }
 .group-table th { text-align: right; font-weight: 500; color: #8a94a6; padding: 3px 4px; font-size: 11px; }
 .group-table td { text-align: right; padding: 4px; border-top: 1px solid rgba(255,255,255,0.06); white-space: nowrap; }
 .group-table th:first-child, .group-table td:first-child { text-align: left; }
+
+/* Credit rating */
+.rating { font-weight: 700; padding: 1px 6px; border-radius: 4px; background: rgba(255,255,255,0.08); }
+.rating-scale { display: flex; gap: 3px; margin: 6px 0; }
+.rating-scale span { flex: 1; text-align: center; font-size: 11px; padding: 3px 0; border-radius: 3px; background: rgba(255,255,255,0.05); color: #8a94a6; }
+.rating-scale span.on { color: #0b0f19; font-weight: 700; }
+.rating-scale .on.r0, .rating-scale .on.r1, .rating-scale .on.r2 { background: #7bd88f; }
+.rating-scale .on.r3 { background: #b5e48c; }
+.rating-scale .on.r4, .rating-scale .on.r5 { background: #ffbe0b; }
+.rating-scale .on.r6, .rating-scale .on.r7 { background: #ff6b6b; }
+.rating.r6, .rating.r7 { color: #ff6b6b; }
+.rating.r4, .rating.r5 { color: #ffbe0b; }
+/* Shutdown */
+.box.shutdown { border-color: rgba(255,107,107,0.5); }
+.blame { margin: 8px 0; }
+.blame-bar { height: 10px; border-radius: 5px; background: #2fbf71; overflow: hidden; }
+.blame-bar i { display: block; height: 100%; background: #e63946; }
+.blame-legend { display: flex; justify-content: space-between; font-size: 12px; margin-top: 3px; }
+.shutdown-act { display: flex; justify-content: space-between; width: 100%; margin-top: 8px; text-align: left; }
+/* Debt crisis choices */
+.choices { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.choice { text-align: left; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.04); color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 4px; font: inherit; }
+.choice:hover { background: rgba(255,255,255,0.09); }
+.choice span { font-size: 12.5px; color: #aab3c5; }
+.choice.danger b { color: #ff6b6b; }
+/* Toast */
+#toast { position: fixed; left: 50%; bottom: 40px; transform: translate(-50%, 20px); background: #1b2333; color: #e8ecf3; border: 1px solid rgba(255,255,255,0.15); padding: 10px 14px; border-radius: 8px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 50; max-width: 90vw; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+body.mobile #toast { bottom: calc(50vh + 10px); }
