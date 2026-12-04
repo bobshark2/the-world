@@ -2,7 +2,7 @@
 // you or between other countries, and what winning or losing means. Mixed into Game.
 import {
   Military, War, WAR_GOALS, COMMIT_LEVELS, COMMANDS, NUCLEAR, fightMonth, estimate, nationForces, makeGeneral,
-  projection, reach, traitMul, airEdge, LANDLOCKED, hasTrait, gstat, quality, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS, DEFAULT_SPLIT,
+  projection, reach, traitMul, airEdge, LANDLOCKED, REAL_BASES, BASE_UPKEEP, hasTrait, gstat, quality, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS, DEFAULT_SPLIT,
 } from './military.js';
 import { BLOCS } from './worldData.js';
 import { makeNameGenerator } from './names.js';
@@ -13,7 +13,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const rand = () => Math.random();
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 
-export const MIL_COSTS = { appoint: 5, dismiss: 10, war: 20, strike: 15, peace: 5, arms: 10, escalate: 10, draft: 15, split: 5, doctrine: 10, industry: 10, buy: 10, base: 20, closeBase: 10 };
+export const MIL_COSTS = { baseAbroad: 15, leaveBase: 5, appoint: 5, dismiss: 10, war: 20, strike: 15, peace: 5, arms: 10, escalate: 10, draft: 15, split: 5, doctrine: 10, industry: 10, buy: 10, base: 20, closeBase: 10 };
 
 /** Defence blocs a foreign country belongs to (Realism only). */
 function defenceBlocsOf(d, iso) {
@@ -25,6 +25,8 @@ export const WarMethods = {
     const d = this.diplomacy;
     this.military = new Military(this.country.stats, this.economy);
     for (const n of Object.values(d.nations)) n.forces = nationForces(n);
+    // Bases you already have abroad (Realism): part of today's defence budget, so no extra upkeep.
+    if (d.mode === 'realism') this.military.abroad = (REAL_BASES[this.country.stats.iso3] || []).filter((h) => d.nations[h]).map((iso) => ({ iso, ready: -1, paid: false }));
     this.wars = [];
     this.warSeq = 1;
     this.mapChanges = []; // { type: 'territory' | 'annex', iso, by, f }
@@ -72,6 +74,7 @@ export const WarMethods = {
     const me = this.country.stats.iso3;
     const a = attacker === 'player' ? me : attacker;
     const b = defender === 'player' ? me : defender;
+    if (attacker === 'player' && this.diplomacy.nations[b] && this.staging(b).overland) return false; // marching in from a base next door
     return !this.diplomacy.neighbours(a, b) && !LANDLOCKED.includes(b) && !LANDLOCKED.includes(a);
   },
   get activeWars() { return this.wars.filter((w) => !w.over); },
@@ -102,12 +105,41 @@ export const WarMethods = {
     const a = iso(w.attacker);
     const b = iso(w.defender);
     const neighbor = d.neighbours(a, b);
+    if (w.attacker === 'player' && d.nations[b]) return this.staging(b).proj;
     const r = w.attacker === 'player' ? this.military.reach() : d.nations[a].forces.reach;
     return projection(d.distanceBetween(a, b), neighbor, r);
   },
   canReach(iso) {
-    const n = this.diplomacy.nations[iso];
-    return n.neighbor || projection(n.distance, false, this.military.reach()) > 0.25;
+    return this.staging(iso).proj > 0.25;
+  },
+  /** Can the base in this host be used against this target? */
+  baseUsable(host, target) {
+    const d = this.diplomacy;
+    const h = d.nations[host];
+    if (!h || host === target) return false;
+    if (h.puppet) return true;
+    return h.relation >= 0 && d.between(host, target) <= 40; // a host friendly with the target won't let you
+  },
+  /**
+   * Where a campaign against this country would be launched from: home, or one of your bases
+   * abroad that is ready, usable and closer. proj: share of your force that arrives.
+   * overland: the launch point borders the target (no landing from the sea needed).
+   */
+  staging(iso) {
+    const d = this.diplomacy;
+    const n = d.nations[iso];
+    const r = this.military.reach();
+    let best = { proj: projection(n.distance, n.neighbor, r), from: null, overland: n.neighbor, km: n.distance };
+    if (n.neighbor) return best;
+    for (const b of this.military.abroad) {
+      if (b.ready > this.month || !this.baseUsable(b.iso, iso)) continue;
+      const near = d.neighbours(b.iso, iso);
+      const km = d.distanceBetween(b.iso, iso);
+      // Supplies still come from home, so a base is never quite as good as a shared border.
+      const p = near ? 0.9 : 0.95 * projection(km, false, r);
+      if (p > best.proj) best = { proj: p, from: b.iso, overland: near, km };
+    }
+    return best;
   },
   /** Can you go to war with this country for this goal? { ok, why } */
   warGoalCheck(iso, goal) {
@@ -117,7 +149,7 @@ export const WarMethods = {
     if (this.activeWars.some((w) => [w.attacker, w.defender].includes(iso) && w.playerSide)) return { ok: false, why: 'You are already at war with them.' };
     if (this.activeWars.filter((w) => w.attacker === 'player').length >= 2) return { ok: false, why: 'You are already running two campaigns.' };
     if (!this.canReach(iso)) return { ok: false, why: 'Too far away for your forces to reach.' };
-    if (goal === 'territory' && !n.neighbor && (this.military.landlocked || LANDLOCKED.includes(iso))) return { ok: false, why: this.military.landlocked ? 'Without a coast, you can only take land from a neighbour.' : 'They have no coast: you can only take their land if you border them.' };
+    if (goal === 'territory' && !n.neighbor && !this.staging(iso).overland && (this.military.landlocked || LANDLOCKED.includes(iso))) return { ok: false, why: this.military.landlocked ? 'Without a coast, you can only take land from a neighbour.' : 'They have no coast: you can only take their land if you border them.' };
     if ((goal === 'regime' || goal === 'annex') && NUCLEAR.includes(iso)) return { ok: false, why: 'They have nuclear weapons: invading is too dangerous.' };
     if (goal === 'annex' && (n.stats.population > 0.15 * e.population || n.forces.power * 4 > this.military.power(e))) return { ok: false, why: 'Too big to annex: only countries much smaller and weaker than you.' };
     if (n.puppet && goal === 'regime') return { ok: false, why: 'Their government already answers to you.' };
@@ -142,7 +174,8 @@ export const WarMethods = {
   planCampaign(iso, goal, commit, commanderId) {
     const check = this.warGoalCheck(iso, goal);
     const n = this.diplomacy.nations[iso];
-    const proj = projection(n.distance, n.neighbor, this.military.reach());
+    const stage = this.staging(iso);
+    const proj = stage.proj;
     const amph = this.isAmphibious('player', iso, goal);
     const allies = this.likelyDefenders(iso);
     const exp = allies.filter((x) => x.p >= 0.5).map((x) => ({ power: x.n.forces.power }));
@@ -156,7 +189,7 @@ export const WarMethods = {
     });
     const cost = this.monthlyWarCost({ attacker: 'player', goal, commit, commander: commanderId, amphibious: amph });
     const air = amph ? airEdge({ power: this.military.power(this.economy), support: this.military.commands, doctrine: this.military.doctrine }, { power: n.forces.power }, proj) : null;
-    return { ...check, ...est, proj, allies, cost, amphibious: amph, airEdge: air, vote: WAR_GOALS[goal].vote, votes: WAR_GOALS[goal].vote ? this.warVoteEstimate(iso, goal) : null };
+    return { ...check, ...est, proj, stage, allies, cost, amphibious: amph, airEdge: air, vote: WAR_GOALS[goal].vote, votes: WAR_GOALS[goal].vote ? this.warVoteEstimate(iso, goal) : null };
   },
   committedTroops(w) {
     const goal = WAR_GOALS[w.goal];
@@ -193,6 +226,11 @@ export const WarMethods = {
       const passed = result.yes > SEATS / 2;
       this.prompts.push({ type: 'vote', title: passed ? 'War authorised' : 'War not authorised', passed, result, lines: [`${WAR_GOALS[goal].label}: ${n.name}`], needed: 51 });
       if (!passed) { this.log(`The legislature refused to authorise war against ${n.name}.`, 'bad'); return `The legislature voted ${result.yes}–${result.no} against the war.`; }
+    }
+    if (this.military.abroad.some((b) => b.iso === iso)) {
+      this.military.abroad = this.military.abroad.filter((b) => b.iso !== iso);
+      this.updateBaseUpkeep();
+      this.log(`Your base in ${n.name} was overrun and its troops withdrawn.`, 'bad');
     }
     const w = this.newWar({ attacker: 'player', defender: iso, goal, commit, commander });
     w.rally = n.relation < -40 ? 6 : n.relation < 0 ? 3 : -2;
@@ -793,8 +831,70 @@ export const WarMethods = {
     this.log(msg);
     return msg;
   },
+  // ---------- Your bases abroad ----------
+  abroadCheck(iso) {
+    const d = this.diplomacy;
+    const n = d.nations[iso];
+    if (!n || n.territory) return { ok: false, why: 'Not an independent country.' };
+    if (this.military.abroad.some((b) => b.iso === iso)) return { ok: false, why: 'You already have a base there.' };
+    if (this.activeWars.some((w) => w.playerSide && (w.attacker === iso || w.defender === iso))) return { ok: false, why: 'You are at war with them.' };
+    const shared = d.blocs.some((b) => b.benefits?.defence && b.members.includes(iso));
+    if (!n.puppet && n.relation < (shared ? 30 : 50)) return { ok: false, why: shared ? 'Relations must be 30+ even with an ally.' : 'Only close friends (relations 50+, or 30+ for allies) let you in.' };
+    if (this.capital < MIL_COSTS.baseAbroad) return { ok: false, why: 'Not enough political capital.' };
+    return { ok: true, chance: n.puppet ? 1 : clamp(0.3 + (n.relation - 50) / 50 + (shared ? 0.25 : 0), 0.15, 0.95), shared };
+  },
+  baseUpkeep() { return (BASE_UPKEEP / 100) * this.economy.gdp; },
+  updateBaseUpkeep() { this.economy.basesPct = BASE_UPKEEP * this.military.abroad.filter((b) => b.paid).length; },
+  openBaseAbroad(iso) {
+    const c = this.abroadCheck(iso);
+    if (!c.ok) return null;
+    this.capital -= MIL_COSTS.baseAbroad;
+    const d = this.diplomacy;
+    const n = d.nations[iso];
+    if (rand() > c.chance) {
+      d.nudge(iso, -2);
+      const msg = `${n.name} turned down your request for a military base.`;
+      this.log(msg, 'bad');
+      return msg;
+    }
+    this.military.abroad.push({ iso, ready: this.month + 6, paid: true });
+    this.updateBaseUpkeep();
+    d.nudge(iso, 4);
+    for (const x of Object.values(d.nations)) if (x.iso !== iso && d.between(x.iso, iso) <= -30) d.nudge(x.iso, -6);
+    const msg = `${n.name} agreed to host a base for your forces. It will be ready in 6 months.`;
+    this.log(msg, 'good');
+    return msg;
+  },
+  closeBaseAbroad(iso) {
+    const mil = this.military;
+    if (!mil.abroad.some((b) => b.iso === iso) || this.capital < MIL_COSTS.leaveBase) return null;
+    this.capital -= MIL_COSTS.leaveBase;
+    mil.abroad = mil.abroad.filter((b) => b.iso !== iso);
+    this.updateBaseUpkeep();
+    const n = this.diplomacy.nations[iso];
+    if (n) this.diplomacy.nudge(iso, -6);
+    const msg = `You closed your base in ${n?.name ?? iso}.`;
+    this.log(msg);
+    return msg;
+  },
+  /** Hosts that turn against you send your troops home. */
+  stepBasesAbroad() {
+    const d = this.diplomacy;
+    for (const b of [...this.military.abroad]) {
+      const n = d.nations[b.iso];
+      if (!n) { this.military.abroad = this.military.abroad.filter((x) => x !== b); continue; }
+      if (b.ready === this.month) this.log(`Your new base in ${n.name} is ready.`, 'good');
+      if (!n.puppet && n.relation < -10) {
+        this.military.abroad = this.military.abroad.filter((x) => x !== b);
+        this.prompts.push({ type: 'info', title: `Expelled from ${n.name}`, text: `Relations have collapsed, and ${n.name} has ordered your troops out. Your base there is closed.` });
+        this.log(`${n.name} expelled your troops and closed your base.`, 'bad');
+      }
+    }
+    this.updateBaseUpkeep();
+  },
   /** Monthly upkeep of the force-building choices. */
   stepBuild() {
+    this.stepBasesAbroad();
     const mil = this.military;
     const e = this.economy;
     const d = this.diplomacy;

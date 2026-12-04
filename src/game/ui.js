@@ -904,6 +904,10 @@ export function diplomacyHtml(iso) {
 
 export function bindDiplomacy(root, iso, refresh) {
   root.querySelector('[data-mil-plan]')?.addEventListener('click', () => campaignPlanner(iso));
+  root.querySelector('[data-base-ask]')?.addEventListener('click', () => {
+    const c = game.abroadCheck(iso);
+    confirmDialog(`Ask ${game.diplomacy.nations[iso].name} for a military base?`, `About ${Math.round(c.chance * 100)}% chance they agree. The base is ready in 6 months, costs about ${money(game.baseUpkeep())} a year, and lets you launch campaigns from there. Their rivals won't like it. Costs ⚡${MIL_COSTS.baseAbroad}.`, 'Ask them', false, () => { const m = game.openBaseAbroad(iso); refresh?.(); return m; });
+  });
   root.querySelector('[data-op-plan]')?.addEventListener('click', () => opPlanner(iso));
   root.querySelectorAll('[data-diplo]').forEach((b) => b.addEventListener('click', () => {
     const a = game.nationActions(iso).find((x) => x.id === b.dataset.diplo);
@@ -956,6 +960,7 @@ function renderBudget() {
     ${e.industryCost ? row('Farm subsidies & industrial policy', `${money(e.industryCost)}/yr`) : ''}
     ${e.blocDues ? row('Net payments to shared bloc budgets', `${money(e.blocDues)}/yr`) : ''}
     ${row('Intelligence agency', `${money(e.agencyCost)}/yr`)}
+    ${e.basesCost ? row('New bases abroad', `${money(e.basesCost)}/yr`) : ''}
     ${g.eventSpend?.year === year && g.eventSpend.total ? row('One-off spending from your decisions this year', `${g.eventSpend.total < 0 ? '−' : ''}${money(Math.abs(g.eventSpend.total))} <span class="muted">(on the debt)</span>`) : ''}
     ${row('Interest on the debt', `${money(e.interest)}/yr`)}
     ${row('<b>Total spending</b>', `<b>${money(e.spending, 2)}/yr</b>`)}
@@ -1650,7 +1655,32 @@ function buildHtml(g) {
       <div class="muted small">A great power with troops in your country will almost surely fight for you, and attackers think twice. Its rivals will hate it, and some of your people will protest.</div>
       ${mil.bases.length ? mil.bases.map((iso) => `<div class="row"><span>${esc(d.nations[iso]?.name ?? iso)} has troops here</span><span><button class="danger small-btn" data-build="close" data-k="${iso}" ${g.capital >= MIL_COSTS.closeBase ? '' : 'disabled'}>Ask them to leave (⚡${MIL_COSTS.closeBase})</button></span></div>`).join('') : ''}
       <div class="btns">${protectors.map((iso) => { const c = g.baseCheck(iso); return `<button class="secondary" data-build="base" data-k="${iso}" ${c.ok ? '' : 'disabled'} title="${esc(c.why || `About ${Math.round(c.chance * 100)}% chance they agree`)}">Invite ${esc(d.nations[iso].name)}${c.ok ? ` (${Math.round(c.chance * 100)}%)` : ''}</button>`; }).join('')}</div>
-      <div class="muted small">Inviting costs ⚡${MIL_COSTS.base}. Only close friends (relations 50+) say yes.</div></div>`;
+      <div class="muted small">Inviting costs ⚡${MIL_COSTS.base}. Only close friends (relations 50+) say yes.</div></div>
+    ${abroadHtml(g)}`;
+}
+function abroadHtml(g) {
+  const mil = g.military;
+  const d = g.diplomacy;
+  const ready = (b) => b.ready <= g.month;
+  return `<div class="bloc"><div class="bloc-head"><b>Your bases abroad</b> <span class="muted small">${mil.abroad.length || 'none'}</span></div>
+      <div class="muted small">Wars are fought at a distance: the farther the target, the less of your force arrives. A campaign is launched from home or from your nearest base that the host lets you use (it won't if it is friendly with the target). A base next to the target lets you march in without a landing from the sea.</div>
+      ${mil.abroad.map((b) => `<div class="row"><span>${esc(d.nations[b.iso]?.name ?? b.iso)} <span class="muted small">${ready(b) ? '' : `· ready ${fmtMonth(new Date(Date.UTC(2026, b.ready, 1)))}`}${b.paid ? ` · ${money(g.baseUpkeep())}/yr` : ''}</span></span><span><button class="secondary small-btn" data-build="leave" data-k="${b.iso}" ${g.capital >= MIL_COSTS.leaveBase ? '' : 'disabled'}>Close (⚡${MIL_COSTS.leaveBase})</button></span></div>`).join('')}
+      <div class="btns"><button class="secondary" data-build="abroad" ${g.capital >= MIL_COSTS.baseAbroad ? '' : 'disabled'}>Ask a country for a base (⚡${MIL_COSTS.baseAbroad})</button></div>
+      <div class="muted small">A new base takes 6 months to set up and costs about ${money(g.baseUpkeep())} a year. Hosts must be close friends (relations 50+, or 30+ for allies); a host that turns hostile will throw you out.</div></div>`;
+}
+function abroadDialog() {
+  const g = game;
+  const d = g.diplomacy;
+  const prev = speed;
+  setSpeed(0);
+  const options = Object.values(d.nations).filter((n) => !n.territory && !g.military.abroad.some((b) => b.iso === n.iso) && (n.relation >= 25 || n.puppet))
+    .map((n) => ({ n, c: g.abroadCheck(n.iso) })).sort((a, b) => (b.c.ok - a.c.ok) || b.n.relation - a.n.relation);
+  const m = modal(`<h2>Ask for a military base</h2>
+    <p class="muted small">Pick a friendly country close to where you may need to fight. Costs ⚡${MIL_COSTS.baseAbroad}; if they agree, the base is ready in 6 months and costs about ${money(g.baseUpkeep())} a year. Their rivals will not be pleased.</p>
+    <div class="choices pick-list">${options.length ? options.map(({ n, c }) => `<button class="choice" data-host="${n.iso}" ${c.ok ? '' : 'disabled'}><b>${esc(n.name)}</b><span>${relSpan(n.relation)}${c.ok ? ` · about ${Math.round(c.chance * 100)}% chance they agree${c.shared ? ' · ally' : ''}` : ` · ${esc(c.why)}`}</span></button>`).join('') : '<div class="muted">No country is friendly enough yet. Improve relations in the World tab.</div>'}</div>
+    <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button></div>`, { wide: true });
+  m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+  m.querySelectorAll('[data-host]').forEach((b) => b.addEventListener('click', () => { closeModal(); const msg = g.openBaseAbroad(b.dataset.host); if (msg) toast(msg); setSpeed(prev); render(); }));
 }
 function bindBuild(root) {
   const g = game;
@@ -1662,6 +1692,8 @@ function bindBuild(root) {
       case 'industry': return confirmDialog('Expand the arms industry?', `Costs ${money(g.industryCost())}, paid over two years. When it's done, your equipment budget buys more and exports bring in money. Costs ⚡${MIL_COSTS.industry}.`, 'Start building', false, () => g.buildIndustry());
       case 'base': { const c = g.baseCheck(k); return confirmDialog(`Invite ${g.diplomacy.nations[k].name} to base troops here?`, `About ${Math.round(c.chance * 100)}% chance they agree. Their rivals will turn hostile, and some voters will protest. Costs ⚡${MIL_COSTS.base}.`, 'Ask them', false, () => g.inviteBase(k)); }
       case 'close': return confirmDialog(`Ask ${g.diplomacy.nations[k].name} to withdraw?`, `They will be offended. Costs ⚡${MIL_COSTS.closeBase}.`, 'Ask them to leave', true, () => g.closeBase(k));
+      case 'abroad': return abroadDialog();
+      case 'leave': return confirmDialog(`Close your base in ${g.diplomacy.nations[k]?.name ?? k}?`, `Your troops come home and the upkeep stops. They will be a little offended, and getting it back means asking again. Costs ⚡${MIL_COSTS.leaveBase}.`, 'Close the base', true, () => g.closeBaseAbroad(k));
       case 'split': return splitDialog();
       case 'buy': return armsDialog();
     }
@@ -1808,7 +1840,9 @@ export function campaignPlanner(iso) {
         ${row('Their strength', `${n.forces.power.toFixed(0)} <span class="muted small">(yours ${mil.power(g.economy).toFixed(0)})</span>`)}
         ${row('Their troops', num(n.forces.troops))}
         ${row('Relations', relSpan(n.relation))}
-        ${row('Distance', n.neighbor ? 'Neighbour' : `${num(n.distance)} km · ${Math.round(plan.proj * 100)}% of your force arrives`)}
+        ${row('Distance', n.neighbor ? 'Neighbour' : plan.stage.from
+          ? `${num(plan.stage.km)} km from your base in ${esc(d.nations[plan.stage.from].name)}${plan.stage.overland ? ' (next door)' : ''} · ${Math.round(plan.proj * 100)}% of your force arrives`
+          : `${num(n.distance)} km from home · ${Math.round(plan.proj * 100)}% of your force arrives`)}
         <div class="section">War goal</div>
         ${Object.entries(WAR_GOALS).map(([k, x]) => { const c = g.warGoalCheck(st.iso, k); return `<label class="goal-opt ${c.ok ? '' : 'off'}"><input type="radio" name="goal" value="${k}" ${k === st.goal ? 'checked' : ''} ${c.ok ? '' : 'disabled'}> <b>${esc(x.label)}</b><div class="muted small">${esc(c.ok ? x.blurb : c.why)}</div></label>`; }).join('')}
         <div class="section">Commitment</div>
@@ -1863,7 +1897,8 @@ export function militaryInfoHtml(iso) {
     ${row('Troops', num(n.forces.troops))}
     ${n.forces.nuclear ? row('Nuclear weapons', 'Yes') : ''}
     ${n.puppet ? '<div class="note">Its government was installed by you.</div>' : ''}
-    ${war ? `<div class="note bad">You are at war: ${esc(g.frontText(war))}.</div>` : `<div class="btns"><button class="danger" data-mil-plan="${iso}">⚔ Plan a campaign</button></div>`}`;
+    ${g.military.abroad.some((b) => b.iso === iso) ? `<div class="note">You have a military base here.</div>` : ''}
+    ${war ? `<div class="note bad">You are at war: ${esc(g.frontText(war))}.</div>` : `<div class="btns"><button class="danger" data-mil-plan="${iso}">⚔ Plan a campaign</button>${(() => { const c = g.abroadCheck(iso); return c.ok ? `<button class="secondary" data-base-ask="${iso}">Ask for a base (⚡${MIL_COSTS.baseAbroad}, ~${Math.round(c.chance * 100)}%)</button>` : ''; })()}</div>`}`;
 }
 export function showMilitaryTab() { tab = 'military'; render(); }
 

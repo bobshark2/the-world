@@ -13,6 +13,19 @@ const rand = () => Math.random();
 const pick = (list) => list[Math.floor(rand() * list.length)];
 
 export const NUCLEAR = ['USA', 'RUS', 'CHN', 'GBR', 'FRA', 'IND', 'PAK', 'ISR', 'PRK'];
+/** Military bases abroad as of early 2026 (Realism games): host countries for each. */
+export const REAL_BASES = {
+  USA: ['DEU', 'JPN', 'KOR', 'GBR', 'ITA', 'ESP', 'POL', 'ROU', 'TUR', 'GRC', 'BHR', 'QAT', 'KWT', 'ARE', 'SAU', 'DJI', 'PHL', 'AUS'],
+  GBR: ['CYP', 'BHR', 'OMN', 'KEN', 'BRN', 'EST'],
+  FRA: ['DJI', 'ARE', 'GAB'],
+  RUS: ['BLR', 'ARM', 'TJK', 'KGZ'],
+  CHN: ['DJI'],
+  TUR: ['QAT', 'SOM'],
+  JPN: ['DJI'],
+  ITA: ['DJI'],
+  IND: ['TJK'],
+};
+export const BASE_UPKEEP = 0.03; // % of GDP a year for each base you open
 export const LANDLOCKED = ['AFG', 'AND', 'ARM', 'AUT', 'AZE', 'BLR', 'BTN', 'BOL', 'BWA', 'BFA', 'BDI', 'CAF', 'TCD', 'CZE', 'SWZ', 'ETH', 'HUN', 'KAZ', 'XKX', 'KGZ', 'LAO', 'LSO', 'LIE', 'LUX', 'MWI', 'MLI', 'MDA', 'MNG', 'NPL', 'NER', 'MKD', 'PRY', 'RWA', 'SMR', 'SRB', 'SVK', 'SSD', 'CHE', 'TJK', 'TKM', 'UGA', 'UZB', 'VAT', 'ZMB', 'ZWE'];
 
 /** Years of defence budgets that make up a country's stock of equipment. */
@@ -167,6 +180,7 @@ export class Military {
     this.industryBuild = null; // { level, at }
     this.deliveries = []; // { from, perMonth, monthsLeft }
     this.bases = []; // countries with troops based in yours
+    this.abroad = []; // your bases in other countries: { iso, ready (month), paid }
   }
   get doc() { return DOCTRINES[this.doctrine]; }
   /** Training makes the same troops and kit worth more. */

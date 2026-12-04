@@ -191,7 +191,8 @@ export class Economy {
   /** Yearly net payment into blocs' shared budgets (0 if you receive more than you pay). */
   get blocDues() { return this.diplomacy ? Math.max(0, -this.diplomacy.blocBudget(this)) : 0; }
   get agencyCost() { return (this.gdp * (this.agencyPct || 0)) / 100; }
-  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.interest + this.blocDues + this.agencyCost; }
+  get basesCost() { return (this.gdp * (this.basesPct || 0)) / 100; }
+  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.interest + this.blocDues + this.agencyCost + this.basesCost; }
   get balance() { return this.income.total - this.spending; }
   get debtPct() { return (this.debt / this.gdp) * 100; }
   get treasury() { return -this.debt; }

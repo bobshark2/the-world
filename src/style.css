@@ -548,3 +548,5 @@ body.mobile .news-card .nc-title { font-size: 13px; }
 body.mobile .news-card .nc-text { font-size: 12px; -webkit-line-clamp: 1; }
 body.mobile .news-card .nc-x { width: 32px; height: 32px; }
 .radio.sub { padding-left: 22px; }
+.pick-list { max-height: 55vh; overflow-y: auto; }
+.choice:disabled { opacity: 0.5; cursor: default; }
