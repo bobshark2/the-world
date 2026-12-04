@@ -15,7 +15,7 @@ import { Sectors } from './game/sectors.js';
 import { Currency } from './game/currency.js';
 
 import { PROGRAMS } from './game/econConfig.js';
-import { CORE, TAXES, LAW_SHOCKS as LS, STEP as K, APPROVAL as A, CYCLE } from './game/econConfig.js';
+import { CORE, TAXES, LAW_SHOCKS as LS, STEP as K, APPROVAL as A, CYCLE, INVESTMENT, CRISIS } from './game/econConfig.js';
 
 // base: share of GDP the tax is levied on. jobs/growth/mood: harm per point (see econConfig.js).
 export { TAXES };
@@ -128,7 +128,9 @@ export class Economy {
     this.diplomacy = diplomacy; // trade with the rest of the world (optional, for tests)
     if (diplomacy?.lockedTariff != null) this.policy.tariffs = diplomacy.lockedTariff;
     this.crime = 100; // crime rate, 2026 = 100
-    this.policyStocks = { rd: 0, edu: 0, green: 0 }; // slow results of research, universities, renewables
+    this.policyStocks = { rd: 0, edu: 0, green: 0, invest: 0 }; // slow results of research, universities, renewables; investment
+    this.creditStain = 0; // risk points lenders add after a default or printing spree; fades over years
+    this.defaulted = false; // cut off from lending: deficits are paid for by printing
     this.hoursFx = 1; // output lost (or gained) to a shorter working week
     const propertyPct = (this.society.propertyRevenue(this.policy.propertyTax) / s.gdp) * 100
       + (diplomacy ? (diplomacy.tariffRevenue(this) / s.gdp) * 100 : 0);
@@ -149,6 +151,14 @@ export class Economy {
     this.start = { ...s, rates: { ...this.policy }, policy: { ...this.policy }, budget: { ...this.budget }, income, inflation: this.inflation };
     this.publicIdeals = partyIdeals(PUBLIC_PARTY, this.start.policy);
     this.society.init(this);
+  }
+
+  /** Fields added since older saves (save.js calls this when loading one). */
+  fillDefaults() {
+    this.policyStocks ??= { rd: 0, edu: 0, green: 0 };
+    this.policyStocks.invest ??= 0;
+    this.creditStain ??= 0;
+    this.defaulted ??= false;
   }
 
   get rates() { return this.policy; }
@@ -188,7 +198,9 @@ export class Economy {
   }
   /** Yearly interest on the debt. Savings (negative debt) earn a modest return. */
   get interest() {
-    const rate = this.debt > 0 ? Math.max(0, this.debtRate + this.debtPremium) : Math.min(Math.max(0, this.debtRate), 3);
+    // In default the old debt is frozen while it's restructured: no default premium on it.
+    const premium = this.defaulted ? 0 : this.debtPremium;
+    const rate = this.debt > 0 ? Math.max(0, this.debtRate + premium) : Math.min(Math.max(0, this.debtRate), 3);
     return (this.debt * rate) / 100;
   }
   /** Yearly cost of farm subsidies and industrial policy. */
@@ -336,10 +348,15 @@ export class Economy {
     const avg = this.inflationHistory.reduce((a, v) => a + v, 0) / this.inflationHistory.length;
     this.expectedInflation = credibility * TARGET_INFLATION + (1 - credibility) * avg;
     const deficitPct = Math.max(0, (-this.balance / this.gdp) * 100);
+    // While cut off from lenders after a default, the bank prints whatever the government can't pay.
+    const monetised = this.defaulted ? CRISIS.default.monetise * deficitPct : 0;
+    // Voters worry about borrowing they can see getting out of hand.
+    const dw = CRISIS.deficitWorry;
+    const worry = Math.min(dw.max, Math.max(0, deficitPct - dw.over) * dw.per);
     let shock = 0;
     for (const s of this.shocks) { shock += s.size; s.monthsLeft--; }
     this.shocks = this.shocks.filter((s) => s.monthsLeft > 0);
-    const inflTarget = this.expectedInflation + K.phillips * (this.naturalUnemployment - this.unemployment) + K.deficitInflation * deficitPct + shock + K.cycleInflation * cx + fx.inflation + fx2.inflation;
+    const inflTarget = this.expectedInflation + K.phillips * (this.naturalUnemployment - this.unemployment) + K.deficitInflation * deficitPct + shock + K.cycleInflation * cx + fx.inflation + fx2.inflation + monetised;
     this.inflation = clamp(this.inflation + (inflTarget - this.inflation) * K.inflSpeed + noise() * K.inflNoise, -5, 200);
     this.inflationHistory.push(this.inflation);
     if (this.inflationHistory.length > 12) this.inflationHistory.shift();
@@ -354,6 +371,11 @@ export class Economy {
     for (const g of this.growthShocks) { growth += g.size; g.monthsLeft--; }
     this.growthShocks = this.growthShocks.filter((g) => g.monthsLeft > 0);
     growth += sec.realGrowth + fx.growth + fx2.growth;
+    // Investment adjusts over a few years to corporate tax and to a punishing top rate.
+    const inv = INVESTMENT.corporate * (this.policy.corporate - this.start.policy.corporate)
+      + INVESTMENT.topTaxFlight * Math.max(0, (this.policy.topTax || 0) - 10);
+    this.policyStocks.invest += (inv - this.policyStocks.invest) / INVESTMENT.months;
+    growth += this.policyStocks.invest;
     if (this.shutdown) growth += K.shutdownGrowth; // closed offices, unpaid workers, delayed contracts
     // Very high inflation hurts growth (relative to where the country started, so bringing it down pays off).
     growth -= K.highInflationGrowth * (Math.max(15, this.inflation) - Math.max(15, this.start.inflation));
@@ -413,11 +435,13 @@ export class Economy {
       + this.warMood
       + this.draftMood
       + this.spyMood
-      - (this.shutdown ? this.shutdown.penalty : 0);
+      - (this.shutdown ? this.shutdown.penalty : 0)
+      - worry;
     // Each income group adds its own view of its money and homes. Prices hurt the poor most.
     const pain = clamp(inflationPain, ...A.painClamp);
     const painWeight = A.painWeight;
-    const fairness = Math.min(A.fairness.cap, p.topTax || 0) * A.fairness.per; // most people like taxing the top
+    const fairness = Math.min(A.fairness.cap, p.topTax || 0) * A.fairness.per // most people like taxing the top
+      - INVESTMENT.corporateFairness * Math.max(0, this.start.policy.corporate - this.policy.corporate); // and dislike corporate giveaways
     let overall = 0;
     for (const g of GROUPS) {
       const k = g.key;
@@ -428,6 +452,7 @@ export class Economy {
     }
     this.approval = overall;
     this.scandal *= 0.93;
+    this.creditStain *= CRISIS.stainDecay;
 
     this.month += 1;
   }

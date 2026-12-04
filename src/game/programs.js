@@ -62,13 +62,26 @@ export function policyRevenue(e) {
   return out;
 }
 
+/** Lasting inflation from a basic income: money paid out beyond what the budget covers chases the same goods. */
+function ubiPrices(e) {
+  const paidPct = ((e.policy.basicIncome || 0) - (e.start.policy.basicIncome || 0)) * 12 * e.population * ADULT_SHARE / e.gdp * 100;
+  if (paidPct <= 0) return 0;
+  const deficitPct = Math.max(0, (-e.balance / e.gdp) * 100);
+  return PROGRAMS.ubiPrices * Math.min(paidPct, deficitPct);
+}
+
 /** Basic income paid each year, per worker (how it shows up in each group's take-home pay). */
 export function basicIncomePerWorker(e) {
   return ((e.policy.basicIncome || 0) * 12 * e.population * ADULT_SHARE) / Math.max(1, e.employed);
 }
 
 /** Hours worked a week under a working-week limit. */
-export const hoursOf = (p, POLICY) => at(POLICY.workWeek.hours, p.workWeek ?? 0);
+// Average hours actually worked under a legal limit (null = none). Most people work about 42 hours; a cap
+// pulls the average down a little less than the cap itself, and never above it.
+export const hoursOf = (p, POLICY) => {
+  const limit = at(POLICY.workWeek.hours, p.workWeek ?? 0);
+  return limit == null ? PROGRAMS.typicalHours : Math.min(limit, PROGRAMS.typicalHours * (limit / 48) ** PROGRAMS.hoursBite);
+};
 
 /**
  * Monthly effects of the newer policies, relative to 2026. Returns
@@ -88,7 +101,7 @@ export function policyEffects(e, POLICY) {
   const out = {
     growth: lin(EFFECTS.growth, ex),
     unemployment: lin(EFFECTS.unemployment, ex),
-    inflation: lin(EFFECTS.inflation, ex),
+    inflation: lin(EFFECTS.inflation, ex) + ubiPrices(e),
     pop: lin(EFFECTS.pop, ex),
     labour: 1 - PROGRAMS.ubiLabour * clamp(ubi / meanPay(e), 0, 1),
     terms: { low: lin(T.low, ex), middle: lin(T.middle, ex), upper: lin(T.upper, ex), rich: lin(T.rich, ex) },

@@ -103,7 +103,9 @@ export class Society {
   /** Yearly revenue from the top-earners surcharge. */
   topTaxRevenue(ratePct, employed) {
     const richIncome = employed * SOCIETY.topTax.richShare * this.pre.rich;
-    return (ratePct / 100) * BURDEN.topTax.rich * richIncome * (1 - SOCIETY.topTax.avoidance * (ratePct / 100) ** 2);
+    const t = SOCIETY.topTax;
+    const flight = t.flight * (Math.max(0, ratePct - t.free) / 100) ** 2; // reported less, or moved abroad
+    return (ratePct / 100) * BURDEN.topTax.rich * richIncome * Math.max(0, 1 - t.avoidance * (ratePct / 100) ** 2 - flight);
   }
 
   /** Share of each group's income paid in tax, at the given policy. */

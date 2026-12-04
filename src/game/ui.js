@@ -20,7 +20,7 @@ import { AID_LEVELS, RESIST_COSTS } from './resistance.js';
 import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
 import { serialize, deserialize, hasOpenDecision } from './save.js';
-import { programCosts, PROGRAM_LABELS, REVENUE_LABELS } from './programs.js';
+import { programCosts, PROGRAM_LABELS, REVENUE_LABELS, ADULT_SHARE } from './programs.js';
 import { forecastBill } from './forecast.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
@@ -1245,7 +1245,19 @@ function policyControl(p) {
       </div>
       ${control}
       ${p.note ? `<div class="muted small">${p.note}</div>` : ''}
+      ${p.key === 'basicIncome' ? `<div class="small policy-cost" id="ubi-cost">${ubiCostLine(val)}</div>` : ''}
     </div>`;
+}
+
+/** What a basic income costs: said plainly, because it's the biggest number in the game. */
+function ubiCostLine(val) {
+  const e = game.economy;
+  const yearly = val * 12 * e.population * ADULT_SHARE;
+  if (!yearly) return '<span class="muted">Paid to every adult. Costs nothing at $0.</span>';
+  const pct = (yearly / e.gdp) * 100;
+  const vsTax = (yearly / e.income.total) * 100;
+  const tone = pct >= 5 ? 'bad' : pct >= 2 ? 'warn' : 'muted';
+  return `<span class="${tone}">Costs ${money(yearly)} a year: ${pct.toFixed(1)}% of GDP, ${vsTax.toFixed(0)}% of all tax income.</span>${pct >= 5 ? ' <span class="muted">People also work less, and money not covered by taxes pushes prices up for as long as it\'s paid.</span>' : ''}`;
 }
 
 function renderPolicy(monthly) {
@@ -1291,6 +1303,7 @@ function refreshPolicyRow(key) {
   const val = draft[key] ?? cur;
   const changed = val !== cur;
   el.classList.toggle('changed', changed);
+  if (key === 'basicIncome' && $('ubi-cost')) $('ubi-cost').innerHTML = ubiCostLine(val);
   el.querySelector('.policy-val').innerHTML = changed
     ? `<s>${formatPolicy(key, cur)}</s> → <b>${formatPolicy(key, val)}</b> <button class="link" data-reset="${key}" title="Reset">↺</button>`
     : formatPolicy(key, cur);
@@ -1627,9 +1640,9 @@ function showPrompt(p) {
       <div class="choices">
         <button class="choice" data-c="austerity"><b>Austerity</b><span>Cut every budget area by 12% right away. Lenders calm down and borrowing costs fall, but voters (especially low earners) are furious and growth slows.</span></button>
         ${e.currency.regime === 'union'
-          ? `<button class="choice" data-c="rescue"><b>Ask for a rescue</b><span>You can't print ${esc(e.currency.name)}s. Your currency partners and the IMF lend you money and ease some of the debt, but only if you cut every budget area by 8%. Voters resent the outside control, and it costs political capital.</span></button>`
-          : `<button class="choice" data-c="print"><b>Print money</b><span>${game.bankMode === 'independent' ? 'Force the national bank to' : 'Have the national bank'} create money to buy a fifth of the debt. Painless today, but inflation jumps by about 10 points for a year and the bank loses credibility.${e.currency.regime === 'peg' ? ' The fixed exchange rate will come under heavy pressure.' : ''}</span></button>`}
-        <button class="choice danger" data-c="default"><b>Default</b><span>Stop paying: lenders get back only half of what they're owed. Your debt halves, but you're rated D and cut off for 18 months, a recession follows and approval takes a big hit.</span></button>
+          ? `<button class="choice" data-c="rescue"><b>Ask for a rescue</b><span>You can't print ${esc(e.currency.name)}s. Your currency partners and the IMF lend you money and ease some of the debt, but only if you cut every budget area by 10%. Voters resent the outside control, and it costs political capital.</span></button>`
+          : `<button class="choice" data-c="print"><b>Print money</b><span>${game.bankMode === 'independent' ? 'Force the national bank to' : 'Have the national bank'} create money to buy a fifth of the debt. Painless today, but inflation jumps by about 10 points for a year and stays higher for three, the currency sags, and the bank and your credit rating carry the stain for years.${e.currency.regime === 'peg' ? ' The fixed exchange rate will come under heavy pressure.' : ''}</span></button>`}
+        <button class="choice danger" data-c="default"><b>Default</b><span>Stop paying: lenders get back only 60% of what they're owed. You're rated D and cut off for two and a half years, so any deficit must be printed; a recession follows, approval takes a big hit, and lenders stay wary long after.</span></button>
       </div>`;
     wire = (root) => root.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { game.resolveDebtCrisis(b.dataset.c); done(); }));
   } else if (p.type === 'event') {

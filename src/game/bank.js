@@ -19,6 +19,8 @@ export const BANK_MODES = {
   government: { label: 'Government-controlled', blurb: 'You set interest rates yourself, but the bank has less credibility, so inflation is harder to control.' },
 };
 
+import { CRISIS } from './econConfig.js';
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const MAX_RATE = 200;
 const quarter = (v) => Math.round(v * 4) / 4;
@@ -69,11 +71,13 @@ export class Bank {
    */
   update(inflation) {
     const miss = Math.abs(inflation - TARGET_INFLATION);
-    const ceiling = this.mode === 'government' ? 0.55 : 0.9;
+    // A bank that was made to print money takes years to be believed again (scar).
+    this.scar = (this.scar || 0) * CRISIS.scarDecay;
+    const ceiling = (this.mode === 'government' ? 0.55 : 0.9) - this.scar;
     this.recent = [...(this.recent || []), inflation].slice(-12);
     const progress = this.recent.length === 12 && this.recent[0] - inflation > Math.max(1, miss * 0.15);
     const change = miss < 1.5 ? 0.004 : progress ? 0.004 : -0.002 * Math.min(miss, 10);
-    this.credibility = clamp(this.credibility + change, 0.1, ceiling);
+    this.credibility = clamp(this.credibility + change, 0.1, Math.max(0.1, ceiling));
   }
 
   lean(direction) {

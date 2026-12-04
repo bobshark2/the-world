@@ -1,5 +1,6 @@
 // Ties the economy and the legislature together and runs the monthly clock.
 import { rand, makeStream, useStream } from './rng.js';
+import { CRISIS } from './econConfig.js';
 import { GROUP_KEYS } from './society.js';
 import { RATINGS, PREMIUM, CCC, DEFAULTED, REVIEW_EVERY, creditRisk, ratingFor, review, outlook } from './credit.js';
 import { Economy } from '../economy.js';
@@ -700,7 +701,7 @@ export class Game {
     const e = this.economy;
     return creditRisk({
       debtPct: e.debtPct, deficitPct: Math.max(0, (-e.balance / e.gdp) * 100), inflation: e.inflation,
-      growth: e.gdpGrowth, gdpPerPerson: this.gdpPerPerson, defaultPenalty: e.defaultPenalty,
+      growth: e.gdpGrowth, gdpPerPerson: this.gdpPerPerson, defaultPenalty: e.defaultPenalty + (e.creditStain || 0),
     });
   }
 
@@ -712,6 +713,7 @@ export class Game {
     if (e.rating === DEFAULTED) {
       if (this.month < this.defaultUntil) return;
       e.rating = Math.max(ratingFor(risk), CCC - 1);
+      e.defaulted = false;
       this.outlook = outlook(e.rating, risk);
       this.log(`Your country can borrow again: agencies rate its debt ${RATINGS[e.rating]}.`, 'good');
       return;
@@ -743,45 +745,65 @@ export class Game {
     const m = this.month;
     if (choice === 'austerity') {
       const cut = {};
-      for (const k of BUDGET_KEYS) cut[k] = Math.round(e.budget[k] * 0.88 * 100) / 100;
+      for (const k of BUDGET_KEYS) cut[k] = Math.round(e.budget[k] * (1 - CRISIS.austerity.cut) * 100) / 100;
       e.setBudget(cut);
-      e.addScandal(6);
+      e.addScandal(CRISIS.austerity.scandal);
       for (const leg of this.members) if (['workers', 'green'].includes(partyBase(leg.party))) leg.relationship = Math.max(-1, leg.relationship - 0.15);
       this.crisisCalmUntil = m + 18;
-      e.debtPremium = Math.max(PREMIUM[e.rating], e.debtPremium - 3);
+      e.debtPremium = Math.max(PREMIUM[e.rating], e.debtPremium - CRISIS.austerity.calm);
+      e.growthShocks.push({ size: CRISIS.austerity.growth, monthsLeft: CRISIS.austerity.growthMonths });
       this.log('You announced austerity: every budget area is cut by 12%. Lenders calm down; voters are angry.', 'bad');
     } else if (choice === 'rescue') {
       // Euro countries can't print money; partners and the IMF lend, with strings attached.
       const cut = {};
-      for (const k of BUDGET_KEYS) cut[k] = Math.round(e.budget[k] * 0.92 * 100) / 100;
+      const c = CRISIS.rescue;
+      for (const k of BUDGET_KEYS) cut[k] = Math.round(e.budget[k] * (1 - c.cut) * 100) / 100;
       e.setBudget(cut);
       e.debtPremium = Math.max(PREMIUM[e.rating], e.debtPremium - 4);
-      e.debt *= 0.9; // partly restructured on easier terms
-      e.addScandal(8);
-      this.capital = Math.max(0, this.capital - 20);
+      e.debt *= 1 - c.debtCut; // partly restructured on easier terms
+      e.growthShocks.push({ size: c.growth, monthsLeft: c.growthMonths });
+      e.addScandal(c.scandal);
+      this.capital = Math.max(0, this.capital - c.capital);
       this.crisisCalmUntil = m + 24;
       this.log('You accepted a rescue from your euro partners and the IMF. Lenders calm down, but the conditions mean deep cuts and inspectors in your ministries.', 'bad');
     } else if (choice === 'print') {
-      e.debt *= 0.8;
-      e.shocks.push({ size: 10, monthsLeft: 12 });
-      e.currency.sentiment -= 0.15; // nobody wants a currency being printed
-      this.bank.credibility = Math.max(0.1, this.bank.credibility - 0.3);
+      // Cheap today, dear for years: prices jump, then people keep expecting inflation, the bank's
+      // word counts for less, the currency sags, and lenders remember.
+      const c = CRISIS.print;
+      e.debt *= 1 - c.debtCut;
+      e.shocks.push({ size: c.inflation, monthsLeft: c.months });
+      e.shocks.push({ size: c.lingering, monthsLeft: c.lingerMonths });
+      e.currency.sentiment += c.currency; // nobody wants a currency being printed
+      this.bank.credibility = Math.max(0.1, this.bank.credibility - c.credibility);
+      this.bank.scar = (this.bank.scar || 0) + c.scar;
+      e.creditStain = (e.creditStain || 0) + c.stain;
       e.addScandal(4);
       this.crisisCalmUntil = m + 12;
       this.log(this.bankMode === 'independent'
         ? 'You forced the national bank to print money and buy government debt. The governor protests; prices are rising fast.'
         : 'The national bank printed money to buy government debt. Prices are rising fast.', 'bad');
     } else {
-      e.debt *= 0.5;
+      const c = CRISIS.default;
+      e.debt *= 1 - c.haircut;
       e.rating = DEFAULTED;
       e.debtPremium = PREMIUM[DEFAULTED];
-      e.defaultPenalty = 1.5;
-      e.growthShocks.push({ size: -0.05, monthsLeft: 18 });
+      e.defaultPenalty = c.penalty;
+      e.creditStain = (e.creditStain || 0) + c.stain; // lenders stay wary for years
+      e.defaulted = true; // cut off: deficits are printed until markets reopen
+      if (e.currency.regime === 'union') {
+        // No printing press: the budget has to balance now.
+        const cut = {};
+        for (const k of BUDGET_KEYS) cut[k] = Math.round(e.budget[k] * (1 - CRISIS.unionDefaultCut) * 100) / 100;
+        e.setBudget(cut);
+        for (const leg of this.members) if (['workers', 'green'].includes(partyBase(leg.party))) leg.relationship = Math.max(-1, leg.relationship - 0.15);
+      }
+      e.currency.sentiment -= 0.2;
+      e.growthShocks.push({ size: c.growth, monthsLeft: c.growthMonths });
       e.addScandal(12);
       this.outlook = 'stable';
-      this.defaultUntil = m + 18;
-      this.crisisCalmUntil = m + 36;
-      this.log('You defaulted: lenders get back half of what they are owed. Your country is cut off from borrowing, and a recession is coming.', 'bad');
+      this.defaultUntil = m + c.exclusion;
+      this.crisisCalmUntil = m + c.exclusion + 18;
+      this.log(`You defaulted: lenders get back ${Math.round((1 - c.haircut) * 100)}% of what they are owed. Your country is cut off from borrowing for ${Math.round(c.exclusion / 12 * 10) / 10} years, so any deficit must be printed, and a recession is coming.`, 'bad');
     }
   }
 

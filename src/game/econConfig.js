@@ -85,7 +85,9 @@ export const SOCIETY = {
   wageCatchUp: 0.03, // per month, before union rights (see LABOUR)
   ownShare: { low: 0.35, middle: 0.65, upper: 0.8, rich: 0.95 },
   // The top-earner surcharge: who it falls on and how hard they dodge it.
-  topTax: { richShare: 0.05, avoidance: 0.9, flight: 1.6 }, // flight: base lost per (rate/100)² beyond avoidance
+  // The top-earner surcharge: who it falls on and how hard they dodge it. Above `free` points, top earners
+  // also report less and some move abroad (flight, per (points above free / 100)²), so revenue peaks near 20%.
+  topTax: { richShare: 0.05, avoidance: 0.9, flight: 4, free: 8 },
 };
 
 /** Wages and prices chase each other; unions make it stronger. */
@@ -114,9 +116,11 @@ export const PROGRAMS = {
   adultShare: 0.75, // who gets a basic income
   labourShare: 0.55, // wages as a share of GDP
   // Basic income: people work less when it's large next to pay.
-  ubiLabour: 0.18, // most hours lost, at a basic income equal to average pay
-  ubiPrices: 0.06, // lasting inflation points per % of GDP paid (more money chasing the same goods)
+  ubiLabour: 0.35, // share of hours lost at a basic income equal to average pay (people work less)
+  ubiPrices: 0.1, // lasting inflation points per % of GDP paid that taxes don't cover (more money, same goods)
   ubiMax: 5000,
+  typicalHours: 42, // a normal week with no legal limit
+  hoursBite: 0.6, // how much of a lower cap shows up in average hours
 };
 
 /** Monthly effects of newer policies (programs.js policyEffects), per level or unit vs 2026. */
@@ -180,15 +184,22 @@ export const SECTOR_FX = {
 
 /** Investment: corporate tax and the top rate hold back capital spending (growth, per point vs 2026). */
 export const INVESTMENT = {
-  corporate: -0.0006, // extra growth drag per corporate-tax point, beyond TAXES.growth
-  topTaxFlight: 0.00025, // growth drag per surcharge point above 10 (founders and capital leave)
+  corporate: -0.0004, // growth per corporate-tax point vs 2026, once investment has adjusted (beyond TAXES.growth)
+  topTaxFlight: -0.0003, // growth per surcharge point above 10 (founders and capital leave)
+  months: 36, // how long investment takes to adjust
+  corporateFairness: 0.4, // approval (all but the rich) per point a corporate tax is cut below 2026: "giveaways"
 };
 
 /** Debt crises: what each way out costs, and for how long. game.js resolveDebtCrisis. */
 export const CRISIS = {
-  print: { debtCut: 0.2, inflation: 10, months: 12, credibility: 0.3, lingering: 4, lingerMonths: 36, currency: -0.25, ratingFloor: 2, expectations: 0.15 },
-  default: { haircut: 0.4, penalty: 1, ratingTo: 'D', exclusion: 36, growth: -0.03, growthMonths: 24 },
-  austerity: { cut: 0.12 },
+  print: { debtCut: 0.2, inflation: 8, months: 12, credibility: 0.25, lingering: 2, lingerMonths: 24, currency: -0.25, scar: 0.15, stain: 1.0 },
+  default: { haircut: 0.4, penalty: 1.5, exclusion: 30, growth: -0.035, growthMonths: 24, stain: 2.5, monetise: 0.5 },
+  austerity: { cut: 0.12, scandal: 6, calm: 3, growth: -0.015, growthMonths: 18 }, // spending cuts slow the economy
+  rescue: { cut: 0.1, debtCut: 0.08, growth: -0.012, growthMonths: 18, scandal: 8, capital: 20 },
+  unionDefaultCut: 0.15, // a euro member can't print: cut off, it must close the gap at once
+  stainDecay: 0.985, // per month: markets remember a default or a printing spree for years
+  scarDecay: 0.99, // per month: how fast a bank's lost standing comes back
+  deficitWorry: { over: 5, per: 0.5, max: 8 }, // approval lost per point of deficit (% GDP) beyond `over`
 };
 
 /** Commodities (currency.js World): mean-reverting world price indices, 100 = 2026. */
