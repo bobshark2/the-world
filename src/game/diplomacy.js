@@ -6,6 +6,7 @@
 //
 // Trade with each country follows a simple "gravity" rule: more with big, nearby economies, more
 // inside blocs and deals, less behind tariffs and sanctions. When total trade grows, so does output.
+import { rand } from './rng.js';
 import STATS from '../data/countryStats.json' with { type: 'json' };
 import GEO from '../data/geo.json' with { type: 'json' };
 import { describe } from '../countryInfo.js';
@@ -13,7 +14,6 @@ import { makeNameGenerator } from './names.js';
 import { BLOCS, BLOC, DEALS, SANCTIONS, TIES, EXCLUSIVE, leaderTitle, blocKinds, blocBonus, the, The } from './worldData.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const rand = Math.random;
 const DEG = Math.PI / 180;
 
 /** Tariff levels: general tariff policy and tariffs aimed at one country (in %). */

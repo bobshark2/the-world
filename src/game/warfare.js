@@ -1,5 +1,6 @@
 // The game's side of war: your commands and generals, campaigns you start, wars started against
 // you or between other countries, and what winning or losing means. Mixed into Game.
+import { rand } from './rng.js';
 import {
   Military, War, WAR_GOALS, COMMIT_LEVELS, COMMANDS, NUCLEAR, fightMonth, estimate, nationForces, makeGeneral,
   projection, reach, traitMul, airEdge, LANDLOCKED, REAL_BASES, BASE_UPKEEP, hasTrait, gstat, quality, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS, DEFAULT_SPLIT,
@@ -10,7 +11,6 @@ import { partyBase } from './policies.js';
 import { tally, SEATS } from './legislature.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const rand = () => Math.random();
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 
 export const MIL_COSTS = { baseAbroad: 15, leaveBase: 5, appoint: 5, dismiss: 10, war: 20, strike: 15, peace: 5, arms: 10, escalate: 10, draft: 15, split: 5, doctrine: 10, industry: 10, buy: 10, base: 20, closeBase: 10 };

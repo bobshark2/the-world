@@ -1,4 +1,5 @@
 // Ties the economy and the legislature together and runs the monthly clock.
+import { rand, makeStream, useStream } from './rng.js';
 import { GROUP_KEYS } from './society.js';
 import { RATINGS, PREMIUM, CCC, DEFAULTED, REVIEW_EVERY, creditRisk, ratingFor, review, outlook } from './credit.js';
 import { Economy } from '../economy.js';
@@ -36,7 +37,6 @@ export const DECREE_LIMIT = 2; // max tax change by executive order, in points
 export const DEBATE_MONTHS = 2;
 const ABYSMAL_APPROVAL = 30;
 const PROMISE_MONTHS = 12;
-const rand = Math.random;
 
 export const LEADER_TERM = 48;
 const FIRST_LEADER_ELECTION = 46; // November 2029, alongside the legislative election
@@ -58,6 +58,9 @@ export function describeChanges(changes, policy) {
 
 export class Game {
   constructor(country, leaderParty, settings) {
+    // Every random draw in the simulation comes from this stream (settings.seed replays a game).
+    this.rng = makeStream(settings.seed);
+    useStream(this.rng);
     this.country = country;
     this.realParties = setPartySystem(country.stats.iso3); // real parties for some countries
     this.electionEvery = partySystem.electionEvery;
@@ -66,7 +69,8 @@ export class Game {
     this.settings = settings; // { ouster: 'simple' | 'super', mode: 'endless' | 'term' }
     this.mode = settings.mode; // fixed for the whole game
     this.bankMode = settings.bank; // fixed for the whole game
-    this.nameGen = makeNameGenerator(country.stats);
+    this.namesUsed = new Set();
+    this.nameGen = makeNameGenerator(country.stats, this.namesUsed);
     const r = rand();
     const governor = { name: this.nameGen(), stance: r < 0.25 ? 'hawk' : r < 0.75 ? 'centrist' : 'dove', termEnds: 18 + Math.floor(rand() * 24) };
     this.bank = new Bank(settings.bank, Math.min(country.stats.inflation, 80), governor);

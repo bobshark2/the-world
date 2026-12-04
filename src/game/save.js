@@ -1,5 +1,6 @@
 // Saving and loading a game. The whole game is an object graph (with class instances, shared
 // references, Maps and Sets), so it is written as a table of nodes that point at each other by number.
+import { rand, makeStream, useStream } from './rng.js';
 import { Game } from './game.js';
 import { Economy } from '../economy.js';
 import { Bank } from './bank.js';
@@ -15,7 +16,7 @@ import { bumpLegislatorIds } from './legislature.js';
 import { bumpAideIds } from './staff.js';
 import { bumpSpyIds } from './intel.js';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 const CLASSES = { Game, Economy, Bank, World, Currency, Diplomacy, Military, War, Sectors, Society };
 const NAME_OF = new Map(Object.entries(CLASSES).map(([k, c]) => [c.prototype, k]));
 const SKIP = new Set(['nameGen']); // rebuilt on load
@@ -120,7 +121,7 @@ function migrateV1(game) {
     once(m.ideals);
     const base = game.partyIdeals[m.party] || {};
     for (const p of POLICIES) {
-      if (m.ideals[p.key] === undefined) m.ideals[p.key] = clampPolicy(p.key, (base[p.key] ?? 0) + (Math.random() - 0.5) * 0.8 * policyScale(p.key, game.start));
+      if (m.ideals[p.key] === undefined) m.ideals[p.key] = clampPolicy(p.key, (base[p.key] ?? 0) + (rand() - 0.5) * 0.8 * policyScale(p.key, game.start));
     }
     if (m.promise && keyed.includes(m.promise.key)) m.promise.from = clampPolicy(m.promise.key, fromModel(m.promise.key, m.promise.from));
   }
@@ -131,16 +132,33 @@ function migrateV1(game) {
   e.hoursFx ??= 1;
 }
 
+/** Version 2 → 3: fill in what the newer economy keeps (each system adds its defaults here). */
+function migrateV2(game) {
+  fillDefaults(game);
+}
+/** New fields every older save needs. Kept in one place so each addition has a default. */
+export function fillDefaults(game) {
+  const e = game.economy;
+  e.fillDefaults?.();
+  game.world.fillDefaults?.();
+  game.bank.fillDefaults?.();
+}
+
 /** Rebuild a game from serialize()'s output, restoring the module state it depends on. */
 export function deserialize(text) {
   const data = JSON.parse(text);
-  if (data.v !== SAVE_VERSION && data.v !== 1) throw new Error('This save is from an incompatible version of the game.');
+  if (!(data.v >= 1 && data.v <= SAVE_VERSION)) throw new Error('This save is from an incompatible version of the game.');
   const game = decode(data.nodes);
   if (!(game instanceof Game)) throw new Error('Not a saved game.');
   setPartySystem(game.country.stats.iso3);
+  // Saves before version 3 had no seeded stream: start one.
+  if (!game.rng) game.rng = makeStream();
+  useStream(game.rng);
   if (data.v === 1) migrateV1(game);
-  game.nameGen = makeNameGenerator(game.country.stats);
-  if (game.military) game.military.nameGen = makeNameGenerator(game.country.stats);
+  if (data.v < 3) migrateV2(game);
+  game.namesUsed ??= new Set();
+  game.nameGen = makeNameGenerator(game.country.stats, game.namesUsed);
+  if (game.military) { game.military.namesUsed ??= new Set(); game.military.nameGen = makeNameGenerator(game.country.stats, game.military.namesUsed); }
   // Bloc rules hold functions: take them from the bloc tables again.
   for (const b of game.diplomacy.blocs || []) { const src = BLOCS.find((x) => x.id === b.id); if (src) b.joining = src.joining; }
   // Countries born during play live in the shared country table.

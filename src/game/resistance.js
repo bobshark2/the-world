@@ -1,11 +1,11 @@
 // Land other countries seize: from each other, or from you. The people resist; you can arm them in secret,
 // the occupier may give up (pull out, grant independence, or make it a self-governing territory), and
 // you can go to war to free the land. Mixed into Game, like the insurgency methods.
+import { rand } from './rng.js';
 import { makeNameGenerator } from './names.js';
 import { sstat } from './intel.js';
 import { compassFrom, breakawayNames } from './regions.js';
 
-const rand = () => Math.random();
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const pick = (a) => a[Math.floor(rand() * a.length)];
 const fmt = (n) => Math.round(n).toLocaleString('en-US');

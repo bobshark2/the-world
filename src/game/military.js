@@ -5,11 +5,11 @@
 // appoint generals to commands and, when a campaign starts, put one of them in charge. Each month
 // a war moves a "front" toward one side, depending on the forces committed, distance, the
 // generals and luck. Casualties are counted in people.
+import { rand, useStream } from './rng.js';
 import MILITARY from '../data/military.json' with { type: 'json' };
 import { makeNameGenerator } from './names.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const rand = () => Math.random();
 const pick = (list) => list[Math.floor(rand() * list.length)];
 
 export const NUCLEAR = ['USA', 'RUS', 'CHN', 'GBR', 'FRA', 'IND', 'PAK', 'ISR', 'PRK'];
@@ -165,7 +165,8 @@ export class Military {
     this.troops = this.troops0;
     this.defence0 = Math.max(0.1, econ.budget.defence);
     this.spend0 = spend;
-    this.nameGen = makeNameGenerator(stats);
+    this.namesUsed = new Set();
+    this.nameGen = makeNameGenerator(stats, this.namesUsed);
     this.commands = {};
     for (const k of COMMAND_KEYS) {
       if (k === 'navy' && this.landlocked) continue;
@@ -347,9 +348,7 @@ export function estimate(make, runs = 60) {
   let mine = 0;
   let theirs = 0;
   let civ = 0;
-  const saved = Math.random;
-  let seed = 12345;
-  Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const saved = useStream({ seed: 12345, state: 12345 }); // the same odds every time, without touching the game's stream
   try {
     for (let i = 0; i < runs; i++) {
       const { w, a, b, proj, limit } = make();
@@ -363,6 +362,6 @@ export function estimate(make, runs = 60) {
       theirs += w.killed.defender;
       civ += w.killed.civilians;
     }
-  } finally { Math.random = saved; }
+  } finally { useStream(saved); }
   return { chance: wins / runs, months: months / runs, mine: mine / runs, theirs: theirs / runs, civilians: civ / runs };
 }

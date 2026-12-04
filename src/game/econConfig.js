@@ -1,0 +1,225 @@
+// Every tuning number of the economy in one place. The formulas stay in economy.js, programs.js,
+// society.js and sectors.js; they read their coefficients from here. Units are in the comments.
+// Change a number here and every system that uses it follows (and the bill forecast with it).
+
+export const CORE = {
+  productivityGrowth: 0.015, // per year, at starting policy (GDP also grows with the workforce)
+  normalGdpGrowth: 0.025, // what voters consider normal growth
+  basePopGrowth: 0.009, // per year
+  startApproval: 55,
+  carbonRevenue: 0.004, // share of GDP per carbon-tax model level
+  subsidyCost: 0.0015, // share of GDP per buyer-subsidy level
+  rateLag: 7, // months for interest-rate changes to take (most of their) effect
+  debtRateLag: 36, // months for long government debt to be refinanced
+  maxStartInflation: 80,
+  baseErosion: 0.9, // tax bases shrink by this × rate² (avoidance, evasion, less activity)
+};
+
+/** Taxes: base = share of GDP taxed; jobs/growth/mood = harm per point of rate. */
+export const TAXES = [
+  { key: 'income', label: 'Income tax', base: 0.45, nominal: 15, jobs: 0.10, growth: 0.04, mood: 0.9 },
+  { key: 'corporate', label: 'Corporate tax', base: 0.12, nominal: 20, jobs: 0.12, growth: 0.07, mood: 0.3 },
+  { key: 'sales', label: 'Sales tax / VAT', base: 0.55, nominal: 10, jobs: 0.05, growth: 0.03, mood: 1.0 },
+  { key: 'payroll', label: 'Payroll tax', base: 0.45, nominal: 8, jobs: 0.16, growth: 0.03, mood: 0.5 },
+];
+
+/** One-off price shocks (points of inflation for 12 months) when a law changes. */
+export const LAW_SHOCKS = {
+  salesPerPoint: 0.4,
+  minimumWage: 0.5, // per model level
+  carbonTax: 0.3, // per model level
+  fuelSubsidies: -0.25, // per level (subsidies hold prices down)
+  tariffPass: 0.6, // share of the import-price rise that reaches prices
+  basicIncome: 0.25, // per % of GDP paid out, capped below
+  basicIncomeCap: [-4, 12],
+  stateOwnershipDebt: 0.03, // share of GDP to buy (or raised by selling) one level of state companies
+};
+
+/** The monthly core of Economy.step. */
+export const STEP = {
+  // jobs
+  minWageJobs: 0.8, welfareJobs: 0.15, infraJobs: -0.2, displacedJobs: 0.6,
+  rateJobs: 0.35, cycleJobs: 1.0, jobsSpeed: 0.08, jobsNoise: 0.06,
+  // inflation
+  phillips: 0.5, deficitInflation: 0.08, cycleInflation: 0.8, inflSpeed: 0.2, inflNoise: 0.08,
+  // growth
+  cycleGrowth: 0.012, carbonGrowth: -0.0015, eduGrowth: 0.0012, infraGrowth: 0.0015,
+  hollowAdmin: 0.002, rateGrowth: -0.005, debtDrag: { above: 120, size: 0.005 },
+  shutdownGrowth: -0.015, highInflationGrowth: 0.0005, growthNoise: 0.004,
+  // people
+  immigrationPop: 0.0015, taxMoodPop: 0.0003, unemploymentPop: 0.0006, retirementLabour: 0.012,
+  hoursElasticity: 0.45, hoursSpeed: 0.08,
+};
+
+/** Approval: what everyone shares, and how each group weighs prices. */
+export const APPROVAL = {
+  education: 0.6, health: 0.4, healthGap: 12, lawPenalty: 4,
+  unemployment: 2.5, growth: 150, debt: { over: 60, per: 0.15, max: 15 },
+  inflationAbove: 1.0, inflationTail: 0.15, deflation: 1.5, painClamp: [-8, 25],
+  painWeight: { low: 1.25, middle: 1, upper: 0.85, rich: 0.6 },
+  fairness: { cap: 15, per: 0.12 }, // most people like taxing the top (up to a point)
+  // Policies the public at large has views on (lawPenalty), and how much each counts.
+  lawKeys: {
+    minimumWage: 1, retirementAge: 1, immigration: 1, carbonTax: 1, healthcare: 1,
+  },
+};
+
+/** Business cycle and credit. */
+export const CYCLE = {
+  period: 96, damping: 0.12, noise: 0.006, rateNudge: 0.0015,
+  creditBuild: 0.02, creditDecay: 0.012, creditRate: 0.002,
+};
+
+/** Who pays what (share of income per point of tax), and who gets benefits. society.js. */
+export const BURDEN = {
+  income: { low: 0.45, middle: 0.85, upper: 1.15, rich: 1.35 },
+  payroll: { low: 1.0, middle: 1.0, upper: 0.85, rich: 0.35 },
+  sales: { low: 0.9, middle: 0.75, upper: 0.6, rich: 0.35 },
+  corporate: { low: 0, middle: 0, upper: 0.05, rich: 0.35 },
+  topTax: { low: 0, middle: 0, upper: 0, rich: 0.6 },
+};
+export const SOCIETY = {
+  carbonBurden: { low: 0.6, middle: 0.45, upper: 0.3, rich: 0.15 }, // % of income per carbon-tax level
+  welfareShare: { low: 0.55, middle: 0.3, upper: 0.12, rich: 0.03 },
+  inflationHit: { low: 1.2, middle: 0.8, upper: 0.4, rich: 0 }, // how far wages lag surprise inflation
+  wageCatchUp: 0.03, // per month, before union rights (see LABOUR)
+  ownShare: { low: 0.35, middle: 0.65, upper: 0.8, rich: 0.95 },
+  // The top-earner surcharge: who it falls on and how hard they dodge it.
+  topTax: { richShare: 0.05, avoidance: 0.9, flight: 1.6 }, // flight: base lost per (rate/100)² beyond avoidance
+};
+
+/** Wages and prices chase each other; unions make it stronger. */
+export const LABOUR = {
+  unionCatchUp: 0.006, // extra wage catch-up per union level
+  wagePush: 0.25, // inflation points per 1% that wages run ahead of output
+  strikeMood: -0.3, // a sector this unhappy can strike
+};
+
+/** Newer programmes (programs.js): yearly cost as % of GDP by level. */
+export const COST_PCT = {
+  childBenefit: [0, 0.3, 0.7, 1.2, 1.8],
+  publicHousing: [0, 0.15, 0.35, 0.7, 1.2],
+  renewables: [0, 0.1, 0.25, 0.5, 0.8],
+  fuelSubsidies: [0, 0.3, 0.8, 1.6],
+  refugees: [0, 0.02, 0.06, 0.12],
+  tuition: [0, 0.2, 0.4, 0.7],
+  policeSize: [0.4, 0.7, 1.0, 1.4, 1.9],
+  surveillance: [0, 0.03, 0.08, 0.15],
+  mandatoryMinimums: [0, 0.08, 0.18, 0.3],
+  drugPolicy: [0.1, 0.02, 0, 0], // prisons full of drug offenders
+  nuclear: [0, 0, 0.2], // building new plants
+};
+export const PROGRAMS = {
+  replacement: [0.1, 0.3, 0.5, 0.65, 0.8], // share of a lost wage that unemployment benefits pay
+  adultShare: 0.75, // who gets a basic income
+  labourShare: 0.55, // wages as a share of GDP
+  // Basic income: people work less when it's large next to pay.
+  ubiLabour: 0.18, // most hours lost, at a basic income equal to average pay
+  ubiPrices: 0.06, // lasting inflation points per % of GDP paid (more money chasing the same goods)
+  ubiMax: 5000,
+};
+
+/** Monthly effects of newer policies (programs.js policyEffects), per level or unit vs 2026. */
+export const EFFECTS = {
+  growth: { capitalGains: -0.0003, wealthTax: -0.0025, competition: 0.0005, stateOwnership: -0.0015, rd: 0.002, edu: 0.0006, green: 0.0003, fuelSubsidies: -0.0004, skilledVisas: 0.0005, foreignInvestment: -0.0008, nuclearGreen: 0.0004, crime: -0.00003 },
+  unemployment: { unemploymentBenefits: 0.2, unionRights: 0.25, stateOwnership: -0.15, hoursCut: -0.04 },
+  inflation: { competition: -0.15 },
+  pop: { childBenefit: 0.0004, skilledVisas: 0.0003, refugees: 0.0002 },
+  terms: {
+    low: { childBenefit: 1.2, unemploymentBenefits: 2.5, unionRights: 1, publicHousing: 0.8, tuition: 0.5, fuelSubsidies: 1.3, stateOwnership: 0.8, mandatoryMinimums: -0.6, profiling: -0.8, policeArms: -0.5, hoursCut: 0.2, wealthTax: 0.5, competition: 0.4 },
+    middle: { childBenefit: 0.8, fuelSubsidies: 0.8, foreignBuyers: 0.8, mortgageRules: -0.8, tuition: 1, skilledVisas: -0.3, hoursCut: 0.2, wealthTax: 0.5, inheritanceTax: -0.06 },
+    upper: { unionRights: -0.5, stateOwnership: -0.5, inheritanceTax: -0.1, capitalGains: -0.03, hoursCut: 0.05 },
+    rich: { unionRights: -2, stateOwnership: -2, wealthTax: -4, inheritanceTax: -0.12, capitalGains: -0.12, competition: -1.2, foreignBuyers: -0.8, hoursCut: -0.12 },
+  },
+  common: { surveillance: -0.4, pressFreedom: -0.4, crime: 0.22, crimeClamp: [-10, 20] },
+  stocks: { rd: 60, edu: 120, green: 60 }, // months for each to build up
+};
+
+/** Revenue of the newer taxes (programs.js), as shares of GDP. */
+export const NEW_TAXES = {
+  capitalGains: { base: 0.03, flight: 0.9 },
+  wealthTax: { leave: 0.22, floor: 0.2 },
+  inheritanceTax: { base: 0.01, avoid: 0.6 },
+  drugTax: 0.0012,
+};
+
+/** Crime (programs.js): drivers in log-points relative to 2026. */
+export const CRIME = {
+  unemployment: 0.025, poverty: -0.3, povertyClamp: [-0.2, 0.3],
+  policeSize: -0.09, policeArms: -0.03, surveillance: -0.05, profiling: -0.02,
+  mandatoryMinimums: -0.035, judgeLenient: -0.04, judgeHarsh: 0.03,
+  drug: [0.02, 0, -0.02, -0.04], // harsh laws feed gangs; legal drugs starve them
+  welfare: -0.015,
+  immigrationOpen: 0.03, immigrationClosed: -0.02, // only at the extremes, and not by much
+  speed: 0.04, noise: 0.6, range: [30, 300],
+};
+
+/** Sector effects of policy (sectors.js), % a year per level vs 2026. */
+export const SECTOR_FX = {
+  mix: {
+    manufacturing: { corporate: -0.08, carbonTax: -0.25 },
+    finance: { corporate: -0.08 },
+    tech: { corporate: -0.1, carbonTax: 0.1 },
+    energy: { corporate: -0.03 },
+    agriculture: { minimumWage: -0.3, immigration: 0.2 },
+    tourism: { minimumWage: -0.3, immigration: 0.2 },
+    construction: { immigration: 0.3, zoning: 0.8 },
+  },
+  energyCarbon: -0.6, // × fossil share
+  shelter: { manufacturing: 0.05, agriculture: 0.04 }, // per tariff point
+  real: {
+    agriculture: { farmSubsidy: 0.7 },
+    manufacturing: { industrialPolicy: 0.6 },
+    finance: { bankRules: -0.6, capitalControls: -1.5, foreignBuyers: -0.2, foreignInvestment: -0.5 },
+    tech: { industrialPolicy: 0.5, skilledVisas: 0.3 },
+  },
+  tourismCrime: -0.02,
+  drilling: { up: 1.5, down: 2 }, // × fossil share
+  exporters: { manufacturing: 0.15, tourism: 0.25, agriculture: 0.1, energy: 0.05 },
+};
+
+/** Investment: corporate tax and the top rate hold back capital spending (growth, per point vs 2026). */
+export const INVESTMENT = {
+  corporate: -0.0006, // extra growth drag per corporate-tax point, beyond TAXES.growth
+  topTaxFlight: 0.00025, // growth drag per surcharge point above 10 (founders and capital leave)
+};
+
+/** Debt crises: what each way out costs, and for how long. game.js resolveDebtCrisis. */
+export const CRISIS = {
+  print: { debtCut: 0.2, inflation: 10, months: 12, credibility: 0.3, lingering: 4, lingerMonths: 36, currency: -0.25, ratingFloor: 2, expectations: 0.15 },
+  default: { haircut: 0.4, penalty: 1, ratingTo: 'D', exclusion: 36, growth: -0.03, growthMonths: 24 },
+  austerity: { cut: 0.12 },
+};
+
+/** Commodities (currency.js World): mean-reverting world price indices, 100 = 2026. */
+export const COMMODITIES = {
+  oil: { vol: 0.07, revert: 0.04, jump: 0.012, jumpSize: 0.45 },
+  food: { vol: 0.035, revert: 0.05, jump: 0.006, jumpSize: 0.3 },
+  metals: { vol: 0.05, revert: 0.04, jump: 0.006, jumpSize: 0.35 },
+  // How a 10% rise feeds a country: points of inflation (importers) and windfall (exporters).
+  oilInflation: 0.25, // inflation points per 10% oil rise, before fuel subsidies and renewables
+  foodInflation: 0.3, // per 10% food rise, scaled by how poor the country is
+  windfall: 0.1, // share of rents that a price rise adds to tax income
+  dutchDisease: 0.15, // how much a windfall strengthens the currency (log points per % of GDP)
+  fuelSubsidyShield: 0.25, // share of the oil price that each fuel-subsidy level keeps from pumps
+  greenShield: 0.2, // per level of built-up renewables
+};
+
+/** Balance sheet: QE, debt maturity and a sovereign wealth fund. */
+export const BALANCE = {
+  shortShare0: 0.3, // share of debt that is short-term at the start
+  shortLag: 4, // months for short debt to reprice
+  shortDiscount: 0.6, // short debt pays this much less (rate points) when the curve is normal
+  qe: { step: 0.02, max: 0.25, rateCut: 1.2, credit: 0.08, inflation: 1.5, credibility: 0.004, currency: -0.04 },
+  fund: { returnReal: 3.5, maxDraw: 0.04 },
+  surplusSave: 3, // % of GDP a surplus can add to the treasury each year without a fund
+};
+
+/** Trade balance and reserves. */
+export const TRADE = { reserveFlow: 0.5, sentiment: 0.02, deficitWarn: -4 };
+
+/** An ageing population. */
+export const AGEING = { drift: 0.18, healthPerPoint: 0.025, pensionPerPoint: 0.3, retirement: 0.6 };
+
+/** Tax compliance (0..1) and corruption. */
+export const COMPLIANCE = { start: 0.85, adminPull: 0.04, bribeHit: 0.03, scandalHit: 0.01, recover: 0.01, evasion: 0.6 };

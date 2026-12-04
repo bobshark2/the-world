@@ -1,11 +1,11 @@
 // Intelligence: your spy agency, its chief, and covert operations abroad, plus foreign agencies
 // working against you at home. Operations take months; each month they can be exposed, which
 // costs relations abroad and, for the dirtier ones, trust at home.
+import { rand } from './rng.js';
 import { quality, NUCLEAR } from './military.js';
 import { leaderTitle } from './worldData.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const rand = () => Math.random();
 const pick = (list) => list[Math.floor(rand() * list.length)];
 
 export const FUNDING = {

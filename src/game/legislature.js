@@ -1,8 +1,8 @@
 // The legislature: 100 named legislators, how they vote, and elections.
+import { rand } from './rng.js';
 import { PARTIES, PARTY, POLICIES, BUDGET_KEYS, partyIdeals, policyScale, clampPolicy, partyBase } from './policies.js';
 
 export const SEATS = 100;
-const rand = Math.random;
 const gauss = () => (rand() + rand() + rand() - 1.5) / 1.5; // roughly -1..1, centred
 
 let nextId = 1;

@@ -1,4 +1,5 @@
 // Random legislator names, drawn from a pool that fits the country's part of the world.
+import { rand as rngRand } from './rng.js';
 
 const POOLS = {
   english: {
@@ -122,9 +123,9 @@ export function namePool(stats) {
   return POOLS[key];
 }
 
-export function makeNameGenerator(stats, rand = Math.random) {
+/** `used` (names already given) can be kept by the caller, so a loaded game draws the same names. */
+export function makeNameGenerator(stats, used = new Set(), rand = rngRand) {
   const pool = namePool(stats);
-  const used = new Set();
   return () => {
     for (let tries = 0; tries < 200; tries++) {
       const f = pool.first[Math.floor(rand() * pool.first.length)];

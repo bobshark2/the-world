@@ -3,13 +3,13 @@
 // Each event has a weight (how likely it is right now, often depending on the state of the country)
 // and builds a prompt with choices. Choices never say what they will do; the result is told afterwards.
 // A choice's `run(g)` applies its effects and returns the outcome text.
+import { rand } from './rng.js';
 import { PARTIES, PARTY, partyBase } from './policies.js';
 import { money, fxRate } from '../format.js';
 import { BLOC, the, The } from './worldData.js';
 import { describeBenefits } from './diplomacy.js';
 import { isOilProducer, oilRents } from './sectors.js';
 
-const rand = Math.random;
 const pickOne = (list) => list[Math.floor(rand() * list.length)];
 
 export const FREQUENCY = {

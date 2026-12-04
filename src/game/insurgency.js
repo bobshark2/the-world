@@ -3,13 +3,13 @@
 // intelligence work, hear from your commander, the press and the polls, and can end the occupation:
 // pull out, grant independence (a taken region becomes a new country) or make it a self-governing territory.
 // Mixed into Game, like the military and intelligence methods.
+import { rand } from './rng.js';
 import { hasTrait, gstat } from './military.js';
 import { partyBase } from './policies.js';
 import { sstat, FUNDING } from './intel.js';
 import { makeNameGenerator } from './names.js';
 import { compassFrom, breakawayNames } from './regions.js';
 
-const rand = () => Math.random();
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const pick = (a) => a[Math.floor(rand() * a.length)];
 const between = (lo, hi) => Math.round(lo + rand() * (hi - lo));

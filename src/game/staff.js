@@ -1,12 +1,12 @@
 // Your legislative fixer: a Chief of Staff (or Chief Whip in parliamentary systems) who works the
 // legislature for you when you order it: winning votes for a bill, negotiating the budget, fighting
 // a no-confidence motion, or building goodwill. Their skills decide how well it goes.
+import { rand } from './rng.js';
 import { PARTY, partyBase } from './policies.js';
 import { petPolicy } from './legislature.js';
 import { leaderTitle } from './worldData.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const rand = () => Math.random();
 const pick = (list) => list[Math.floor(rand() * list.length)];
 const PROMISE_MONTHS = 12;
 

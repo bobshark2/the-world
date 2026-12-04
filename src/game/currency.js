@@ -9,6 +9,7 @@
 //
 // q is the real value of the currency (1 at the start; above 1 is stronger). A weaker currency makes
 // imports dearer (inflation) and helps exporters; it also swells any debt owed in foreign currency.
+import { rand } from './rng.js';
 import CURRENCY_DATA from '../data/currency.json' with { type: 'json' };
 import { TARGET_INFLATION, NEUTRAL_REAL_RATE } from './bank.js';
 
@@ -56,7 +57,7 @@ export class World {
     const ecbTarget = 2.0 - 1.2 * this.slowdown;
     const move = (rate, target) => {
       const gap = target - rate;
-      if (Math.abs(gap) >= 0.25 && Math.random() < 0.2) return rate + 0.25 * Math.sign(gap);
+      if (Math.abs(gap) >= 0.25 && rand() < 0.2) return rate + 0.25 * Math.sign(gap);
       return rate;
     };
     this.usRate = Math.max(0, move(this.usRate, usTarget));
@@ -164,7 +165,7 @@ export class Currency {
     const qPrev = this.q;
 
     if (this.regime === 'float') {
-      const n = (Math.random() + Math.random() + Math.random() - 1.5) * 2;
+      const n = (rand() + rand() + rand() - 1.5) * 2;
       this.sentiment = this.sentiment * 0.95 + n * this.volatility * calm;
       const logQ = Math.log(this.q);
       this.q = Math.exp(logQ + 0.12 * (target + this.sentiment - logQ));
@@ -175,7 +176,7 @@ export class Currency {
       const anchorPerUsd = this.anchor === 'EUR' ? EUR_PER_USD : 1;
       this.q = ((this.perUsd0 / anchorPerUsd) / (this.peg / anchorPerUsd)) * (this.prices / this.anchorPrices);
       if (this.regime === 'peg') {
-        const n = (Math.random() + Math.random() + Math.random() - 1.5) * 2;
+        const n = (rand() + rand() + rand() - 1.5) * 2;
         this.sentiment = this.sentiment * 0.95 + n * this.volatility * 0.5 * calm;
         this.pressure = target + this.sentiment - Math.log(this.q);
         // Doubts drain reserves; confidence adds to them. Controls slow the flows.

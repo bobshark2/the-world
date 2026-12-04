@@ -13,18 +13,12 @@ export const GROUPS = [
 ];
 export const GROUP_KEYS = GROUPS.map((g) => g.key);
 
-// How much of each tax each group bears, relative to its income (multiplied by the tax rate).
-const BURDEN = {
-  income: { low: 0.45, middle: 0.85, upper: 1.15, rich: 1.35 },
-  payroll: { low: 1.0, middle: 1.0, upper: 0.85, rich: 0.35 },
-  sales: { low: 0.9, middle: 0.75, upper: 0.6, rich: 0.35 },
-  corporate: { low: 0, middle: 0, upper: 0.05, rich: 0.35 },
-  topTax: { low: 0, middle: 0, upper: 0, rich: 0.6 },
-};
-const CARBON_BURDEN = { low: 0.6, middle: 0.45, upper: 0.3, rich: 0.15 }; // % of income per carbon-tax level
-const WELFARE_SHARE = { low: 0.55, middle: 0.3, upper: 0.12, rich: 0.03 }; // who receives benefits and pensions
-const INFLATION_HIT = { low: 1.2, middle: 0.8, upper: 0.4, rich: 0 }; // how far wages lag surprise inflation
-const OWN_SHARE = { low: 0.35, middle: 0.65, upper: 0.8, rich: 0.95 }; // homeowners, at 65% national ownership
+// How much of each tax each group bears (BURDEN), who gets benefits, and how wages lag prices: econConfig.js.
+import { BURDEN, SOCIETY, LABOUR } from './econConfig.js';
+const CARBON_BURDEN = SOCIETY.carbonBurden; // % of income per carbon-tax level
+const WELFARE_SHARE = SOCIETY.welfareShare; // who receives benefits and pensions
+const INFLATION_HIT = SOCIETY.inflationHit; // how far wages lag surprise inflation
+const OWN_SHARE = SOCIETY.ownShare; // homeowners, at 65% national ownership
 
 // Home ownership rates (%), rounded published estimates. Others default to 65%.
 const OWNERSHIP = {
@@ -108,8 +102,8 @@ export class Society {
   propertyRevenue(ratePct) { return (ratePct / 100) * this.housingValue * (this.ownership / 100) * 0.9; }
   /** Yearly revenue from the top-earners surcharge. */
   topTaxRevenue(ratePct, employed) {
-    const richIncome = employed * 0.05 * this.pre.rich;
-    return (ratePct / 100) * BURDEN.topTax.rich * richIncome * (1 - 0.9 * (ratePct / 100) ** 2);
+    const richIncome = employed * SOCIETY.topTax.richShare * this.pre.rich;
+    return (ratePct / 100) * BURDEN.topTax.rich * richIncome * (1 - SOCIETY.topTax.avoidance * (ratePct / 100) ** 2);
   }
 
   /** Share of each group's income paid in tax, at the given policy. */
@@ -146,7 +140,7 @@ export class Society {
     const surprise = Math.max(0, econ.inflation - econ.expectedInflation);
     for (const k of GROUP_KEYS) {
       this.lag[k] *= 1 - (surprise / 100 / 12) * INFLATION_HIT[k];
-      this.lag[k] += (1 - this.lag[k]) * 0.03; // wages catch up over time
+      this.lag[k] += (1 - this.lag[k]) * SOCIETY.wageCatchUp; // wages catch up over time
     }
     const adj = {
       low: (1 + 0.04 * (p.minimumWage - st.minimumWage)) * (1 - 0.015 * du) * (1 + 0.02 * dn('unionRights')),

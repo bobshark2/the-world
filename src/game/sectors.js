@@ -18,6 +18,7 @@ export const SECTORS = [
 ];
 export const SECTOR = Object.fromEntries(SECTORS.map((s) => [s.key, s]));
 import { modelPolicy } from './policies.js';
+import { SECTOR_FX as F } from './econConfig.js';
 
 const KEYS = SECTORS.map((s) => s.key);
 // Rough figures for places missing from the World Bank data.
@@ -89,28 +90,17 @@ export class Sectors {
   /** Effects of policy on each sector's growth (% a year), relative to starting policy. */
   policyEffects(p, st) {
     const d = (k) => (p[k] ?? 0) - (st[k] ?? 0);
+    const lin = (table) => Object.entries(table || {}).reduce((sum, [k, w]) => sum + w * d(k), 0);
     // "mix" effects shift output between sectors (the total is handled elsewhere); "real" ones add to it.
-    const mix = {
-      manufacturing: -0.08 * d('corporate') - 0.25 * d('carbonTax'),
-      finance: -0.08 * d('corporate'),
-      tech: -0.1 * d('corporate') + 0.1 * d('carbonTax'),
-      energy: -0.03 * d('corporate') - 0.6 * this.fossilShare * d('carbonTax'),
-      agriculture: -0.3 * d('minimumWage') + 0.2 * d('immigration'),
-      tourism: -0.3 * d('minimumWage') + 0.2 * d('immigration'),
-      construction: 0.3 * d('immigration') + 0.8 * d('zoning'),
-    };
+    const mix = Object.fromEntries(Object.entries(F.mix).map(([sec, t]) => [sec, lin(t)]));
+    mix.energy += F.energyCarbon * this.fossilShare * d('carbonTax');
     // Tariffs shelter farms and factories from foreign competition (in % points of tariff).
     const shelter = (p.tariffRate ?? 3) - (st.tariffRate ?? 3);
-    mix.manufacturing += 0.05 * shelter;
-    mix.agriculture += 0.04 * shelter;
-    const real = {
-      agriculture: 0.7 * d('farmSubsidy'),
-      manufacturing: 0.6 * d('industrialPolicy'),
-      finance: -0.6 * d('bankRules') - 1.5 * d('capitalControls') - 0.2 * d('foreignBuyers') - 0.5 * d('foreignInvestment'), // controls scare off investors
-      tech: 0.5 * d('industrialPolicy') + 0.3 * d('skilledVisas'),
-      tourism: -0.02 * ((p.crime ?? 100) - 100),
-      energy: (d('drilling') > 0 ? 1.5 : 2) * this.fossilShare * d('drilling'),
-    };
+    mix.manufacturing += F.shelter.manufacturing * shelter;
+    mix.agriculture += F.shelter.agriculture * shelter;
+    const real = Object.fromEntries(Object.entries(F.real).map(([sec, t]) => [sec, lin(t)])); // controls scare off investors
+    real.tourism = F.tourismCrime * ((p.crime ?? 100) - 100);
+    real.energy = (d('drilling') > 0 ? F.drilling.up : F.drilling.down) * this.fossilShare * d('drilling');
     return { mix, real };
   }
 
@@ -121,10 +111,7 @@ export class Sectors {
     const { mix, real } = this.policyEffects({ ...modelPolicy(econ.policy), tariffRate: econ.policy.tariffs, crime: econ.crime }, { ...modelPolicy(econ.start.policy), tariffRate: econ.start.policy.tariffs });
     // A cheap currency helps the industries that sell abroad (and a dear one hurts them).
     const ex = clamp(fx.exporters, -40, 60);
-    mix.manufacturing += 0.15 * ex;
-    mix.tourism += 0.25 * ex;
-    mix.agriculture += 0.1 * ex;
-    mix.energy += 0.05 * ex;
+    for (const [k, w] of Object.entries(F.exporters)) mix[k] += w * ex;
     const x = econ.cycle.on ? econ.cycle.x : 0;
     const shock = Object.fromEntries(KEYS.map((k) => [k, { mix: 0, real: 0 }]));
     for (const s of this.shocks) { shock[s.key][s.real ? 'real' : 'mix'] += s.size; s.monthsLeft--; }
