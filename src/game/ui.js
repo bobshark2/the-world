@@ -1,7 +1,7 @@
 // Game interface: top bar, dashboard tabs (Country / Policy / Legislature), pop-ups.
 import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, SHUTDOWN_ACTIONS, describeChanges } from './game.js';
 import { RATINGS, RATING_NOTES, PREMIUM } from './credit.js';
-import { PARTIES, PARTY, POLICIES, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy } from './policies.js';
+import { PARTIES, PARTY, POLICIES, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy, setPartySystem, partySystem, seatOrder } from './policies.js';
 import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
 import { lineChart } from './charts.js';
 import { expandSheet } from '../mobile.js';
@@ -11,7 +11,6 @@ import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc } from '../form
 
 const $ = (id) => document.getElementById(id);
 const SECONDS_PER_MONTH = 2;
-const SEAT_ORDER = ['workers', 'green', 'centre', 'liberty', 'national']; // left to right in the chamber
 
 export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent' };
 
@@ -42,15 +41,22 @@ function closeModal() {
 // ---------- Setup: pick a party and settings ----------
 export function showSetup(country, onStart) {
   let party = null;
+  const real = setPartySystem(country.stats.iso3);
+  const totalSeats = real ? real.parties.reduce((a, p) => a + p.seats, 0) : 0;
+  const totalPoll = real ? real.parties.reduce((a, p) => a + p.poll, 0) : 0;
+  const order = real ? [...real.parties].sort((a, b) => b.seats - a.seats || b.poll - a.poll).map((p) => p.id) : PARTIES.map((p) => p.id);
   const render = () => {
     const root = modal(`
       <h2>Lead ${esc(country.name)}</h2>
-      <p class="muted">Choose the party you lead. You'll start as the largest party, but without a majority.</p>
+      <p class="muted">${real
+        ? `Choose the party you lead. These are ${esc(country.name)}'s real parties, with their seats in the ${partySystem.chamber} as of January 2026 (scaled to 100) and recent polling. Lead the governing party, or take on a harder challenge.${partySystem.threshold ? ` Parties need ${partySystem.threshold}% of the vote to win seats.` : ''}`
+        : "Choose the party you lead. You'll start as the largest party, but without a majority."}</p>
       <div class="party-cards">
-        ${PARTIES.map((p) => `
+        ${order.map((id) => PARTY[id]).map((p) => `
           <button class="party-card ${party === p.id ? 'active' : ''}" data-party="${p.id}" style="--party:${p.color}">
-            <span class="party-name"><i class="dot" style="background:${p.color}"></i>${p.name}</span>
-            <span class="party-blurb">${p.blurb}</span>
+            <span class="party-name"><i class="dot" style="background:${p.color}"></i>${esc(p.name)}${p.governing ? ' <span class="badge">In government</span>' : ''}</span>
+            ${real ? `<span class="party-stats">${Math.round((p.seats / totalSeats) * 100)} seats · polling ${Math.round((p.poll / totalPoll) * 100)}%</span>` : ''}
+            <span class="party-blurb">${esc(p.blurb)}</span>
           </button>`).join('')}
       </div>
       ${modeSetting(true)}
@@ -64,7 +70,10 @@ export function showSetup(country, onStart) {
     bindOusterSetting(root);
     root.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener('change', () => { settings.mode = r.value; render(); }));
     root.querySelectorAll('input[name="bank"]').forEach((r) => r.addEventListener('change', () => { settings.bank = r.value; render(); }));
-    root.querySelector('[data-act="cancel"]').addEventListener('click', closeModal);
+    root.querySelector('[data-act="cancel"]').addEventListener('click', () => {
+      closeModal();
+      if (game) setPartySystem(game.country.stats.iso3); // back to the parties of the game in progress
+    });
     root.querySelector('[data-act="start"]').addEventListener('click', () => { closeModal(); onStart(party); });
   };
   render();
@@ -565,7 +574,8 @@ function hemicycle(members) {
     }
   });
   seats.sort((s1, s2) => s2.a - s1.a);
-  const sorted = [...members].sort((m1, m2) => SEAT_ORDER.indexOf(m1.party) - SEAT_ORDER.indexOf(m2.party) || m2.relationship - m1.relationship);
+  const order = seatOrder();
+  const sorted = [...members].sort((m1, m2) => order.indexOf(m1.party) - order.indexOf(m2.party) || m2.relationship - m1.relationship);
   return `<svg viewBox="0 0 320 175" class="hemicycle">${sorted.map((m, i) => `
     <circle cx="${seats[i].x.toFixed(1)}" cy="${seats[i].y.toFixed(1)}" r="6.5" fill="${PARTY[m.party].color}"
       class="${m.id === selectedLeg ? 'sel' : ''}" data-leg="${m.id}"><title>${esc(m.name)} (${PARTY[m.party].short})</title></circle>`).join('')}
@@ -637,12 +647,12 @@ function renderLegislature() {
   }
 
   body.innerHTML = `
-    <div class="title">Legislature</div>
+    <div class="title">${partySystem.real ? esc(partySystem.chamber) : 'Legislature'}</div>
     <div class="muted small">Bills need 51 votes. Removing you needs ${g.ousterVotes}. Next election ${fmtMonth(new Date(Date.UTC(2026, g.nextElection, 1)))} (${g.monthsToElection} months).</div>
     ${nc}
     ${hemicycle(g.members)}
     <div class="parties">
-      ${SEAT_ORDER.map((pid) => `
+      ${seatOrder().map((pid) => `
         <div class="party-row ${pid === g.leaderParty ? 'mine' : ''}">
           <span><i class="dot" style="background:${PARTY[pid].color}"></i>${PARTY[pid].name}${pid === g.leaderParty ? ' (yours)' : ''}</span>
           <span>${seats[pid]} seats · <span class="${relClass(relAvg(pid))}">${relLabel(relAvg(pid))}</span></span>
@@ -694,7 +704,7 @@ function renderLegislature() {
 
 // ---------- Prompts (pop-ups that pause the game) ----------
 function partyBreakdown(result) {
-  return `<div class="breakdown">${SEAT_ORDER.filter((pid) => result.byParty[pid]).map((pid) => {
+  return `<div class="breakdown">${seatOrder().filter((pid) => result.byParty[pid]).map((pid) => {
     const bp = result.byParty[pid];
     return `<div class="row"><span><i class="dot" style="background:${PARTY[pid].color}"></i>${PARTY[pid].name}</span><span><span class="good">${bp.yes} yes</span> · <span class="bad">${bp.no} no</span></span></div>`;
   }).join('')}</div>`;
@@ -731,13 +741,13 @@ function showPrompt(p) {
     };
   } else if (p.type === 'election') {
     html = `<h2>Election results</h2>
-      <div class="breakdown">${SEAT_ORDER.map((pid) => {
+      <div class="breakdown">${seatOrder().map((pid) => {
         const diff = p.seats[pid] - p.before[pid];
         return `<div class="row ${pid === game.leaderParty ? 'mine' : ''}"><span><i class="dot" style="background:${PARTY[pid].color}"></i>${PARTY[pid].name}${pid === game.leaderParty ? ' (yours)' : ''}</span>
           <span>${pct(p.shares[pid] * 100)} · <b>${p.seats[pid]} seats</b> <span class="${diff > 0 ? 'good' : diff < 0 ? 'bad' : 'muted'}">(${diff >= 0 ? '+' : ''}${diff})</span></span></div>`;
       }).join('')}</div>
       ${hemicycle(game.members)}
-      <p class="muted small">${p.seats[game.leaderParty] > 50 ? 'Your party has a majority!' : 'No majority for your party: you\'ll need allies.'} Next election in 2 years.</p>
+      <p class="muted small">${p.seats[game.leaderParty] > 50 ? 'Your party has a majority!' : 'No majority for your party: you\'ll need allies.'} Next election in ${game.electionEvery / 12} years.</p>
       <div class="modal-actions"><button class="primary" data-act="ok">Continue</button></div>`;
   } else if (p.type === 'budget') {
     showBudgetEditor(done);

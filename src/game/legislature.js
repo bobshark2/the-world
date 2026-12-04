@@ -1,5 +1,5 @@
 // The legislature: 100 named legislators, how they vote, and elections.
-import { PARTIES, PARTY, POLICIES, BUDGET_KEYS, partyIdeals, policyScale, clampPolicy } from './policies.js';
+import { PARTIES, PARTY, POLICIES, BUDGET_KEYS, partyIdeals, policyScale, clampPolicy, partyBase } from './policies.js';
 
 export const SEATS = 100;
 const rand = Math.random;
@@ -117,8 +117,8 @@ export function allocateSeats(shares) {
   const exact = Object.entries(shares).map(([id, v]) => [id, (v / total) * SEATS]);
   const seats = Object.fromEntries(exact.map(([id, v]) => [id, Math.floor(v)]));
   let left = SEATS - Object.values(seats).reduce((a, b) => a + b, 0);
-  exact.sort((a, b) => (b[1] % 1) - (a[1] % 1));
-  for (let i = 0; left > 0; i = (i + 1) % exact.length, left--) seats[exact[i][0]] += 1;
+  const eligible = exact.filter(([, v]) => v > 0).sort((a, b) => (b[1] % 1) - (a[1] % 1));
+  for (let i = 0; left > 0; i = (i + 1) % eligible.length, left--) seats[eligible[i][0]] += 1;
   return seats;
 }
 
@@ -151,14 +151,15 @@ const VOTE = { low: 0.36, middle: 0.31, upper: 0.27, rich: 0.06 };
  */
 export function electionResult(basePopularity, leaderParty, groupApproval, campaign) {
   const shares = {};
-  for (const p of PARTIES) shares[p.id] = Math.max(0.02, basePopularity[p.id] + (rand() - 0.5) * 0.05);
+  // Small parties move less in absolute terms than big ones.
+  for (const p of PARTIES) shares[p.id] = Math.max(0.01, basePopularity[p.id] * (1 + (rand() - 0.5) * 0.15) + (rand() - 0.5) * 0.015);
   let swing = 0;
-  for (const [g, w] of Object.entries(VOTE)) swing += w * 0.4 * ((groupApproval[g] - 50) / 100) * (1 + AFFINITY[leaderParty][g]);
+  for (const [g, w] of Object.entries(VOTE)) swing += w * 0.4 * ((groupApproval[g] - 50) / 100) * (1 + AFFINITY[partyBase(leaderParty)][g]);
   shares[leaderParty] = Math.max(0.03, basePopularity[leaderParty] + swing + campaign);
   const others = PARTIES.filter((p) => p.id !== leaderParty);
   for (const p of others) {
     let pull = 0;
-    for (const [g, w] of Object.entries(VOTE)) pull += 4 * AFFINITY[p.id][g] * w * Math.max(0, (50 - groupApproval[g]) / 50);
+    for (const [g, w] of Object.entries(VOTE)) pull += 4 * AFFINITY[partyBase(p.id)][g] * w * Math.max(0, (50 - groupApproval[g]) / 50);
     shares[p.id] *= 1 + pull;
   }
   const otherSum = others.reduce((a, p) => a + shares[p.id], 0);

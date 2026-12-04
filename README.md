@@ -34,7 +34,7 @@ You lead a country, but a 100-seat legislature keeps your power in check.
      cool prices; relaxed building rules add homes; property tax raises money and cools prices; the buyer subsidy
      helps people buy but pushes prices up; rent control holds rents down but fewer homes get built.
      Immigration only affects housing at its extremes (Closed or Very open).
-   - **Elections** for the legislature happen every 2 years. Your party gains when the groups it appeals to
+   - **Elections** for the legislature happen every 2 years (or on the country's real schedule, below). Your party gains when the groups it appeals to
      approve of you; unhappy groups swing to the opposition parties that speak for them.
      In the 6 months before an election you can spend political capital campaigning.
    - **If your approval drops below 30%**, the opposition can call a **no-confidence vote**. You get a month
@@ -65,6 +65,16 @@ You lead a country, but a 100-seat legislature keeps your power in check.
    promises, executive orders and campaigning.
 
 Click any other country at any time to see its stats. Drag to rotate the globe, scroll to zoom.
+
+## Real parties
+
+The United States, Canada, the United Kingdom, France, Germany and Japan use their real political parties instead
+of the five generic ones, with each party's seats in the lower house as of January 2026 (scaled to 100), recent
+polling, the country's election schedule (first election: US November 2026, France June 2027, Japan October 2028,
+Germany early 2029 with its 5% threshold, UK mid-2029, Canada October 2029) and positions on the game's policies.
+You can lead any of them: the governing party, or a small party as a challenge. Future elections follow the polls,
+moved by how each income group feels about you. Every country's seats are allocated proportionally, so it is a
+simplification of real electoral systems. Party data is in `src/game/realParties.js`.
 
 ## Data
 

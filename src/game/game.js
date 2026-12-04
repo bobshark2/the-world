@@ -2,7 +2,7 @@
 import { GROUP_KEYS } from './society.js';
 import { RATINGS, PREMIUM, CCC, DEFAULTED, REVIEW_EVERY, creditRisk, ratingFor, review, outlook } from './credit.js';
 import { Economy } from '../economy.js';
-import { PARTIES, PARTY, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, partyIdeals, policyScale, clampPolicy, formatPolicy } from './policies.js';
+import { PARTIES, PARTY, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, partyIdeals, policyScale, clampPolicy, formatPolicy, setPartySystem, partySystem, partyBase } from './policies.js';
 import { Bank, STANCES, GOVERNOR_TERM } from './bank.js';
 import { makeNameGenerator } from './names.js';
 import {
@@ -21,8 +21,6 @@ export const SHUTDOWN_ACTIONS = {
 };
 export const DECREE_LIMIT = 2; // max tax change by executive order, in points
 export const DEBATE_MONTHS = 2;
-export const ELECTION_EVERY = 24;
-const FIRST_ELECTION = 22; // November 2027
 const ABYSMAL_APPROVAL = 30;
 const PROMISE_MONTHS = 12;
 const rand = Math.random;
@@ -48,6 +46,9 @@ export function describeChanges(changes, policy) {
 export class Game {
   constructor(country, leaderParty, settings) {
     this.country = country;
+    this.realParties = setPartySystem(country.stats.iso3); // real parties for some countries
+    this.electionEvery = partySystem.electionEvery;
+    this.threshold = partySystem.threshold;
     this.leaderParty = leaderParty;
     this.settings = settings; // { ouster: 'simple' | 'super', mode: 'endless' | 'term' }
     this.mode = settings.mode; // fixed for the whole game
@@ -61,9 +62,17 @@ export class Game {
     this.startBudget = this.economy.start.budget;
     this.partyIdeals = Object.fromEntries(PARTIES.map((p) => [p.id, partyIdeals(p, this.start)]));
 
-    this.basePopularity = startingPopularity(leaderParty);
+    let seats;
+    if (this.realParties) {
+      // Real seats in January 2026; future elections follow the polls.
+      const total = PARTIES.reduce((a, p) => a + p.poll, 0);
+      this.basePopularity = Object.fromEntries(PARTIES.map((p) => [p.id, p.poll / total]));
+      seats = allocateSeats(Object.fromEntries(PARTIES.map((p) => [p.id, p.seats])));
+    } else {
+      this.basePopularity = startingPopularity(leaderParty);
+      seats = allocateSeats(this.basePopularity);
+    }
     this.popularity = { ...this.basePopularity };
-    const seats = allocateSeats(this.basePopularity);
     this.members = [];
     for (const p of PARTIES) {
       for (let i = 0; i < seats[p.id]; i++) {
@@ -78,7 +87,7 @@ export class Game {
     this.noConfidence = null; // pending motion
     this.lastNoConfidence = -99;
     this.nextInitiative = 4 + Math.floor(rand() * 4);
-    this.nextElection = FIRST_ELECTION;
+    this.nextElection = partySystem.firstElection;
     this.campaign = 0;
     this.nextLeaderElection = this.mode === 'term' ? FIRST_LEADER_ELECTION : null;
     this.opponent = null;
@@ -330,12 +339,14 @@ export class Game {
   election() {
     const before = this.seats;
     const shares = electionResult(this.basePopularity, this.leaderParty, this.economy.groupApproval, this.campaign);
-    const seats = allocateSeats(shares);
+    // Some countries require a minimum share of the vote to win any seats.
+    const qualified = Object.fromEntries(Object.entries(shares).map(([id, v]) => [id, v * 100 >= this.threshold ? v : 0]));
+    const seats = allocateSeats(qualified);
     this.members = reseat(this.members, seats, this.nameGen, this.start, this.startBudget);
     for (const m of this.members) if (m.relationship === 0 && !m.known) m.relationship = m.party === this.leaderParty ? 0.3 : -0.1 + rand() * 0.2;
     this.popularity = shares;
     this.campaign = 0;
-    this.nextElection += ELECTION_EVERY;
+    this.nextElection += this.electionEvery;
     const mine = seats[this.leaderParty];
     this.log(`Election: your party won ${mine} seats (${mine - before[this.leaderParty] >= 0 ? '+' : ''}${mine - before[this.leaderParty]}).`, mine >= before[this.leaderParty] ? 'good' : 'bad');
     this.prompts.push({ type: 'election', shares, seats, before });
@@ -673,7 +684,7 @@ export class Game {
       for (const k of BUDGET_KEYS) cut[k] = Math.round(e.budget[k] * 0.88 * 100) / 100;
       e.setBudget(cut);
       e.addScandal(6);
-      for (const leg of this.members) if (leg.party === 'workers' || leg.party === 'green') leg.relationship = Math.max(-1, leg.relationship - 0.15);
+      for (const leg of this.members) if (['workers', 'green'].includes(partyBase(leg.party))) leg.relationship = Math.max(-1, leg.relationship - 0.15);
       this.crisisCalmUntil = m + 18;
       e.debtPremium = Math.max(PREMIUM[e.rating], e.debtPremium - 3);
       this.log('You announced austerity: every budget area is cut by 12%. Lenders calm down; voters are angry.', 'bad');

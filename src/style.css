@@ -467,3 +467,7 @@ body.mobile .hemicycle circle { r: 7; }
 #toast { position: fixed; left: 50%; bottom: 40px; transform: translate(-50%, 20px); background: #1b2333; color: #e8ecf3; border: 1px solid rgba(255,255,255,0.15); padding: 10px 14px; border-radius: 8px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 50; max-width: 90vw; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 body.mobile #toast { bottom: calc(50vh + 10px); }
+
+/* Real parties on the setup screen */
+.party-card .badge { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; background: rgba(255,190,11,.18); color: #ffbe0b; margin-left: 4px; vertical-align: 1px; }
+.party-card .party-stats { font-size: 12px; color: #c8d4e2; }
