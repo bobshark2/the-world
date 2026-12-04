@@ -11,6 +11,8 @@ import { FREQUENCY } from './events.js';
 import { SECTORS } from './sectors.js';
 import { ANCHORS } from './currency.js';
 import { the, The } from './worldData.js';
+import { WAR_GOALS, COMMIT_LEVELS, COMMANDS, MIL_COSTS } from './warfare.js';
+import { TRAITS, gstat } from './military.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
 import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
@@ -263,6 +265,7 @@ function render({ monthly = false } = {}) {
   if (tab === 'policy') renderPolicy(monthly);
   if (tab === 'legislature') renderLegislature();
   if (tab === 'world') renderWorld();
+  if (tab === 'military') renderMilitary();
   hooks.onUpdate?.({ monthly });
 }
 
@@ -783,10 +786,12 @@ export function diplomacyHtml(iso) {
     ${theirBlocs.length ? row('Their other blocs', theirBlocs.map((b) => b.short).join(', ')) : ''}
     ${n.pending ? '<div class="muted small">⏳ Waiting for their response to your last move.</div>' : ''}
     <div class="btns diplo">${actions.map((a) => `<button class="${a.danger ? 'danger' : 'secondary'}" data-diplo="${a.id}" ${a.ok ? '' : 'disabled'} title="${esc(a.why || a.blurb)}">${esc(a.label)}${a.cost ? ` ⚡${a.cost}` : ''}</button>`).join('')}</div>
-    ${actions.some((a) => !a.ok && a.why) ? `<div class="muted small">${[...new Set(actions.filter((a) => !a.ok && a.why).map((a) => a.why))].map(esc).join(' ')}</div>` : ''}`;
+    ${actions.some((a) => !a.ok && a.why) ? `<div class="muted small">${[...new Set(actions.filter((a) => !a.ok && a.why).map((a) => a.why))].map(esc).join(' ')}</div>` : ''}
+    ${militaryInfoHtml(iso)}`;
 }
 
 export function bindDiplomacy(root, iso, refresh) {
+  root.querySelector('[data-mil-plan]')?.addEventListener('click', () => campaignPlanner(iso));
   root.querySelectorAll('[data-diplo]').forEach((b) => b.addEventListener('click', () => {
     const a = game.nationActions(iso).find((x) => x.id === b.dataset.diplo);
     if (!a) return;
@@ -1391,3 +1396,237 @@ function showBudgetEditor(done) {
   root.querySelector('[data-act="keep"]')?.addEventListener('click', () => { g.keepBudget(); done(); });
   refresh();
 }
+
+// ---------- Military ----------
+const STAT_LABELS = { attack: 'Attack', defence: 'Defence', logistics: 'Logistics', leadership: 'Leadership' };
+const num = (n) => Math.round(n).toLocaleString('en-US');
+
+/** Your forces compared with the world: rank by fighting power. */
+function militaryRank(g) {
+  const mine = g.military.power(g.economy);
+  const list = Object.values(g.diplomacy.nations).filter((n) => !n.territory && n.forces);
+  return 1 + list.filter((n) => n.forces.power > mine).length;
+}
+function statBar(v) { return `<span class="stat-bar"><i style="width:${Math.min(100, v * 10)}%"></i></span>${v}`; }
+function generalHtml(g, gen, { compact: small = false } = {}) {
+  if (!gen) return '<div class="muted">Vacant</div>';
+  const traits = gen.traits.map((t) => `<span class="tag" title="${esc(TRAITS[t].blurb)}">${esc(TRAITS[t].label)}</span>`).join('');
+  const war = g.activeWars.find((w) => w.playerSide && w.commander === gen.id);
+  return `<div><b>${esc(gen.rank)} ${esc(gen.name)}</b> <span class="muted small">age ${gen.age}${gen.wars ? ` · ${gen.wins}/${gen.wars} wars won` : ''}</span></div>
+    ${war ? `<div class="small warn">Leading the ${esc(g.warName(war))}</div>` : ''}
+    <div class="gen-stats small">${Object.entries(STAT_LABELS).map(([k, l]) => `<span>${l} ${statBar(gstat(gen, k))}</span>`).join('')}</div>
+    ${small ? '' : `<div class="small">Loyalty to you ${statBar(gen.loyalty)} · Popularity ${Math.round(gen.popularity)}%</div>`}
+    <div>${traits}</div>`;
+}
+
+function renderMilitary() {
+  const g = game;
+  const e = g.economy;
+  const mil = g.military;
+  const body = $('dash-body');
+  body.dataset.tab = 'military';
+  const mine = g.activeWars.filter((w) => w.playerSide);
+  const others = g.activeWars.filter((w) => !w.playerSide);
+  const past = g.wars.filter((w) => w.over).slice(-5).reverse();
+  const puppets = Object.values(g.diplomacy.nations).filter((n) => n.puppet);
+  const reach = mil.reach();
+  body.innerHTML = `
+    <div class="title">Armed forces</div>
+    <div class="status">${mine.length ? `<span class="bad">At war</span>` : 'At peace'} · ranked #${militaryRank(g)} in the world by strength</div>
+    ${row('Fighting strength', `${mil.power(e).toFixed(0)} <span class="muted small">(index)</span>`)}
+    ${row('Active troops', num(mil.troops))}
+    ${row('Defence spending', `${pct(e.budget.defence, 1)} of GDP · ${money((e.budget.defence / 100) * e.gdp)}/yr`)}
+    ${row('Equipment', money(mil.equipment, 1))}
+    ${row('Reach', reach > 0.8 ? 'Global' : reach > 0.55 ? 'Long range' : reach > 0.3 ? 'Regional' : 'Neighbours only')}
+    ${row('Nuclear weapons', mil.nuclear ? 'Yes' : 'No')}
+    <div class="muted small">Strength comes from equipment (built up from the defence budget over years), troops and technology. Change defence spending in the Budget tab.</div>
+    <div class="btns"><button class="primary" data-mil="plan">⚔ Plan a campaign</button></div>
+    ${mine.length ? `<div class="section">Your wars</div>${mine.map((w) => warHtml(g, w)).join('')}` : ''}
+    <div class="section">Commands</div>
+    <div class="muted small">Generals' skills count in every war: the commander most, the chiefs of the forces involved a little. Disloyal, popular generals are dangerous.</div>
+    ${Object.entries(mil.commands).map(([k, gen]) => `<div class="bloc"><div class="bloc-head"><b>${esc(COMMANDS[k].label)}</b> <span class="muted small">${esc(COMMANDS[k].blurb)}</span></div>
+      ${generalHtml(g, gen)}
+      <div class="btns"><button class="secondary" data-mil="appoint" data-cmd="${k}" ${g.capital >= MIL_COSTS.appoint ? '' : 'disabled'}>${gen ? 'Replace' : 'Appoint'} (⚡${MIL_COSTS.appoint})</button>
+      ${gen ? `<button class="danger" data-mil="dismiss" data-id="${gen.id}" ${g.capital >= MIL_COSTS.dismiss ? '' : 'disabled'}>Dismiss (⚡${MIL_COSTS.dismiss})</button>` : ''}</div></div>`).join('')}
+    <div class="section">Officers without a command (${mil.pool.length})</div>
+    ${mil.pool.map((gen) => `<div class="bloc">${generalHtml(g, gen, { compact: true })}</div>`).join('')}
+    ${puppets.length ? `<div class="section">Client states</div>${puppets.map((n) => `<div class="bloc"><a class="link" data-iso="${n.iso}">${esc(n.name)}</a> <span class="muted small">since ${fmtMonth(new Date(Date.UTC(2026, n.puppet.since, 1)))}</span>
+      <div class="small">Insurgency: ${n.puppet.unrest > 0.6 ? '<span class="bad">strong</span>' : n.puppet.unrest > 0.25 ? '<span class="warn">active</span>' : '<span class="good">fading</span>'}${n.puppet.killed ? ` · ${num(n.puppet.killed)} of your soldiers killed` : ''}</div></div>`).join('')}` : ''}
+    <div class="section">Wars around the world</div>
+    ${others.length ? others.map((w) => warHtml(g, w)).join('') : '<div class="muted small">No other wars right now.</div>'}
+    ${past.length ? `<div class="section">Past wars</div>${past.map((w) => `<div class="small">${esc(g.warName(w))}: ${esc(warResult(g, w))} · ${num(w.killed.attacker + w.killed.defender)} soldiers and ${num(w.killed.civilians)} civilians killed</div>`).join('')}` : ''}`;
+  body.querySelector('[data-mil="plan"]').addEventListener('click', () => campaignPlanner(null));
+  body.querySelectorAll('[data-mil="appoint"]').forEach((b) => b.addEventListener('click', () => appointPicker(b.dataset.cmd)));
+  body.querySelectorAll('[data-mil="dismiss"]').forEach((b) => b.addEventListener('click', () => {
+    const gen = g.military.general(+b.dataset.id);
+    confirmDialog(`Dismiss ${gen.name}?`, `${gen.rank} ${gen.name} will leave the armed forces.${gen.popularity > 55 ? ' They are popular: voters will not like it.' : ''}`, 'Dismiss', true, () => g.dismissGeneral(gen.id));
+  }));
+  bindWars(body);
+  body.querySelectorAll('[data-iso]').forEach((el) => el.addEventListener('click', () => hooks.selectIso?.(el.dataset.iso)));
+}
+
+function warResult(g, w) {
+  if (w.result === 'ceasefire') return 'ceasefire';
+  if (w.result === 'peace') return 'peace deal';
+  return `${g.sideName(w[w.result])} won`;
+}
+
+function warHtml(g, w) {
+  const you = w.playerSide;
+  const goal = WAR_GOALS[w.goal];
+  const mineP = you === 'defender' ? -w.progress : w.progress;
+  const left = you ? mineP : w.progress;
+  const pctBar = (left + 100) / 2;
+  const killedHead = you
+    ? `${row('Your soldiers killed', `<b>${num(w.killed[you])}</b>`)}${row('Enemy soldiers killed', num(w.killed[you === 'attacker' ? 'defender' : 'attacker']))}${row('Civilians killed', num(w.killed.civilians))}${row('Cost so far', money(w.cost, 1))}`
+    : `${row(`${esc(g.sideName(w.attacker))} soldiers killed`, num(w.killed.attacker))}${row(`${esc(g.sideName(w.defender))} soldiers killed`, num(w.killed.defender))}${row('Civilians killed', num(w.killed.civilians))}${w.killed.player ? row('Your soldiers killed', num(w.killed.player)) : ''}`;
+  const allies = [...w.allies.attacker, ...w.allies.defender].filter((x) => x.iso && x.iso !== 'player');
+  let controls = '';
+  if (you) {
+    const gens = g.military.generals;
+    const peace = g.peaceOptions(w);
+    controls = `<div class="row"><span>Commander</span><span><select data-war-cmd="${w.id}">${!w.commander ? '<option value="">— none —</option>' : ''}${gens.map((x) => `<option value="${x.id}" ${x.id === w.commander ? 'selected' : ''}>${esc(x.name)} (A${gstat(x, 'attack')} D${gstat(x, 'defence')} L${gstat(x, 'logistics')} Ld${gstat(x, 'leadership')})</option>`).join('')}</select></span></div>
+      ${you === 'attacker' ? `<div class="btns">${COMMIT_LEVELS.map((c) => `<button class="${c.key === w.commit ? 'primary' : 'secondary'}" data-war-commit="${w.id}" data-c="${c.key}" ${c.key === w.commit || g.capital < MIL_COSTS.escalate ? 'disabled' : ''} title="${esc(c.blurb)}">${esc(c.label)}</button>`).join('')}</div>` : ''}
+      <div class="btns">${peace.map((o) => `<button class="secondary" data-war-peace="${w.id}" data-p="${o.id}" ${g.capital >= MIL_COSTS.peace ? '' : 'disabled'} title="${esc(o.blurb)}">${esc(o.label)} (${Math.round(o.chance * 100)}%)</button>`).join('')}</div>`;
+  } else {
+    controls = `<div class="btns"><button class="secondary" data-war-arms="${w.id}" data-s="defender" ${g.capital >= MIL_COSTS.arms ? '' : 'disabled'}>Arm ${esc(g.sideName(w.defender))} (⚡${MIL_COSTS.arms})</button>
+      <button class="secondary" data-war-arms="${w.id}" data-s="attacker" ${g.capital >= MIL_COSTS.arms ? '' : 'disabled'}>Arm ${esc(g.sideName(w.attacker))} (⚡${MIL_COSTS.arms})</button></div>`;
+  }
+  return `<div class="bloc war">
+    <div class="bloc-head"><b>${esc(g.warName(w))}</b> <span class="muted small">${esc(goal.label)} · ${w.started ? `since ${w.started}` : `${w.months} month${w.months === 1 ? '' : 's'}`}</span></div>
+    <div class="small">${esc(g.frontText(w))}</div>
+    <div class="front"><span>${you ? 'You' : esc(g.sideName(w.attacker))}</span><div class="progress two"><i style="width:${pctBar}%"></i></div><span>${you ? 'Them' : esc(g.sideName(w.defender))}</span></div>
+    ${killedHead}
+    ${w.started ? '<div class="muted small">Losses counted from January 2026.</div>' : ''}
+    ${allies.length ? row('Joined the fighting', allies.map((x) => esc(g.sideName(x.iso))).join(', ')) : ''}
+    ${controls}</div>`;
+}
+
+function bindWars(root) {
+  const g = game;
+  root.querySelectorAll('[data-war-cmd]').forEach((s) => s.addEventListener('change', () => { const msg = g.setCommander(+s.dataset.warCmd, +s.value); if (msg) toast(msg); render(); }));
+  root.querySelectorAll('[data-war-commit]').forEach((b) => b.addEventListener('click', () => {
+    const c = COMMIT_LEVELS.find((x) => x.key === b.dataset.c);
+    confirmDialog(`${c.label} commitment?`, `${c.blurb} Costs ⚡${MIL_COSTS.escalate} political capital.`, `Set to ${c.label.toLowerCase()}`, false, () => g.setCommitment(+b.dataset.warCommit, c.key));
+  }));
+  root.querySelectorAll('[data-war-peace]').forEach((b) => b.addEventListener('click', () => {
+    const w = g.wars.find((x) => x.id === +b.dataset.warPeace);
+    const o = g.peaceOptions(w).find((x) => x.id === b.dataset.p);
+    confirmDialog(o.label, `${o.blurb} Chance they accept: about ${Math.round(o.chance * 100)}%. Costs ⚡${MIL_COSTS.peace} political capital.`, 'Make the offer', o.id === 'concede', () => g.seekPeace(w.id, o.id));
+  }));
+  root.querySelectorAll('[data-war-arms]').forEach((b) => b.addEventListener('click', () => {
+    const w = g.wars.find((x) => x.id === +b.dataset.warArms);
+    const side = b.dataset.s;
+    const foe = side === 'attacker' ? 'defender' : 'attacker';
+    confirmDialog(`Send weapons to ${g.sideName(w[side])}?`, `About ${money(0.001 * g.economy.gdp, 1)} of weapons. ${g.sideName(w[side])} will be grateful; ${g.sideName(w[foe])} will not.`, 'Send weapons', false, () => g.sendArms(w.id, side));
+  }));
+}
+
+function appointPicker(command) {
+  const g = game;
+  const mil = g.military;
+  const prev = speed;
+  setSpeed(0);
+  const current = mil.commands[command];
+  const options = mil.generals.filter((x) => x !== current);
+  const m = modal(`<h2>${current ? 'Replace' : 'Appoint'}: ${esc(COMMANDS[command].label)}</h2>
+    <p class="muted small">${esc(COMMANDS[command].blurb)} Costs ⚡${MIL_COSTS.appoint}. Moving a general from another command leaves that command vacant.</p>
+    ${options.map((gen) => `<div class="bloc pick">${generalHtml(g, gen)}${mil.commandOf(gen) ? `<div class="muted small">Now: ${esc(COMMANDS[mil.commandOf(gen)].label)}</div>` : ''}<div class="btns"><button class="primary" data-pick="${gen.id}">Appoint</button></div></div>`).join('')}
+    <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button></div>`, { wide: true });
+  m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+  m.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
+    closeModal();
+    const msg = g.appointGeneral(command, +b.dataset.pick);
+    if (msg) toast(msg);
+    setSpeed(prev);
+    render();
+  }));
+}
+
+/** Pick a target, war goal, commitment and commander, see the forecast, and launch. */
+export function campaignPlanner(iso) {
+  const g = game;
+  const d = g.diplomacy;
+  const mil = g.military;
+  const prev = speed;
+  setSpeed(0);
+  const targets = Object.values(d.nations).filter((n) => !n.territory && g.canReach(n.iso)).sort((a, b) => a.name.localeCompare(b.name));
+  const st = {
+    iso: iso && d.nations[iso] ? iso : '',
+    goal: 'punitive',
+    commit: 'major',
+    commander: (mil.commands.army || mil.commands.chief || mil.generals[0])?.id ?? null,
+  };
+  const draw = () => {
+    const n = d.nations[st.iso];
+    let plan = null;
+    if (n) {
+      if (!g.warGoalCheck(st.iso, st.goal).ok) {
+        const firstOk = Object.keys(WAR_GOALS).find((k) => g.warGoalCheck(st.iso, k).ok);
+        if (firstOk) st.goal = firstOk;
+      }
+      plan = g.planCampaign(st.iso, st.goal, st.commit, st.commander);
+    }
+    const cost = WAR_GOALS[st.goal].vote ? MIL_COSTS.war : MIL_COSTS.strike;
+    const chanceCls = plan && (plan.chance >= 0.7 ? 'good' : plan.chance >= 0.4 ? 'warn' : 'bad');
+    const m = modal(`<h2>Plan a campaign</h2>
+      <div class="row"><span>Target</span><span><select data-pl="iso"><option value="">Choose a country…</option>${targets.map((t) => `<option value="${t.iso}" ${t.iso === st.iso ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></span></div>
+      ${n ? `
+        ${row('Their strength', `${n.forces.power.toFixed(0)} <span class="muted small">(yours ${mil.power(g.economy).toFixed(0)})</span>`)}
+        ${row('Their troops', num(n.forces.troops))}
+        ${row('Relations', relSpan(n.relation))}
+        ${row('Distance', n.neighbor ? 'Neighbour' : `${num(n.distance)} km · ${Math.round(plan.proj * 100)}% of your force arrives`)}
+        <div class="section">War goal</div>
+        ${Object.entries(WAR_GOALS).map(([k, x]) => { const c = g.warGoalCheck(st.iso, k); return `<label class="goal-opt ${c.ok ? '' : 'off'}"><input type="radio" name="goal" value="${k}" ${k === st.goal ? 'checked' : ''} ${c.ok ? '' : 'disabled'}> <b>${esc(x.label)}</b><div class="muted small">${esc(c.ok ? x.blurb : c.why)}</div></label>`; }).join('')}
+        <div class="section">Commitment</div>
+        <div class="btns">${COMMIT_LEVELS.map((c) => `<button class="${c.key === st.commit ? 'primary' : 'secondary'}" data-pl-commit="${c.key}" title="${esc(c.blurb)}">${esc(c.label)}</button>`).join('')}</div>
+        <div class="section">Commander</div>
+        <select data-pl="commander">${mil.generals.map((x) => `<option value="${x.id}" ${x.id === st.commander ? 'selected' : ''}>${esc(x.name)} (A${gstat(x, 'attack')} D${gstat(x, 'defence')} L${gstat(x, 'logistics')} Ld${gstat(x, 'leadership')}${x.traits.length ? ` · ${x.traits.map((t) => TRAITS[t].label).join(', ')}` : ''})</option>`).join('')}</select>
+        <div class="section">Your generals' forecast</div>
+        ${plan.ok ? `
+          ${row('Chance of success', `<b class="${chanceCls}">${Math.round(plan.chance * 100)}%</b>`)}
+          ${row('Expected length', `about ${Math.max(1, Math.round(plan.months))} months`)}
+          ${row('Your soldiers killed', `about ${num(plan.mine)}`)}
+          ${row('Enemy soldiers killed', `about ${num(plan.theirs)}`)}
+          ${row('Civilians killed', `about ${num(plan.civilians)}`)}
+          ${row('Cost', `about ${money(plan.cost, 1)} a month`)}
+          ${plan.allies.length ? row('Their allies who may fight', plan.allies.slice(0, 8).map((x) => `${esc(x.n.name)} (${Math.round(x.p * 100)}%)`).join(', ')) : ''}
+          ${plan.vote ? row('Legislature', `needs a vote: about ${plan.votes} of ${SEATS} in favour`) : row('Legislature', 'no vote needed')}
+          <div class="muted small">The world will react: expect worse relations, and sanctions for taking land or annexing.</div>` : `<div class="note bad">${esc(plan.why)}</div>`}` : ''}
+      <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button>
+        <button class="danger" data-act="go" ${plan?.ok && g.capital >= cost ? '' : 'disabled'}>${WAR_GOALS[st.goal].vote ? 'Ask for a war vote' : 'Order the strikes'} (⚡${cost})</button></div>`, { wide: true, keepScroll: true });
+    m.querySelector('[data-pl="iso"]').addEventListener('change', (ev) => { st.iso = ev.target.value; draw(); });
+    m.querySelector('[data-pl="commander"]')?.addEventListener('change', (ev) => { st.commander = +ev.target.value; draw(); });
+    m.querySelectorAll('input[name="goal"]').forEach((r) => r.addEventListener('change', () => { st.goal = r.value; draw(); }));
+    m.querySelectorAll('[data-pl-commit]').forEach((b) => b.addEventListener('click', () => { st.commit = b.dataset.plCommit; draw(); }));
+    m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+    m.querySelector('[data-act="go"]').addEventListener('click', () => {
+      closeModal();
+      const msg = g.declareWar({ iso: st.iso, goal: st.goal, commit: st.commit, commander: st.commander });
+      if (msg && !g.prompts.length) toast(msg);
+      setSpeed(prev);
+      tab = 'military';
+      render();
+      hooks.onUpdate?.({ monthly: true });
+    });
+  };
+  draw();
+}
+
+/** Military section for another country's info panel. */
+export function militaryInfoHtml(iso) {
+  if (!game) return '';
+  const g = game;
+  const n = g.diplomacy.nations[iso];
+  if (!n || n.territory || !n.forces) return '';
+  const war = g.activeWars.find((w) => w.playerSide && (w.attacker === iso || w.defender === iso));
+  const mine = g.military.power(g.economy);
+  const ratio = n.forces.power / mine;
+  return `<div class="section">Military</div>
+    ${row('Strength', `${n.forces.power.toFixed(0)} <span class="muted small">(${ratio > 1.15 ? 'stronger than you' : ratio < 0.87 ? 'weaker than you' : 'about your level'})</span>`)}
+    ${row('Troops', num(n.forces.troops))}
+    ${n.forces.nuclear ? row('Nuclear weapons', 'Yes') : ''}
+    ${n.puppet ? '<div class="note">Its government was installed by you.</div>' : ''}
+    ${war ? `<div class="note bad">You are at war: ${esc(g.frontText(war))}.</div>` : `<div class="btns"><button class="danger" data-mil-plan="${iso}">⚔ Plan a campaign</button></div>`}`;
+}
+export function showMilitaryTab() { tab = 'military'; render(); }

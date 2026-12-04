@@ -12,6 +12,7 @@ import { FREQUENCY, CRASHES, CURRENCY_EVENTS, drawEvent, buildEvent, helpers } f
 import { Currency, World, ANCHORS } from './currency.js';
 import { Diplomacy, DIPLO_COSTS, TARGETED_LABELS, relationLabel, countryName, describeBenefits } from './diplomacy.js';
 import { BLOC, the, The } from './worldData.js';
+import { WarMethods } from './warfare.js';
 import {
   SEATS, createLegislator, billSupport, makeNoise, tally, whipCount,
   allocateSeats, startingPopularity, electionResult, reseat, petPolicy,
@@ -124,6 +125,7 @@ export class Game {
     this.lastBribe = -99;
     this.crashCalmUntil = 12; // no crash in the first year
     this.advisor = { name: this.nameGen(), next: 6 };
+    this.initMilitary();
     this.history = [];
     this.record();
     this.log(`You took office as leader of ${country.name} for ${the(PARTY[leaderParty], 'name')}.`);
@@ -1351,6 +1353,8 @@ export class Game {
       this.log(`Talks to join ${the(b, 'name')} are complete.`, 'good');
       this.prompts.push({ type: 'info', title: `Ready to join ${the(b)}`, text: `Talks to join ${the(b, 'name')} are complete and every member has agreed. Go to the World tab to put membership to a vote in the legislature, or to the people in a referendum.` });
     }
+    this.stepMilitary();
+    if (this.over) return;
     this.stepCurrency();
     this.stepCycle();
     this.stepEvents();
@@ -1418,3 +1422,4 @@ export class Game {
     }
   }
 }
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(WarMethods));

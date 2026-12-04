@@ -910,6 +910,117 @@ const WORLD_EVENTS = {
       };
     },
   },
+  // ----- War -----
+  troopsMassing: {
+    followUpOnly: true,
+    make(g, { iso }) {
+      const d = D(g);
+      const n = d.nations[iso];
+      if (!n || g.tension[iso] === undefined) return null;
+      const friends = d.blocs.filter((b) => b.benefits?.defence).flatMap((b) => b.members).filter((m) => d.nations[m] && m !== iso);
+      return {
+        icon: '🪖', title: `${n.name} is massing troops`,
+        text: `Satellite images show ${n.name} moving tanks, artillery and tens of thousands of soldiers toward your country. Its leaders accuse your government of threatening them. Your generals warn that an attack could come within months.`,
+        choices: [
+          { label: 'Mobilise the reserves', run: () => { g.military.troops *= 1.15; g.economy.debt += 0.002 * g.economy.gdp; H.growth(g, -0.5, 3); d.nudge(iso, -5); if (rand() < 0.35) { delete g.tension[iso]; return `Seeing your forces ready, ${n.name} pulls its troops back.`; } return 'Reservists report for duty. The standoff continues.'; } },
+          { label: 'Seek talks', run: () => { g.capital = Math.max(0, g.capital - 10); d.nudge(iso, 20); if (rand() < 0.45) { delete g.tension[iso]; return `Talks lower the temperature. ${n.name} stands its troops down.`; } return `${n.name} talks, but keeps its troops on the border.`; } },
+          ...(friends.length ? [{ label: 'Ask your allies to deploy troops', run: () => { if (rand() < 0.55) { delete g.tension[iso]; g.military.troops *= 1.05; return 'Allied troops arrive. The threat recedes.'; } return 'Your allies send words of support, but few soldiers.'; } }] : []),
+          { label: 'Do nothing and avoid provoking them', run: () => { if (rand() < 0.15) { delete g.tension[iso]; return 'The troops leave as quietly as they came.'; } return 'You wait and watch.'; } },
+        ],
+      };
+    },
+  },
+  foreignWar: {
+    followUpOnly: true,
+    make(g, { war }) {
+      const d = D(g);
+      const w = g.wars.find((x) => x.id === war);
+      if (!w || w.over) return null;
+      const a = d.nations[w.attacker];
+      const b = d.nations[w.defender];
+      if (!a || !b) return null;
+      const pact = d.blocs.find((x) => x.benefits?.defence && x.members.includes(b.iso));
+      const arms = { label: `Send weapons to ${b.name}`, run: () => { g.sendArmsFree(w, 'defender'); return `Your weapons help ${b.name} defend itself. ${a.name} is furious.`; } };
+      const sanction = { label: `Condemn ${a.name} and impose sanctions`, run: () => { a.sanctioned = true; a.deal = false; a.pending = { kind: 'sanction', at: g.month + 1 }; d.nudge(a.iso, -40); d.nudge(b.iso, 10); return `You sanction ${a.name}.`; } };
+      if (pact) {
+        return {
+          icon: '⚔️', title: `${a.name} attacked your ally`,
+          text: `${a.name} has invaded ${b.name}, your partner in ${the(pact, 'name')}. ${b.name} invokes the alliance and asks for help.`,
+          choices: [
+            { label: 'Honour the alliance: send forces', run: () => { w.allies.defender.push({ iso: 'player', power: g.military.power(g.economy) * 0.4 }); w.allyPlayer = true; g.economy.debt += 0.003 * g.economy.gdp; d.nudge(a.iso, -50); d.nudge(b.iso, 25); for (const m of pact.members) d.nudge(m, 5); return `Your forces join the defence of ${b.name}.`; } },
+            { ...arms, label: `Send weapons, but no troops` },
+            { label: 'Stay out of it', run: () => { d.nudge(b.iso, -35); for (const m of pact.members) d.nudge(m, -10); H.scandal(g, 2); return `${b.name} and your allies feel betrayed.`; } },
+          ],
+        };
+      }
+      return {
+        icon: '⚔️', title: `War: ${a.name} attacked ${b.name}`,
+        text: `${a.name} has launched ${w.goal === 'punitive' ? 'strikes on' : 'an invasion of'} ${b.name}. The world is watching how you respond.`,
+        choices: [
+          sanction,
+          arms,
+          { label: 'Call for a ceasefire and stay neutral', run: () => { d.nudge(b.iso, -3); return 'You call for peace and take no side.'; } },
+          ...(d.between(a.iso, d.iso) > 20 || a.relation > 30 ? [{ label: `Back ${a.name}`, run: () => { d.nudge(a.iso, 15); d.nudge(b.iso, -40); for (const f of d.friendsOf(b.iso, 40)) d.nudge(f.iso, -6); return `${a.name} welcomes your support. Much of the world does not.`; } }] : []),
+        ],
+      };
+    },
+  },
+  coupPlot: {
+    cooldown: 60,
+    weight: (g) => (g.military && g.approval < 35 && Object.values(g.military.commands).some((x) => x && x.loyalty <= 3 && x.popularity >= 45) ? 0.5 : 0),
+    make(g) {
+      const plotter = Object.values(g.military.commands).filter((x) => x && x.loyalty <= 3 && x.popularity >= 45).sort((x, y) => y.popularity - x.popularity)[0];
+      if (!plotter) return null;
+      return {
+        icon: '🎖️', title: 'Rumours of a coup',
+        text: `Intelligence officers report that ${plotter.rank} ${plotter.name}, a popular commander with little love for you, has been meeting other officers in secret. Some say they are planning to take power.`,
+        choices: [
+          { label: `Dismiss ${plotter.name} at once`, run: () => { const c = g.military.commandOf(plotter); if (c) g.military.commands[c] = null; for (const w of g.wars) if (w.commander === plotter.id) w.commander = null; H.scandal(g, plotter.popularity / 20); return `${plotter.name} is out. Their supporters cry foul, and the command is now vacant.`; } },
+          { label: 'Win them over with promotions and money', run: () => { g.capital = Math.max(0, g.capital - 15); plotter.loyalty = Math.min(10, plotter.loyalty + 4); g.economy.debt += 0.0005 * g.economy.gdp; return `${plotter.name} seems satisfied, for now.`; } },
+          { label: 'Ignore the rumours', run: () => { H.followUp(g, 'coupAttempt', 2 + Math.floor(rand() * 4), { id: plotter.id }); return 'You dismiss the rumours as gossip.'; } },
+        ],
+      };
+    },
+  },
+  coupAttempt: {
+    followUpOnly: true,
+    make(g, { id }) {
+      const plotter = g.military.general(id);
+      if (!plotter || !g.military.commandOf(plotter)) return null;
+      const chance = Math.min(0.75, Math.max(0.1, 0.25 + (plotter.popularity - 50) / 100 - g.approval / 150 - (plotter.loyalty - 3) * 0.05));
+      return {
+        icon: '🚨', title: 'Coup attempt!',
+        text: `Troops loyal to ${plotter.name} have surrounded government buildings and seized the state broadcaster. ${plotter.name} demands your resignation.`,
+        choices: [
+          { label: 'Call on loyal units and the people to resist', run: () => {
+            if (rand() < chance) { g.over = true; g.prompts.push({ type: 'gameover', reason: `${plotter.rank} ${plotter.name} seized power in a military coup.` }); return 'The coup succeeds.'; }
+            const c = g.military.commandOf(plotter); if (c) g.military.commands[c] = null;
+            H.scandal(g, -6); H.growth(g, -1, 2); g.log(`The coup failed. ${plotter.name} has been arrested.`, 'good');
+            return `Loyal units hold. The coup collapses, ${plotter.name} is arrested and crowds rally behind you.`;
+          } },
+          { label: 'Negotiate a power-sharing deal', run: () => { const c = g.military.commandOf(plotter); plotter.loyalty = 6; g.capital = 0; H.scandal(g, 10); return `${plotter.name} stands down in return for wide powers over the armed forces. You look weak.`; } },
+        ],
+      };
+    },
+  },
+  warHero: {
+    cooldown: 36,
+    weight: (g) => (g.military && g.activeWars.some((w) => w.playerSide && (g.military.general(w.commander)?.popularity ?? 0) > 65) ? 0.4 : 0),
+    make(g) {
+      const w = g.activeWars.find((x) => x.playerSide && (g.military.general(x.commander)?.popularity ?? 0) > 65);
+      const gen = w && g.military.general(w.commander);
+      if (!gen) return null;
+      return {
+        icon: '🏅', title: `${gen.name} is a national hero`,
+        text: `${gen.rank} ${gen.name}, leading the ${g.warName(w)}, has become hugely popular. Crowds cheer them and newspapers print their photo every day.`,
+        choices: [
+          { label: 'Award them the nation\'s highest medal', run: () => { H.scandal(g, -2); gen.popularity = Math.min(100, gen.popularity + 10); if (gen.traits.includes('ambitious')) gen.loyalty = Math.max(1, gen.loyalty - 1); else gen.loyalty = Math.min(10, gen.loyalty + 1); return 'The ceremony is a triumph, and some of the glory rubs off on you.'; } },
+          { label: 'Share the stage with them', run: () => { H.scandal(g, -1); return 'You appear together at a rally.'; } },
+          { label: 'Keep them out of the spotlight', run: () => { gen.popularity = Math.max(0, gen.popularity - 10); gen.loyalty = Math.max(1, gen.loyalty - 2); return `${gen.name} resents being sidelined.`; } },
+        ],
+      };
+    },
+  },
 };
 for (const [id, ev] of Object.entries(WORLD_EVENTS)) EVENTS[id] = ev;
 

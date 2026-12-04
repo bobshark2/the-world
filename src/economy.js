@@ -110,6 +110,7 @@ export class Economy {
     this.approval = START_APPROVAL;
     this.groupApproval = Object.fromEntries(GROUP_KEYS.map((k) => [k, START_APPROVAL]));
     this.scandal = 0; // approval penalty that fades over time
+    this.warMood = 0; // rallying round the flag (+) or war weariness (-), set by the game
     this.groupBoost = Object.fromEntries(GROUP_KEYS.map((k) => [k, 0])); // event mood swings, fade over time
     // Business cycle: confidence (x) swings around zero; credit builds up in good times.
     this.cycle = { on: true, x: 0, v: 0, credit: 0 };
@@ -213,6 +214,24 @@ export class Economy {
   }
   setBudget(budget) { this.budget = { ...budget }; }
   addScandal(points) { this.scandal += points; }
+  /** Take in people and output (conquered land). damage: share of its output lost to the war. */
+  absorb(population, gdp, damage = 0.3) {
+    const before = this.gdp;
+    this.population += population;
+    if (this.society) this.society.homes += (population / Math.max(1, this.population - population)) * this.society.homes;
+    this.laborForce = this.population * this.laborShareBase;
+    this.gdp = before + gdp * (1 - damage);
+    this.productivity = this.gdp / Math.max(1, this.employed);
+    this.gdpHistory = this.gdpHistory.map((v) => v * (this.gdp / before)); // growth isn't counted as a boom
+  }
+  /** Lose a share of the country (land taken by an enemy). */
+  cede(fraction) {
+    this.population *= 1 - fraction;
+    if (this.society) this.society.homes *= 1 - fraction;
+    this.laborForce = this.population * this.laborShareBase;
+    this.gdp *= 1 - fraction;
+    this.gdpHistory = this.gdpHistory.map((v) => v * (1 - fraction));
+  }
 
   /** How overheated things are (0 = calm). Drives the chance of a crash. */
   get heat() {
@@ -352,6 +371,7 @@ export class Economy {
       + (this.gdpGrowth / 100 - NORMAL_GDP_GROWTH) * 150
       - Math.min(15, Math.max(0, this.debtPct - Math.max(60, this.start.debtPct)) * 0.15)
       - this.scandal
+      + this.warMood
       - (this.shutdown ? this.shutdown.penalty : 0);
     // Each income group adds its own view of its money and homes. Prices hurt the poor most.
     const pain = clamp(inflationPain, -8, 25);

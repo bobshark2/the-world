@@ -527,6 +527,14 @@ export class Diplomacy {
     }
   }
 
+  /** Distance between two countries' centres, in km. */
+  distanceBetween(a, b) {
+    const ga = a === this.iso ? this.home : GEO[a]?.c;
+    const gb = b === this.iso ? this.home : GEO[b]?.c;
+    return ga && gb ? distanceKm(ga, gb) : 5000;
+  }
+  neighbours(a, b) { return (GEO[a]?.n || []).includes(b); }
+
   // ---------- Relationship helpers ----------
   /** Countries in the same customs union move together on trade. */
   group(iso) {

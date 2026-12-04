@@ -1,0 +1,660 @@
+// The game's side of war: your commands and generals, campaigns you start, wars started against
+// you or between other countries, and what winning or losing means. Mixed into Game.
+import {
+  Military, War, WAR_GOALS, COMMIT_LEVELS, COMMANDS, NUCLEAR, fightMonth, estimate, nationForces, makeGeneral,
+  projection, reach, traitMul, hasTrait, gstat,
+} from './military.js';
+import { BLOCS } from './worldData.js';
+import { makeNameGenerator } from './names.js';
+import { partyBase } from './policies.js';
+import { tally, SEATS } from './legislature.js';
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const rand = () => Math.random();
+const fmt = (n) => Math.round(n).toLocaleString('en-US');
+
+export const MIL_COSTS = { appoint: 5, dismiss: 10, war: 20, strike: 15, peace: 5, arms: 10, escalate: 10 };
+
+/** Defence blocs a foreign country belongs to (Realism only). */
+function defenceBlocsOf(d, iso) {
+  return d.mode === 'realism' ? BLOCS.filter((b) => b.benefits.defence && b.members.includes(iso)) : [];
+}
+
+export const WarMethods = {
+  initMilitary() {
+    const d = this.diplomacy;
+    this.military = new Military(this.country.stats, this.economy);
+    for (const n of Object.values(d.nations)) n.forces = nationForces(n);
+    this.wars = [];
+    this.warSeq = 1;
+    this.mapChanges = []; // { type: 'territory' | 'annex', iso, by, f }
+    this.annexed = {}; // iso -> who took it
+    this.tension = {}; // iso -> month their troops started massing on your border
+    this.worldWarCalm = 12;
+    if (d.mode === 'realism') this.seedWars();
+  },
+
+  /** Wars already going on in January 2026. */
+  seedWars() {
+    const me = this.country.stats.iso3;
+    const side = (iso) => (iso === me ? 'player' : iso);
+    if (!this.nationOrMe('RUS') || !this.nationOrMe('UKR')) return;
+    const w = this.newWar({ attacker: side('RUS'), defender: side('UKR'), goal: 'territory', commit: 'major', label: 'Russia–Ukraine war' });
+    w.started = 'Feb 2022';
+    w.months = 47; // four years in: both economies have adapted to war
+    // Western arms keep Ukraine in the fight.
+    w.aid.defender = 270;
+    if (w.playerSide) {
+      const foe = w.attacker === 'player' ? 'UKR' : 'RUS';
+      this.prompts.push({ type: 'info', title: 'Your country is at war', text: `The war between Russia and Ukraine, which began in February 2022, is still going on. See the Military tab: your generals are in command, and you can seek peace at any time.${foe === 'UKR' ? '' : ' Western countries are sending arms.'}` });
+    }
+  },
+  nationOrMe(iso) { return iso === this.country.stats.iso3 ? 'me' : this.diplomacy.nations[iso]; },
+
+  newWar(spec) {
+    const w = new War({ id: this.warSeq++, month: this.month, ...spec });
+    for (const s of ['attacker', 'defender']) {
+      const iso = w[s];
+      if (iso !== 'player') {
+        const n = this.diplomacy.nations[iso];
+        const g = makeGeneral(n.stats, makeNameGenerator(n.stats));
+        if (s === 'attacker') w.foeGeneral = g; else w.defGeneral = g;
+      }
+    }
+    if (w.defender === 'player' && !w.commander) w.commander = (this.military.commands.army || this.military.commands.chief)?.id ?? null;
+    this.wars.push(w);
+    return w;
+  },
+  get activeWars() { return this.wars.filter((w) => !w.over); },
+  warName(w) {
+    if (w.label) return w.label;
+    const name = (s) => (s === 'player' ? this.country.name : this.diplomacy.nations[s]?.name ?? s);
+    return `${name(w.attacker)}–${name(w.defender)} war`;
+  },
+  sideName(s) { return s === 'player' ? this.country.name : this.diplomacy.nations[s]?.name ?? s; },
+
+  // ---------- Forces ----------
+  /** Fighting strength of one side, as fightMonth wants it. */
+  sideForces(w, s) {
+    const iso = w[s];
+    const mil = this.military;
+    if (iso === 'player') {
+      const general = mil.general(w.commander) || mil.commands.chief;
+      return { power: mil.power(this.economy), troops: mil.troops, general, support: mil.commands, nuclear: mil.nuclear };
+    }
+    const n = this.diplomacy.nations[iso];
+    return { power: n.forces.power, troops: n.forces.troops, general: s === 'attacker' ? w.foeGeneral : w.defGeneral, support: null, nuclear: n.forces.nuclear };
+  },
+  /** How much of the attacker's strength reaches the defender. */
+  projectionOf(w) {
+    const d = this.diplomacy;
+    const me = this.country.stats.iso3;
+    const iso = (s) => (s === 'player' ? me : s);
+    const a = iso(w.attacker);
+    const b = iso(w.defender);
+    const neighbor = d.neighbours(a, b);
+    const r = w.attacker === 'player' ? this.military.reach() : d.nations[a].forces.reach;
+    return projection(d.distanceBetween(a, b), neighbor, r);
+  },
+  canReach(iso) {
+    const n = this.diplomacy.nations[iso];
+    return n.neighbor || projection(n.distance, false, this.military.reach()) > 0.25;
+  },
+  /** Can you go to war with this country for this goal? { ok, why } */
+  warGoalCheck(iso, goal) {
+    const n = this.diplomacy.nations[iso];
+    const e = this.economy;
+    if (!n || n.territory) return { ok: false, why: 'Not an independent country.' };
+    if (this.activeWars.some((w) => [w.attacker, w.defender].includes(iso) && w.playerSide)) return { ok: false, why: 'You are already at war with them.' };
+    if (this.activeWars.filter((w) => w.attacker === 'player').length >= 2) return { ok: false, why: 'You are already running two campaigns.' };
+    if (!this.canReach(iso)) return { ok: false, why: 'Too far away for your forces to reach.' };
+    if (goal === 'territory' && !n.neighbor) return { ok: false, why: 'You can only take land from a neighbour.' };
+    if ((goal === 'regime' || goal === 'annex') && NUCLEAR.includes(iso)) return { ok: false, why: 'They have nuclear weapons: invading is too dangerous.' };
+    if (goal === 'annex' && (n.stats.population > 0.15 * e.population || n.forces.power * 4 > this.military.power(e))) return { ok: false, why: 'Too big to annex: only countries much smaller and weaker than you.' };
+    if (n.puppet && goal === 'regime') return { ok: false, why: 'Their government already answers to you.' };
+    return { ok: true };
+  },
+  /** Countries likely to fight on their side (defence allies). */
+  likelyDefenders(iso) {
+    const d = this.diplomacy;
+    const mine = new Set(d.blocs.filter((b) => b.benefits?.defence).flatMap((b) => b.members));
+    const out = new Map();
+    for (const b of defenceBlocsOf(d, iso)) {
+      for (const m of b.members) {
+        const n = d.nations[m];
+        if (!n || m === iso || mine.has(m) || n.puppet) continue;
+        const p = clamp(0.55 - n.relation / 120, 0.05, 0.9) * (b.id === 'NATO' || b.id === 'CSTO' ? 1 : 0.6);
+        if (!out.has(m) || out.get(m).p < p) out.set(m, { n, p });
+      }
+    }
+    return [...out.values()].sort((a, b) => b.n.forces.power * b.p - a.n.forces.power * a.p);
+  },
+  /** The planner's forecast for a campaign. */
+  planCampaign(iso, goal, commit, commanderId) {
+    const check = this.warGoalCheck(iso, goal);
+    const n = this.diplomacy.nations[iso];
+    const proj = projection(n.distance, n.neighbor, this.military.reach());
+    const allies = this.likelyDefenders(iso);
+    const exp = allies.filter((x) => x.p >= 0.5).map((x) => ({ power: x.n.forces.power }));
+    const est = estimate(() => {
+      const w = new War({ id: 0, attacker: 'player', defender: iso, goal, commit, month: 0, commander: commanderId });
+      w.allies.defender = exp;
+      const a = { power: this.military.power(this.economy), troops: this.military.troops, general: this.military.general(commanderId), support: this.military.commands };
+      const b = { power: n.forces.power, troops: n.forces.troops, general: null, support: null, nuclear: n.forces.nuclear };
+      return { w, a, b, proj, limit: 48 };
+    });
+    const cost = this.monthlyWarCost({ attacker: 'player', goal, commit, commander: commanderId });
+    return { ...check, ...est, proj, allies, cost, vote: WAR_GOALS[goal].vote, votes: WAR_GOALS[goal].vote ? this.warVoteEstimate(iso, goal) : null };
+  },
+  committedTroops(w) {
+    const goal = WAR_GOALS[w.goal];
+    const c = COMMIT_LEVELS.find((x) => x.key === w.commit) || COMMIT_LEVELS[1];
+    return w.attacker === 'player' ? this.military.troops * goal.commit * c.factor : this.military.troops * Math.min(1, 0.25 + goal.commit);
+  },
+  /** Your monthly cost of a war, in dollars. */
+  monthlyWarCost(w) {
+    const perHead = this.economy.gdp / this.economy.population;
+    const g = this.military.general(w.commander);
+    return this.committedTroops(w) * (2.5 * perHead / 12) * (w.attacker === 'player' ? 1 : 0.6) * traitMul(g, 'cost');
+  },
+
+  // ---------- Declaring war ----------
+  warLean(iso, goal) {
+    const n = this.diplomacy.nations[iso];
+    const hostile = n.relation < -40 ? 0.25 : n.relation < 0 ? 0.1 : -0.15;
+    const g = { punitive: 0.1, trade: -0.1, territory: -0.15, regime: -0.05, annex: -0.3 }[goal];
+    return { national: 0.35 + hostile + g, centre: 0.05 + hostile + g, liberty: -0.05 + hostile + g, workers: -0.25 + hostile + g, green: -0.4 + hostile + g };
+  },
+  warVoteEstimate(iso, goal) {
+    const lean = this.warLean(iso, goal);
+    return this.members.filter((m) => (lean[partyBase(m.party)] ?? 0) + 0.4 * m.relationship + (m.party === this.leaderParty ? 0.3 : 0) > 0).length;
+  },
+  declareWar({ iso, goal, commit = 'major', commander }) {
+    const check = this.warGoalCheck(iso, goal);
+    const cost = WAR_GOALS[goal].vote ? MIL_COSTS.war : MIL_COSTS.strike;
+    if (!check.ok || this.capital < cost) return null;
+    const n = this.diplomacy.nations[iso];
+    this.capital -= cost;
+    if (WAR_GOALS[goal].vote) {
+      const lean = this.warLean(iso, goal);
+      const result = tally(this.members, (m) => (lean[partyBase(m.party)] ?? 0) + 0.4 * m.relationship + (m.party === this.leaderParty ? 0.3 : 0) + (rand() - 0.5) * 0.4);
+      const passed = result.yes > SEATS / 2;
+      this.prompts.push({ type: 'vote', title: passed ? 'War authorised' : 'War not authorised', passed, result, lines: [`${WAR_GOALS[goal].label}: ${n.name}`], needed: 51 });
+      if (!passed) { this.log(`The legislature refused to authorise war against ${n.name}.`, 'bad'); return `The legislature voted ${result.yes}–${result.no} against the war.`; }
+    }
+    const w = this.newWar({ attacker: 'player', defender: iso, goal, commit, commander });
+    w.rally = n.relation < -40 ? 6 : n.relation < 0 ? 3 : -2;
+    this.worldReaction(iso, WAR_GOALS[goal].outrage * 0.5, false);
+    this.callAllies(w);
+    const msg = goal === 'punitive' ? `You ordered strikes on ${n.name}.` : `You went to war with ${n.name}. Goal: ${WAR_GOALS[goal].label.toLowerCase()}.`;
+    this.log(msg, 'bad');
+    return msg;
+  },
+  /** When a war starts, defence allies decide whether to join. */
+  callAllies(w) {
+    const d = this.diplomacy;
+    if (w.attacker === 'player') {
+      for (const { n, p } of this.likelyDefenders(w.defender)) {
+        if (rand() < p) {
+          w.allies.defender.push({ iso: n.iso, power: n.forces.power });
+          d.nudge(n.iso, -30);
+          this.log(`${n.name} joined the war on ${this.sideName(w.defender)}'s side.`, 'bad');
+        }
+      }
+    } else if (w.defender === 'player') {
+      const mine = d.blocs.filter((b) => b.benefits?.defence);
+      const seen = new Set();
+      for (const b of mine) {
+        for (const m of b.members) {
+          const n = d.nations[m];
+          if (!n || seen.has(m) || m === w.attacker) continue;
+          seen.add(m);
+          if (rand() < clamp(0.35 + n.relation / 100, 0.05, 0.95)) {
+            w.allies.defender.push({ iso: m, power: n.forces.power });
+            this.log(`${n.name} came to your defence.`, 'good');
+          }
+        }
+      }
+    }
+  },
+  /** How the rest of the world takes an attack on `iso`. */
+  worldReaction(iso, outrage, sanctions) {
+    const d = this.diplomacy;
+    const target = d.nations[iso];
+    if (!target) return;
+    for (const n of Object.values(d.nations)) {
+      if (n.iso === iso || n.puppet) continue;
+      const tie = d.between(n.iso, iso);
+      const delta = tie >= 30 ? -outrage * (0.6 + tie / 150) : tie <= -30 ? outrage * 0.25 : -outrage * 0.25;
+      d.nudge(n.iso, delta);
+      n.base0 += delta * 0.3; // some of it lasts
+      if (sanctions && tie >= 40 && n.relation < 30 && !n.sanctionsUs && rand() < 0.6) {
+        n.sanctionsUs = true;
+        n.deal = false;
+      }
+    }
+    if (target) { d.nudge(iso, -outrage * 1.5); target.base0 -= outrage; }
+    d.refreshBases();
+  },
+
+  // ---------- Your commands ----------
+  appointGeneral(command, id) {
+    const mil = this.military;
+    const g = mil.general(id);
+    if (!g || !COMMANDS[command] || (command === 'navy' && mil.landlocked) || this.capital < MIL_COSTS.appoint) return null;
+    this.capital -= MIL_COSTS.appoint;
+    const old = mil.commands[command];
+    const from = mil.commandOf(g);
+    if (from) mil.commands[from] = null;
+    mil.pool = mil.pool.filter((x) => x !== g);
+    mil.commands[command] = g;
+    g.rank = COMMANDS[command].rank;
+    g.loyalty = clamp(g.loyalty + 1, 1, 10);
+    if (old && old !== g) {
+      old.loyalty = clamp(old.loyalty - 2, 1, 10);
+      mil.pool.push(old);
+      if (old.popularity > 60) this.economy.addScandal(2);
+    }
+    const msg = `${g.rank} ${g.name} now leads the ${COMMANDS[command].label}.`;
+    this.log(msg);
+    return msg;
+  },
+  dismissGeneral(id) {
+    const mil = this.military;
+    const g = mil.general(id);
+    if (!g || this.capital < MIL_COSTS.dismiss) return null;
+    this.capital -= MIL_COSTS.dismiss;
+    const from = mil.commandOf(g);
+    if (from) mil.commands[from] = null;
+    mil.pool = mil.pool.filter((x) => x !== g);
+    for (const w of this.activeWars) if (w.commander === id) w.commander = null;
+    if (g.popularity > 55) this.economy.addScandal(g.popularity / 15);
+    const msg = `You dismissed ${g.name}.${g.popularity > 55 ? ' The public liked them, and many are angry.' : ''}`;
+    this.log(msg, g.popularity > 55 ? 'bad' : '');
+    return msg;
+  },
+  setCommander(warId, id) {
+    const w = this.wars.find((x) => x.id === warId);
+    if (!w || w.over || !w.playerSide || !this.military.general(id)) return null;
+    w.commander = id;
+    const g = this.military.general(id);
+    const msg = `${g.name} takes command of the ${this.warName(w)}.`;
+    this.log(msg);
+    return msg;
+  },
+  setCommitment(warId, commit) {
+    const w = this.wars.find((x) => x.id === warId);
+    if (!w || w.over || w.attacker !== 'player' || this.capital < MIL_COSTS.escalate) return null;
+    this.capital -= MIL_COSTS.escalate;
+    w.commit = commit;
+    const msg = `You set the ${this.warName(w)} to ${COMMIT_LEVELS.find((c) => c.key === commit).label.toLowerCase()} commitment.`;
+    this.log(msg);
+    return msg;
+  },
+
+  // ---------- Peace ----------
+  /** Peace options for a war you are in: [{ id, label, chance, blurb }]. */
+  peaceOptions(w) {
+    if (!w.playerSide || w.over) return [];
+    const mine = w.playerSide === 'attacker' ? w.progress : -w.progress; // >0: you are winning
+    const tired = Math.min(0.3, w.months / 80);
+    const out = [
+      { id: 'white', label: 'Offer peace on the old borders', chance: clamp(0.15 + mine / 150 + tired, 0.02, 0.95), blurb: 'Both sides stop where they started.' },
+    ];
+    if (mine > 40) out.push({ id: 'demand', label: 'Demand they accept your terms', chance: clamp((mine - 30) / 80 + tired, 0.05, 0.95), blurb: w.playerSide === 'attacker' ? `They give you what you went to war for: ${WAR_GOALS[w.goal].label.toLowerCase()}.` : 'They withdraw and pay for the damage.' });
+    if (mine < 0) out.push({ id: 'concede', label: 'Give in to their demands', chance: 0.97, blurb: w.playerSide === 'defender' ? (w.goal === 'regime' ? 'Not possible: they want to remove you.' : 'They get what they went to war for.') : 'You withdraw and pay for the damage.' });
+    if (w.playerSide === 'defender' && w.goal === 'regime') return out.filter((o) => o.id !== 'concede');
+    return out;
+  },
+  seekPeace(warId, id) {
+    const w = this.wars.find((x) => x.id === warId);
+    const o = w && this.peaceOptions(w).find((x) => x.id === id);
+    if (!o || this.capital < MIL_COSTS.peace) return null;
+    this.capital -= MIL_COSTS.peace;
+    if (rand() > o.chance) {
+      const msg = `${this.sideName(w.playerSide === 'attacker' ? w.defender : w.attacker)} rejected your peace offer.`;
+      this.log(msg, 'bad');
+      return msg;
+    }
+    const you = w.playerSide;
+    const them = you === 'attacker' ? 'defender' : 'attacker';
+    if (id === 'white') return this.endWar(w, 'peace');
+    if (id === 'demand') return this.endWar(w, you === 'attacker' ? 'attacker' : 'peace', { reparations: you === 'defender' });
+    return this.endWar(w, them === 'attacker' ? 'attacker' : 'peace', { reparations: you === 'attacker', paidBy: 'player' });
+  },
+
+  // ---------- Monthly ----------
+  stepMilitary() {
+    const e = this.economy;
+    const m = this.month;
+    const mil = this.military;
+    mil.step(e);
+    if (m % 12 === 0) {
+      for (const { g, command } of mil.yearly()) {
+        this.log(`${g.rank} ${g.name} retired from the ${COMMANDS[command].label}. Appoint a replacement in the Military tab.`);
+      }
+    }
+    let mood = 0;
+    for (const w of this.activeWars) {
+      const a = this.sideForces(w, 'attacker');
+      const b = this.sideForces(w, 'defender');
+      const proj = this.projectionOf(w);
+      const res = fightMonth(w, a, b, proj);
+      if (w.playerSide) mood += this.playerWarMonth(w, res);
+      else {
+        if (w.months % 6 === 0) this.log(`${this.warName(w)}: ${this.frontText(w)}.`);
+        if (w.allyPlayer) { // your troops fight alongside an ally
+          const k = Math.round(res.killedB * 0.12);
+          this.economy.population -= k;
+          w.killed.player = (w.killed.player || 0) + k;
+          this.economy.debt += this.military.troops * 0.1 * (8 * this.economy.gdp / this.economy.population / 12);
+          mood -= Math.min(8, w.months * 0.1);
+        }
+      }
+      // Generals gain fame (or lose it) with the front.
+      const g = w.playerSide ? mil.general(w.commander) : null;
+      if (g) g.popularity = clamp(g.popularity + (w.playerSide === 'attacker' ? res.step : -res.step) * 0.25 * traitMul(g, 'fame'), 0, 100);
+      if (w.progress >= 100) this.endWar(w, 'attacker');
+      else if (w.progress <= -100) this.endWar(w, 'defender');
+      else if (w.months > 18 && Math.abs(w.progress) < 35 && rand() < 0.02 + w.months / 3000) this.endWar(w, 'ceasefire');
+      else if (!w.playerSide && w.months > 30 && rand() < 0.01) this.endWar(w, 'peace');
+    }
+    e.warMood = mood + (e.warMood - mood) * 0.8; // eases toward this month's mood
+    this.stepPuppets();
+    this.stepWarThreats();
+  },
+  frontText(w) {
+    const p = w.progress;
+    const att = this.sideName(w.attacker);
+    const def = this.sideName(w.defender);
+    if (p > 60) return `${att} is close to victory`;
+    if (p > 20) return `${att} is advancing`;
+    if (p > -20) return 'the front barely moves';
+    if (p > -60) return `${def} is pushing back`;
+    return `${att}'s offensive is collapsing`;
+  },
+  /** Your side of a war this month: losses, money, the economy and how voters feel. Returns approval points. */
+  playerWarMonth(w, res) {
+    const e = this.economy;
+    const you = w.playerSide;
+    const killed = you === 'attacker' ? res.killedA : res.killedB;
+    e.population -= killed + (you === 'defender' ? res.civilians : 0);
+    const cost = this.monthlyWarCost(w);
+    e.debt += cost;
+    w.cost += cost;
+    const goal = WAR_GOALS[w.goal];
+    if (you === 'defender' && w.goal !== 'punitive') {
+      // The first months hit hardest; then the economy adapts to war.
+      e.growthShocks.push({ size: -(0.1 * goal.intensity * (0.4 + res.even)) * Math.max(0.12, 0.88 ** w.months), monthsLeft: 1 });
+      if (w.goal !== 'trade') e.population -= e.population * 0.0015 * goal.intensity * Math.max(0.1, 0.9 ** w.months); // people flee
+      e.sectors.addShock('tourism', -15, 1);
+    } else e.growthShocks.push({ size: -0.004, monthsLeft: 1 });
+    e.shocks.push({ size: 0.15 * goal.intensity, monthsLeft: 1 });
+    // Mood: a rally at first (more when defending), then weariness from losses and time.
+    const mine = w.killed[you] + (you === 'defender' ? w.killed.civilians : 0);
+    const perMillion = (mine / e.population) * 1e6;
+    // People defending their country rally behind the government for a long time.
+    const rally = you === 'defender' ? Math.max(5, (w.rally ?? 10) * 0.97 ** w.months) : (w.rally ?? 3) * 0.95 ** w.months;
+    const weary = you === 'attacker'
+      ? Math.min(25, perMillion * 0.008 + w.months * 0.15)
+      : Math.min(18, perMillion * 0.002 + w.months * 0.04);
+    const winning = (you === 'attacker' ? w.progress : -w.progress) / 25;
+    if (w.months % 3 === 0) this.log(`${this.warName(w)}: ${this.frontText(w)}. ${fmt(w.killed[you])} of your soldiers killed so far.`, (you === 'attacker' ? w.progress : -w.progress) >= 0 ? '' : 'bad');
+    // Brutal commanders cause scandals.
+    const g = this.military.general(w.commander);
+    if (hasTrait(g, 'brutal') && rand() < 0.04) {
+      e.addScandal(5);
+      this.worldReaction(w[you === 'attacker' ? 'defender' : 'attacker'], 5, false);
+      this.log(`Reports of atrocities by troops under ${g.name} cause outrage at home and abroad.`, 'bad');
+    }
+    return rally - weary + winning * (hasTrait(g, 'media') ? 1.5 : 1);
+  },
+
+  /** A war ends. winner: 'attacker' | 'defender' | 'peace' | 'ceasefire'. */
+  endWar(w, winner, { reparations = false, paidBy = null } = {}) {
+    w.over = true;
+    w.end = this.month;
+    w.result = winner;
+    const d = this.diplomacy;
+    const e = this.economy;
+    const att = this.sideName(w.attacker);
+    const def = this.sideName(w.defender);
+    let msg;
+    if (winner === 'ceasefire' || winner === 'peace') {
+      msg = winner === 'ceasefire' ? `A ceasefire froze the ${this.warName(w)} along the front line.` : `The ${this.warName(w)} ended in a peace deal on the old borders.`;
+      if (reparations && w.playerSide) {
+        const amt = 0.01 * e.gdp;
+        e.debt += paidBy === 'player' ? amt : -amt;
+        msg += paidBy === 'player' ? ` You pay ${fmt(amt / 1e9)} billion dollars in reparations.` : ` They pay you ${fmt(amt / 1e9)} billion dollars.`;
+      }
+    } else if (winner === 'defender') {
+      msg = `${att}'s ${WAR_GOALS[w.goal].label.toLowerCase()} campaign against ${def} failed.`;
+    } else {
+      msg = this.applyConquest(w);
+    }
+    // Generals' records.
+    const g = w.playerSide ? this.military.general(w.commander) : null;
+    if (g) {
+      g.wars += 1;
+      const won = (w.playerSide === 'attacker' && winner === 'attacker') || (w.playerSide === 'defender' && winner === 'defender');
+      if (won) { g.wins += 1; g.popularity = clamp(g.popularity + 15, 0, 100); const k = ['attack', 'defence', 'logistics', 'leadership'][Math.floor(rand() * 4)]; g[k] = clamp(g[k] + 1, 1, 10); }
+    }
+    if (w.playerSide) {
+      const won = (w.playerSide === 'attacker' && winner === 'attacker') || (w.playerSide === 'defender' && winner === 'defender');
+      const lost = (w.playerSide === 'attacker' && winner === 'defender') || (w.playerSide === 'defender' && winner === 'attacker');
+      e.addScandal(won ? -6 : lost ? 8 : -1);
+      this.prompts.push({ type: 'info', title: won ? 'Victory' : lost ? 'Defeat' : winner === 'ceasefire' ? 'Ceasefire' : 'Peace', text: `${msg} Your soldiers killed: ${fmt(w.killed[w.playerSide])}. Enemy soldiers killed: ${fmt(w.killed[w.playerSide === 'attacker' ? 'defender' : 'attacker'])}. Civilians killed: ${fmt(w.killed.civilians)}.` });
+    }
+    this.log(msg, w.playerSide ? (winner === w.playerSide ? 'good' : winner === 'attacker' || winner === 'defender' ? 'bad' : '') : '');
+    return msg;
+  },
+
+  /** The attacker won: carry out its war goal. */
+  applyConquest(w) {
+    const d = this.diplomacy;
+    const e = this.economy;
+    const me = this.country.stats.iso3;
+    const att = this.sideName(w.attacker);
+    const def = this.sideName(w.defender);
+    const victimIso = w.defender === 'player' ? me : w.defender;
+    const victim = w.defender === 'player' ? null : d.nations[w.defender];
+    const taker = w.attacker === 'player' ? null : d.nations[w.attacker];
+    switch (w.goal) {
+      case 'punitive':
+        if (victim) d.nudge(victim.iso, -15);
+        return `${att}'s strikes on ${def} are over.`;
+      case 'trade':
+        if (w.attacker === 'player') { for (const x of d.group(victim.iso)) { const n = d.nations[x]; n.deal = true; n.theirTariff = 0; n.sanctionsUs = false; } }
+        else if (w.defender === 'player') { taker.deal = true; taker.tariff = 0; taker.sanctioned = false; }
+        return `${def} was forced to open its markets to ${att}.`;
+      case 'territory': {
+        const f = 0.06 + rand() * 0.1;
+        if (w.attacker === 'player') {
+          const pop = Math.min(victim.stats.population * f, e.population * 0.3);
+          const share = pop / victim.stats.population;
+          e.absorb(pop, victim.stats.gdp * share, 0.35);
+          this.shrinkNation(victim, share);
+          this.mapChanges.push({ type: 'territory', iso: victim.iso, by: me, f: share });
+          this.worldReaction(victim.iso, 25, true);
+          victim.base0 -= 30;
+          return `You took a border region of ${def} with about ${fmt(pop)} people.`;
+        }
+        if (w.defender === 'player') {
+          e.cede(f);
+          this.mapChanges.push({ type: 'territory', iso: me, by: w.attacker, f });
+          return `${att} took a region of your country: ${Math.round(f * 100)}% of your people now live under its control.`;
+        }
+        this.shrinkNation(victim, f);
+        this.growNation(taker, victim, f);
+        this.mapChanges.push({ type: 'territory', iso: victim.iso, by: taker.iso, f });
+        return `${att} seized part of ${def}.`;
+      }
+      case 'regime': {
+        if (w.defender === 'player') {
+          this.over = true;
+          this.prompts.push({ type: 'gameover', reason: `${att}'s forces took the capital and removed you from power. A government friendly to ${att} has been installed.` });
+          return `${att} overthrew your government.`;
+        }
+        const leader = d.newLeader(victim.iso);
+        if (w.attacker === 'player') {
+          victim.puppet = { since: this.month, unrest: 1 };
+          victim.base0 = Math.max(victim.base0, 0) + 60;
+          victim.sanctioned = false; victim.sanctionsUs = false; victim.deal = true;
+          for (const b of d.blocs.filter((x) => x.custom && !x.members.includes(victim.iso))) b.members.push(victim.iso);
+          d.refreshBases();
+          victim.relation = Math.max(victim.relation, 60);
+          this.worldReaction(victim.iso, 15, false);
+          return `${def}'s government fell. ${leader.title} ${leader.name}, installed by you, now runs the country. Insurgents may keep fighting.`;
+        }
+        // Someone else's client now: it tends to share their view of you.
+        victim.base0 = (victim.base0 + (taker.base0 ?? 0)) / 2;
+        d.refreshBases();
+        return `${att} toppled the government of ${def}. ${leader.title} ${leader.name} now leads it.`;
+      }
+      case 'annex': {
+        if (w.defender === 'player') {
+          this.over = true;
+          this.prompts.push({ type: 'gameover', reason: `${att} conquered your country and annexed it.` });
+          return `${att} annexed your country.`;
+        }
+        if (w.attacker === 'player') e.absorb(victim.stats.population, victim.stats.gdp, 0.3);
+        else this.growNation(taker, victim, 1);
+        this.annexed[victim.iso] = w.attacker === 'player' ? me : taker.iso;
+        this.mapChanges.push({ type: 'annex', iso: victim.iso, by: w.attacker === 'player' ? me : taker.iso, f: 1 });
+        if (w.attacker === 'player') this.worldReaction(victim.iso, 40, true);
+        this.removeNation(victim.iso);
+        return `${att} annexed ${def}. It no longer exists as a country.`;
+      }
+      default: return `${att} won the war against ${def}.`;
+    }
+  },
+  shrinkNation(n, f) {
+    n.stats = { ...n.stats, population: n.stats.population * (1 - f), gdp: n.stats.gdp * (1 - f) };
+    n.gdp = n.stats.gdp;
+    n.forces = nationForces(n);
+  },
+  growNation(n, from, f) {
+    n.stats = { ...n.stats, population: n.stats.population + from.stats.population * f, gdp: n.stats.gdp + from.stats.gdp * f * 0.7 };
+    n.gdp = n.stats.gdp;
+    n.forces = nationForces(n);
+  },
+  removeNation(iso) {
+    const d = this.diplomacy;
+    delete d.nations[iso];
+    for (const b of d.blocs) b.members = b.members.filter((m) => m !== iso);
+    for (const w of this.activeWars) if (w.attacker === iso || w.defender === iso) { w.over = true; w.result = 'peace'; }
+  },
+
+  /** Client states: insurgents may topple your government there. */
+  stepPuppets() {
+    const d = this.diplomacy;
+    for (const n of Object.values(d.nations)) {
+      if (!n.puppet) continue;
+      const p = n.puppet;
+      p.unrest *= 0.985;
+      n.relation = Math.max(n.relation, 50);
+      // Occupation costs and losses while unrest lasts.
+      const troops = this.military.troops * 0.03 * p.unrest;
+      if (troops > 50) {
+        this.economy.debt += troops * (8 * this.economy.gdp / this.economy.population / 12);
+        const killed = Math.round(troops * 0.0008 * (0.5 + rand()));
+        p.killed = (p.killed || 0) + killed;
+        this.economy.population -= killed;
+      }
+      if (rand() < 0.012 * p.unrest) {
+        n.puppet = null;
+        n.base0 -= 70;
+        d.refreshBases();
+        d.nudge(n.iso, -50);
+        const leader = d.newLeader(n.iso);
+        this.log(`Insurgents toppled the government you installed in ${n.name}. ${leader.title} ${leader.name} now leads a hostile regime.`, 'bad');
+      }
+    }
+  },
+
+  /** Hostile, stronger countries may mass troops and attack; other countries may go to war. */
+  stepWarThreats() {
+    const d = this.diplomacy;
+    const e = this.economy;
+    const m = this.month;
+    const mine = this.military.power(e);
+    // Against you.
+    if (m >= 6 && !this.activeWars.some((w) => w.defender === 'player')) {
+      for (const n of Object.values(d.nations)) {
+        if (n.territory || n.puppet) continue;
+        const proj = projection(n.distance, n.neighbor, n.forces.reach);
+        const ratio = (n.forces.power * proj) / (mine * 1.4);
+        const angry = n.relation < -60 && ratio > 1.3;
+        if (this.tension[n.iso] !== undefined) {
+          if (!angry && m - this.tension[n.iso] > 2) { delete this.tension[n.iso]; this.log(`${n.name}'s troops have pulled back from the border.`, 'good'); continue; }
+          if (m - this.tension[n.iso] >= 3 && rand() < 0.35) {
+            delete this.tension[n.iso];
+            this.aiAttack(n, ratio);
+            return;
+          }
+          continue;
+        }
+        if (angry && rand() < 0.0006 * (n.neighbor ? 2.5 : 1) * Math.min(3, ratio)) {
+          this.tension[n.iso] = m;
+          this.eventState.followUps.push({ id: 'troopsMassing', at: m, data: { iso: n.iso } });
+        }
+      }
+    }
+    // Between other countries (rare).
+    if (m >= this.worldWarCalm && this.activeWars.filter((w) => !w.playerSide).length < 2 && rand() < 0.012) {
+      const list = Object.values(d.nations).filter((n) => !n.territory && !n.puppet && n.forces.power > 1);
+      const peaceful = new Set(BLOCS.find((b) => b.id === 'EU')?.members || []); // EU members don't start wars
+      for (let tries = 0; tries < 40; tries++) {
+        const a = list[Math.floor(rand() * list.length)];
+        const b = list[Math.floor(rand() * list.length)];
+        if (!a || !b || a === b || peaceful.has(a.iso) || d.between(a.iso, b.iso) > -40) continue;
+        if (this.activeWars.some((w) => [w.attacker, w.defender].includes(a.iso) || [w.attacker, w.defender].includes(b.iso))) continue;
+        const proj = projection(d.distanceBetween(a.iso, b.iso), d.neighbours(a.iso, b.iso), a.forces.reach);
+        if (a.forces.power * proj < b.forces.power * 1.3) continue;
+        const goal = d.neighbours(a.iso, b.iso) ? (b.stats.population < 0.1 * a.stats.population && a.forces.power > 6 * b.forces.power ? 'annex' : 'territory') : NUCLEAR.includes(b.iso) ? 'punitive' : 'regime';
+        const w = this.newWar({ attacker: a.iso, defender: b.iso, goal });
+        this.worldWarCalm = m + 24;
+        this.log(`War! ${a.name} attacked ${b.name}.`, 'bad');
+        this.eventState.followUps.push({ id: 'foreignWar', at: m, data: { war: w.id } });
+        break;
+      }
+    }
+  },
+  aiAttack(n, ratio) {
+    const e = this.economy;
+    const goal = n.neighbor
+      ? (e.population < 0.1 * n.stats.population && ratio > 5 && !this.military.nuclear ? 'annex' : 'territory')
+      : (ratio > 4 && !this.military.nuclear ? 'regime' : 'punitive');
+    const w = this.newWar({ attacker: n.iso, defender: 'player', goal });
+    w.rally = 12;
+    this.callAllies(w);
+    this.log(`${n.name} attacked your country!`, 'bad');
+    this.prompts.push({ type: 'info', title: `${n.name} has attacked!`, text: `${n.name} has launched ${goal === 'punitive' ? 'missile and air strikes against' : 'an invasion of'} your country. Its aim: ${{ punitive: 'to punish your government', trade: 'to force open your markets', territory: 'to seize a border region', regime: 'to overthrow your government', annex: 'to conquer and annex your whole country' }[goal]}. Your generals are organising the defence; check the Military tab to choose who leads it.${w.allies.defender.length ? ` ${w.allies.defender.map((x) => this.diplomacy.nations[x.iso]?.name).join(', ')} came to your aid.` : ''}` });
+  },
+  /** Weapons sent from an event (no political capital). */
+  sendArmsFree(w, side) {
+    const e = this.economy;
+    e.debt += 0.001 * e.gdp;
+    w.aid[side] += 0.05 * this.military.power(e) + 2;
+    this.diplomacy.nudge(w[side], 10);
+    this.diplomacy.nudge(w[side === 'attacker' ? 'defender' : 'attacker'], -15);
+  },
+  /** Send weapons to one side of someone else's war. */
+  sendArms(warId, side) {
+    const w = this.wars.find((x) => x.id === warId);
+    if (!w || w.over || w.playerSide || this.capital < MIL_COSTS.arms) return null;
+    this.capital -= MIL_COSTS.arms;
+    const e = this.economy;
+    e.debt += 0.001 * e.gdp;
+    w.aid[side] += 0.05 * this.military.power(e) + 2;
+    const d = this.diplomacy;
+    const friend = w[side];
+    const foe = w[side === 'attacker' ? 'defender' : 'attacker'];
+    d.nudge(friend, 10);
+    d.nudge(foe, -15);
+    const msg = `You sent ${Math.round(0.001 * e.gdp / 1e9 * 10) / 10} billion dollars of weapons to ${this.sideName(friend)}.`;
+    this.log(msg);
+    return msg;
+  },
+};
+export { WAR_GOALS, COMMIT_LEVELS, COMMANDS, gstat };

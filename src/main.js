@@ -190,6 +190,7 @@ function redrawMap(player, selected) {
     }
     mapMonth = game.month;
   }
+  if (game) drawWarLayer(game, player);
   for (const [c, color] of [[player, PLAYER_FILL], [selected, SELECTED_FILL]]) {
     if (!c) continue;
     mapCtx.beginPath();
@@ -198,6 +199,74 @@ function redrawMap(player, selected) {
     mapCtx.fill();
   }
   mapTexture.needsUpdate = true;
+}
+
+// ---- Wars on the map: conquered land and hatching over countries at war ----
+const STATS_NAME = Object.fromEntries(countries.filter((c) => c.stats?.iso3).map((c) => [c.stats.iso3, c.name]));
+const byIso = new Map(countries.filter((c) => c.stats?.iso3).map((c) => [c.stats.iso3, c]));
+const hatch = (() => {
+  const t = document.createElement('canvas');
+  t.width = t.height = 14;
+  const x = t.getContext('2d');
+  x.strokeStyle = 'rgba(200, 20, 30, 0.75)';
+  x.lineWidth = 3;
+  x.beginPath();
+  x.moveTo(-2, 16); x.lineTo(16, -2);
+  x.moveTo(-2, 2); x.lineTo(2, -2);
+  x.moveTo(12, 16); x.lineTo(16, 12);
+  x.stroke();
+  return mapCtx.createPattern(t, 'repeat');
+})();
+const fillOf = (iso, player) => (player && iso === player.stats.iso3 ? PLAYER_FILL : byIso.has(iso) ? colorOf[byIso.get(iso).index] : '#999');
+function warSignature(game) {
+  return `${game.activeWars.map((w) => w.id).join(',')}|${game.mapChanges.length}`;
+}
+let warSig = '';
+function drawWarLayer(game, player) {
+  warSig = warSignature(game);
+  for (const ch of game.mapChanges) {
+    const victim = byIso.get(ch.iso);
+    if (!victim) continue;
+    const color = fillOf(ch.by, player);
+    if (ch.type === 'annex') {
+      mapCtx.beginPath();
+      mapPath(victim.feature);
+      mapCtx.fillStyle = color;
+      mapCtx.fill();
+      continue;
+    }
+    // A taken region: a disc of the right size, on the side facing the conqueror, clipped to the victim.
+    const taker = byIso.get(ch.by);
+    const [vx, vy] = projection(geoCentroid(victim.feature));
+    const [tx, ty] = taker ? projection(geoCentroid(taker.feature)) : [vx, vy];
+    if (Math.abs(tx - vx) > TEX_W / 2) continue;
+    const areaPx = mapPath.area(victim.feature);
+    const r = Math.sqrt((ch.f * areaPx) / Math.PI) * 1.4;
+    const len = Math.hypot(tx - vx, ty - vy) || 1;
+    const reachPx = Math.min(len, Math.sqrt(areaPx / Math.PI));
+    const cx = vx + ((tx - vx) / len) * reachPx;
+    const cy = vy + ((ty - vy) / len) * reachPx;
+    mapCtx.save();
+    mapCtx.beginPath();
+    mapPath(victim.feature);
+    mapCtx.clip();
+    mapCtx.beginPath();
+    mapCtx.arc(cx, cy, r, 0, Math.PI * 2);
+    mapCtx.fillStyle = color;
+    mapCtx.fill();
+    mapCtx.restore();
+  }
+  const me = player?.stats.iso3;
+  const atWar = new Set();
+  for (const w of game.activeWars) for (const s of [w.attacker, w.defender]) atWar.add(s === 'player' ? me : s);
+  for (const iso of atWar) {
+    const c = byIso.get(iso);
+    if (!c || c === player) continue;
+    mapCtx.beginPath();
+    mapPath(c.feature);
+    mapCtx.fillStyle = hatch;
+    mapCtx.fill();
+  }
 }
 
 const mapTexture = new THREE.CanvasTexture(mapCanvas);
@@ -353,7 +422,7 @@ function renderInfo() {
   const e = c === player && game ? game.economy : null;
   const s = e
     ? { population: e.population, unemployment: e.unemployment, employed: e.employed, gdp: e.gdp, rates: e.policy, income: e.income }
-    : snapshot(c.stats);
+    : snapshot((phase === 'play' && game?.diplomacy.nations[c.stats?.iso3]?.stats) || c.stats);
   const km2 = c.area * EARTH_KM * EARTH_KM;
 
   let html = `
@@ -362,8 +431,12 @@ function renderInfo() {
 
   const iso = c.stats?.iso3;
   if (phase === 'play' && c !== player && game?.diplomacy.nations[iso]) html += GameUI.diplomacyHtml(iso);
+  const taker = phase === 'play' && game?.annexed[iso];
+  if (taker) html += `<div class="note bad">Annexed by ${taker === player?.stats.iso3 ? 'you' : (STATS_NAME[taker] || taker)}. It no longer exists as a country.</div>`;
 
-  if (!c.playable) {
+  if (taker) {
+    html += row('Area', `${Math.round(km2).toLocaleString()} km²`);
+  } else if (!c.playable) {
     html += `<div class="note">No permanent population.</div>`;
     html += row('Area', `${Math.round(km2).toLocaleString()} km²`);
   } else {
@@ -434,7 +507,8 @@ function beginGame(c, party) {
   GameUI.startGame(c, party, {
     onUpdate: ({ monthly } = {}) => {
       if (selected && (selected === player || monthly)) renderInfo();
-      if (mapMode === 'relations' && GameUI.getGame()?.month !== mapMonth) redrawMap(player, selected === player ? null : selected);
+      const g = GameUI.getGame();
+      if ((mapMode === 'relations' && g?.month !== mapMonth) || (g && warSignature(g) !== warSig)) redrawMap(player, selected === player ? null : selected);
     },
     getMapMode: () => mapMode,
     setMapMode: (m) => { mapMode = m; $('map-legend').hidden = m !== 'relations'; redrawMap(player, selected === player ? null : selected); },
@@ -543,4 +617,4 @@ $('loading').remove();
 animate();
 
 // Exposed for debugging in the browser console.
-window.__world = { countries, select, beginGame, camera, controls, get game() { return GameUI.getGame(); } };
+window.__world = { countries, select, flyTo, beginGame, camera, controls, get game() { return GameUI.getGame(); } };

@@ -74,7 +74,7 @@ html, body {
 .panel .title { font-size: 22px; font-weight: 700; line-height: 1.2; }
 .panel .status { margin-top: 4px; font-size: 13px; color: #ff8fb5; }
 #dashboard .status { color: #ffbe0b; }
-.panel .section {
+.panel .section, .modal-card .section {
   margin: 14px 0 6px;
   font-size: 11px; font-weight: 600;
   letter-spacing: 0.08em; text-transform: uppercase;
@@ -497,3 +497,20 @@ a.link { color: #8ecae6; cursor: pointer; text-decoration: underline; text-decor
 .field { display: block; margin: 8px 0; font-weight: 600; font-size: 13px; }
 .field input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); color: #e8eef5; font: inherit; font-weight: 400; box-sizing: border-box; }
 button.small-btn { padding: 4px 10px; font-size: 12px; }
+
+/* Military */
+#dash-tabs .short { display: none; }
+body.mobile #dash-tabs .long { display: none; }
+body.mobile #dash-tabs .short { display: inline; }
+.stat-bar { display: inline-block; width: 34px; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.1); margin: 0 4px 1px 3px; overflow: hidden; vertical-align: middle; }
+.stat-bar i { display: block; height: 100%; background: #8ecae6; }
+.gen-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; margin: 4px 0; }
+.bloc.war { border-left: 3px solid #ff6b6b; }
+.front { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 4px 0 8px; }
+.front .progress { flex: 1; margin: 0; }
+.progress.two { background: rgba(255,107,107,0.35); }
+.progress.two i { background: #7bd88f; }
+.goal-opt { display: block; padding: 6px 8px; margin: 4px 0; border-radius: 6px; background: rgba(255,255,255,0.035); cursor: pointer; }
+.goal-opt.off { opacity: 0.5; cursor: default; }
+.goal-opt input { margin: 0 4px 0 0; vertical-align: -1px; }
+#modal select, #dash-body select { max-width: 100%; background: #13263a; color: #e6eef7; border: 1px solid rgba(255,255,255,0.18); border-radius: 6px; padding: 5px 6px; font: inherit; font-size: 13px; }
