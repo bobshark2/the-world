@@ -41,8 +41,8 @@ function runFuture(game, changes, seed) {
       bank.decide(e.inflation, e.unemployment, e.naturalUnemployment);
       const forced = cur.forcedRate(world, e, month);
       if (forced !== null) bank.rate = Math.round(forced * 4) / 4;
-      e.step(bank.rate, bank.credibility);
-      bank.update(e.inflation);
+      e.step(bank.rate, bank.credibility, bank.qe || 0);
+      bank.update(e.inflation, e);
       if (cur.regime !== 'float') bank.credibility = Math.max(bank.credibility, 0.75);
       cur.step(e, world, { rating: e.rating, crisis: false, month });
       if (cur.isAnchor) world.usRate = bank.rate;

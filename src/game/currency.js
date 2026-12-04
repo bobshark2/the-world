@@ -11,7 +11,7 @@
 // imports dearer (inflation) and helps exporters; it also swells any debt owed in foreign currency.
 import { rand } from './rng.js';
 import { newCommodities, stepCommodities } from './commodities.js';
-import { COMMODITIES } from './econConfig.js';
+import { COMMODITIES, BALANCE } from './econConfig.js';
 import CURRENCY_DATA from '../data/currency.json' with { type: 'json' };
 import { TARGET_INFLATION, NEUTRAL_REAL_RATE } from './bank.js';
 
@@ -156,7 +156,9 @@ export class Currency {
       // Inflation well above everyone else's makes people dump the currency.
       - 0.004 * Math.max(0, econ.expectedInflation - 10)
       // Commodity windfalls pull money in and lift the currency (the start of "Dutch disease").
-      + COMMODITIES.dutchDisease * (econ.commodityFx?.windfallPct ?? 0) / 100;
+      + COMMODITIES.dutchDisease * (econ.commodityFx?.windfallPct ?? 0) / 100
+      // A bank buying up government bonds weakens the currency.
+      + BALANCE.qe.currency * (econ.qe || 0);
   }
 
   /**

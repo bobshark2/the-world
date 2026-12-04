@@ -1,6 +1,6 @@
 // Ties the economy and the legislature together and runs the monthly clock.
 import { rand, makeStream, useStream } from './rng.js';
-import { CRISIS } from './econConfig.js';
+import { CRISIS, BALANCE } from './econConfig.js';
 import { GROUP_KEYS } from './society.js';
 import { RATINGS, PREMIUM, CCC, DEFAULTED, REVIEW_EVERY, creditRisk, ratingFor, review, outlook } from './credit.js';
 import { Economy } from '../economy.js';
@@ -454,6 +454,37 @@ export class Game {
     return true;
   }
 
+  /**
+   * Bond buying (+1) or selling (−1). The government's own bank just does it; an independent governor
+   * may refuse, and either way the push costs political capital and a little of the bank's standing.
+   */
+  bankBonds(direction) {
+    const b = this.bank;
+    if (b.mode === 'independent') {
+      if (this.capital < COSTS.pressure) return 'Not enough political capital.';
+      this.capital -= COSTS.pressure;
+      b.credibility = Math.max(0.1, b.credibility - 0.02);
+      if (rand() > STANCES[b.governor.stance].compliance) {
+        this.log(`Governor ${b.governor.name} refused your request to ${direction > 0 ? 'buy' : 'sell'} government bonds.`, 'bad');
+        return 'The governor refused.';
+      }
+    }
+    const d = b.bonds(direction);
+    if (!d) return direction > 0 ? 'The bank already holds as many bonds as it will.' : 'The bank holds no bonds to sell.';
+    this.log(direction > 0
+      ? `The national bank is buying government bonds (now ${(b.qe * 100).toFixed(0)}% of GDP): long-term rates ease, credit loosens, and prices may follow.`
+      : `The national bank is selling government bonds (now ${(b.qe * 100).toFixed(0)}% of GDP): long-term rates firm up.`);
+    return null;
+  }
+
+  /** Aim for a share of short-term debt: cheaper now, but it reprices within months when rates rise. */
+  setDebtMix(share) {
+    const [lo, hi] = BALANCE.shortRange;
+    this.economy.shortTarget = Math.min(hi, Math.max(lo, share));
+  }
+
+  setFundRule(key, on) { this.economy.fundRule[key] = !!on; }
+
   setRate(rate) {
     if (this.bankMode !== 'government') return;
     const before = this.bank.rate;
@@ -702,8 +733,12 @@ export class Game {
   get creditRisk() {
     const e = this.economy;
     return creditRisk({
-      debtPct: e.debtPct, deficitPct: Math.max(0, (-e.balance / e.gdp) * 100), inflation: e.inflation,
-      growth: e.gdpGrowth, gdpPerPerson: this.gdpPerPerson, defaultPenalty: e.defaultPenalty + (e.creditStain || 0),
+      debtPct: e.netDebtPct ?? e.debtPct, deficitPct: Math.max(0, (-e.balance / e.gdp) * 100), inflation: e.inflation,
+      growth: e.gdpGrowth, gdpPerPerson: this.gdpPerPerson,
+      // A default or printing spree stains the record; lots of short debt risks a failed rollover.
+      defaultPenalty: e.defaultPenalty + (e.creditStain || 0)
+        + BALANCE.shortRisk * Math.max(0, (e.shortShare ?? 0.3) - 0.45) * Math.max(0, e.debtPct) / 100
+        + BALANCE.qe.ratingRisk * (e.qe || 0), // agencies see a bank financing its government
     });
   }
 
@@ -1419,8 +1454,8 @@ export class Game {
       this.bank.lastMove = next - this.bank.rate;
       this.bank.rate = next;
     }
-    e.step(this.bank.rate, this.bank.credibility);
-    this.bank.update(e.inflation);
+    e.step(this.bank.rate, this.bank.credibility, this.bank.qe || 0);
+    this.bank.update(e.inflation, e);
     if (cur.regime !== 'float') this.bank.credibility = Math.max(this.bank.credibility, 0.75); // borrowed from the anchor
     cur.step(e, this.world, { rating: e.rating, crisis: this.inDebtCrisis, month: this.month });
     if (cur.isAnchor) this.world.usRate = this.bank.rate;

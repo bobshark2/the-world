@@ -16,7 +16,7 @@ import { Sectors } from './game/sectors.js';
 import { Currency } from './game/currency.js';
 
 import { PROGRAMS } from './game/econConfig.js';
-import { CORE, TAXES, LAW_SHOCKS as LS, STEP as K, APPROVAL as A, CYCLE, INVESTMENT, CRISIS } from './game/econConfig.js';
+import { CORE, TAXES, LAW_SHOCKS as LS, STEP as K, APPROVAL as A, CYCLE, INVESTMENT, CRISIS, BALANCE as BAL } from './game/econConfig.js';
 
 // base: share of GDP the tax is levied on. jobs/growth/mood: harm per point (see econConfig.js).
 export { TAXES };
@@ -93,6 +93,11 @@ export class Economy {
     // the government pays real interest, and only inflation nobody expected erodes the debt.
     this.debtRate = clamp(startRate + 0.5 - this.inflation, -1, 6);
     this.debt = (s.gdp * stats.debtPct) / 100;
+    this.initDebtMix();
+    this.qe = 0; // bonds the national bank holds, share of GDP (set by the bank each month)
+    this.fund = BAL.funds0[stats.iso3] ?? 0; // sovereign wealth fund, 2026 dollars
+    this.fund0 = this.fund;
+    this.fundRule = { save: false, draw: false }; // save commodity windfalls in it; spend part of it each year
     this.shocks = []; // one-off price shocks: { size, monthsLeft }
     this.growthShocks = []; // temporary hits to growth: { size (per year), monthsLeft }
     this.shutdown = null; // { factor (share of program spending still paid), penalty (approval points) }
@@ -156,8 +161,21 @@ export class Economy {
     this.society.init(this);
   }
 
+  /** Short and long debt: blended so that at the starting mix the rate is what it always was. */
+  initDebtMix() {
+    this.shortShare = BAL.shortShare0;
+    this.shortTarget = BAL.shortShare0;
+    this.longRate = this.debtRate + BAL.shortShare0 * BAL.shortDiscount;
+    this.shortRate = this.longRate - BAL.shortDiscount;
+  }
+
   /** Fields added since older saves (save.js calls this when loading one). */
   fillDefaults() {
+    if (this.shortShare === undefined) this.initDebtMix();
+    this.qe ??= 0;
+    this.fund ??= 0;
+    this.fund0 ??= this.fund;
+    this.fundRule ??= { save: false, draw: false };
     this.policyStocks ??= { rd: 0, edu: 0, green: 0 };
     this.policyStocks.invest ??= 0;
     this.creditStain ??= 0;
@@ -187,8 +205,14 @@ export class Economy {
     }
     if (this.commodityFx?.revenuePct) {
       // Royalties and state oil and mining companies earn more (or less) than at 2026 prices.
-      inc.byTax.commodities = (this.gdp * this.commodityFx.revenuePct) / 100;
-      inc.total += inc.byTax.commodities;
+      // With the fund rule on, a windfall goes into the fund instead of the budget.
+      const r = (this.gdp * this.commodityFx.revenuePct) / 100;
+      if (r > 0 && this.fundRule?.save) inc.saved = r;
+      else { inc.byTax.commodities = r; inc.total += r; }
+    }
+    if (this.fundRule?.draw && this.fund > 0) {
+      inc.byTax.fund = this.fund * BAL.fund.draw;
+      inc.total += inc.byTax.fund;
     }
     if (this.start) {
       inc.newTaxes = policyRevenue(this); // newer taxes, change since 2026
@@ -299,7 +323,7 @@ export class Economy {
     c.x = clamp(c.x + c.v, -1.5, 1.5);
     const bank = this.mp.bankRules ?? 1;
     const lending = (bank <= 0 ? 1.35 - 0.4 * bank : bank <= 1 ? 1.35 - 0.35 * bank : 1 - 0.35 * (bank - 1)) * (1 - 0.12 * ((this.policy.mortgageRules ?? 1) - (this.start?.policy.mortgageRules ?? 1))); // light rules let credit run
-    c.credit += CYCLE.creditBuild * lending * c.x - CYCLE.creditDecay * c.credit - CYCLE.creditRate * realGap;
+    c.credit += CYCLE.creditBuild * lending * c.x - CYCLE.creditDecay * c.credit - CYCLE.creditRate * realGap + BAL.qe.credit * (this.qe || 0);
   }
 
   /** A crash: confidence collapses and credit unwinds. */
@@ -317,7 +341,11 @@ export class Economy {
   }
 
   /** Advance the simulation by one month, given the bank's policy rate and credibility. */
-  step(policyRate, credibility) {
+  /** Net debt for lenders: what's owed, less what the national fund has gained (or plus what it has lost) since 2026. */
+  get netDebtPct() { return ((this.debt - ((this.fund || 0) - (this.fund0 || 0))) / this.gdp) * 100; }
+
+  step(policyRate, credibility, qe = 0) {
+    this.qe = qe;
     const p = this.mp;
     const st = modelPolicy(this.start.policy);
     stepStocks(this);
@@ -333,7 +361,12 @@ export class Economy {
     // ---- Interest rates feed through with a lag ----
     if (this.month === 0) this.effectiveReal = policyRate - this.expectedInflation; // start in balance
     this.effectiveReal += (policyRate - this.expectedInflation - this.effectiveReal) / RATE_LAG;
-    this.debtRate += (clamp(policyRate + 0.5 - this.expectedInflation, -3, 15) - this.debtRate) / DEBT_RATE_LAG;
+    // Long debt reprices over years, short debt within months; bank bond buying holds long rates down.
+    const base = clamp(policyRate + 0.5 - this.expectedInflation, -3, 15) + BAL.shortShare0 * BAL.shortDiscount;
+    this.longRate += (base - BAL.qe.rateCut * this.qe - this.longRate) / DEBT_RATE_LAG;
+    this.shortRate += (base - BAL.shortDiscount - this.shortRate) / BAL.shortLag;
+    this.shortShare += (this.shortTarget - this.shortShare) / BAL.shortShift;
+    this.debtRate = this.shortShare * this.shortRate + (1 - this.shortShare) * this.longRate;
     // Tightness is judged against the inflation people expect (the real rate borrowers face).
     const realGap = this.effectiveReal - NEUTRAL_REAL_RATE; // > 0: tight money
 
@@ -365,7 +398,7 @@ export class Economy {
     let shock = 0;
     for (const s of this.shocks) { shock += s.size; s.monthsLeft--; }
     this.shocks = this.shocks.filter((s) => s.monthsLeft > 0);
-    const inflTarget = this.expectedInflation + K.phillips * (this.naturalUnemployment - this.unemployment) + K.deficitInflation * deficitPct + shock + K.cycleInflation * cx + fx.inflation + fx2.inflation + cfx.inflation + monetised;
+    const inflTarget = this.expectedInflation + K.phillips * (this.naturalUnemployment - this.unemployment) + K.deficitInflation * deficitPct + shock + K.cycleInflation * cx + fx.inflation + fx2.inflation + cfx.inflation + monetised + BAL.qe.inflation * this.qe;
     this.inflation = clamp(this.inflation + (inflTarget - this.inflation) * K.inflSpeed + noise() * K.inflNoise, -5, 200);
     this.inflationHistory.push(this.inflation);
     if (this.inflationHistory.length > 12) this.inflationHistory.shift();
@@ -406,7 +439,14 @@ export class Economy {
     this.gdp = this.productivity * this.employed * this.hoursFx;
 
     // ---- Budget: deficits add to debt; inflation erodes its real value ----
+    const inc = this.income;
     this.debt -= this.balance / 12;
+    // The national fund: earns its return, takes saved windfalls, pays out its draw.
+    if (this.fund > 0 || inc.saved) {
+      this.fund *= 1 + BAL.fund.returnReal / 1200;
+      this.fund += ((inc.saved || 0) - (inc.byTax.fund || 0)) / 12;
+      this.fund = Math.max(0, this.fund);
+    }
     this.debt /= 1 + (this.inflation - this.expectedInflation) / 100 / 12;
 
     this.society.step(this, fx2.terms);

@@ -155,7 +155,7 @@ export const EVENTS = {
           icon: '🛢️', title: 'Oil prices soar',
           text: `Oil has jumped ${rise}% in three months, to ${Math.round(c.oil)} on the index. As a producer, your country is earning far more than expected: about ${w.toFixed(1)}% of GDP a year in extra royalties while it lasts.`,
           choices: [
-            { label: 'Save the windfall', run: () => { g.economy.saveWindfall = true; return 'The extra money is set aside: it pays down debt or goes into the national fund.'; } },
+            { label: 'Save the windfall', run: () => { g.economy.fundRule.save = true; return 'From now on, commodity windfalls go into the national fund (you can change this in the Budget tab). It earns a return and keeps the money from overheating the economy.'; } },
             { label: 'Spend it on public services', run: () => { H.spend(g, w / 2); H.mood(g, { low: 3, middle: 3, upper: 2, rich: 1 }); return 'Schools and hospitals get a cash injection. Voters like it, while the money lasts.'; } },
             { label: 'Cut taxes for a year', run: () => { H.spend(g, w / 2); H.mood(g, { low: 1, middle: 3, upper: 3, rich: 3 }); H.confidence(g, 0.1); return 'A one-year tax cut puts money in people\'s pockets.'; } },
           ],

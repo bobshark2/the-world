@@ -19,7 +19,7 @@ export const BANK_MODES = {
   government: { label: 'Government-controlled', blurb: 'You set interest rates yourself, but the bank has less credibility, so inflation is harder to control.' },
 };
 
-import { CRISIS } from './econConfig.js';
+import { CRISIS, BALANCE } from './econConfig.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const MAX_RATE = 200;
@@ -33,6 +33,7 @@ export class Bank {
     this.credibility = mode === 'government' ? base * 0.6 : base;
     this.governor = governor; // { name, stance, termEnds }
     this.pressure = 0; // pending push from the leader, in rate points (negative = cut)
+    this.qe = 0; // government bonds the bank holds, share of GDP (quantitative easing)
     this.lastMove = 0;
   }
 
@@ -71,6 +72,8 @@ export class Bank {
    */
   update(inflation) {
     const miss = Math.abs(inflation - TARGET_INFLATION);
+    // Holding piles of government bonds while prices run hot looks like financing the government.
+    if (this.qe > 0 && inflation > TARGET_INFLATION + 1) this.credibility = Math.max(0.1, this.credibility - BALANCE.qe.credibility * (this.qe / BALANCE.qe.max));
     // A bank that was made to print money takes years to be believed again (scar).
     this.scar = (this.scar || 0) * CRISIS.scarDecay;
     const ceiling = (this.mode === 'government' ? 0.55 : 0.9) - this.scar;
@@ -78,6 +81,17 @@ export class Bank {
     const progress = this.recent.length === 12 && this.recent[0] - inflation > Math.max(1, miss * 0.15);
     const change = miss < 1.5 ? 0.004 : progress ? 0.004 : -0.002 * Math.min(miss, 10);
     this.credibility = clamp(this.credibility + change, 0.1, Math.max(0.1, ceiling));
+  }
+
+  fillDefaults() { this.qe ??= 0; }
+
+  /** Buy (+1) or sell (−1) one step of government bonds. Returns the change made. */
+  bonds(direction) {
+    const q = BALANCE.qe;
+    const next = clamp(this.qe + direction * q.step, 0, q.max);
+    const d = next - this.qe;
+    this.qe = next;
+    return d;
   }
 
   lean(direction) {

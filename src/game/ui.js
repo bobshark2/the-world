@@ -23,6 +23,7 @@ import { serialize, deserialize, hasOpenDecision } from './save.js';
 import { programCosts, PROGRAM_LABELS, REVENUE_LABELS, ADULT_SHARE } from './programs.js';
 import { forecastBill } from './forecast.js';
 import { COMMODITY_KEYS, COMMODITY_LABELS, change12 } from './commodities.js';
+import { BALANCE } from './econConfig.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -664,6 +665,7 @@ function renderEconomy() {
       ${row('Inflation', `${pct(e.inflation)} <span class="muted">(target ${TARGET_INFLATION}%)</span>`)}
       ${row('Credibility', credLabel(bank.credibility))}
       ${bankControls}
+      ${qeControls(g)}
     </div>
     ${currencyBox(g)}
     <div class="section">Indicators</div>
@@ -699,6 +701,7 @@ function renderEconomy() {
     <div class="section">Home ownership</div>
     ${lineChart(g.history, [{ key: 'ownership', label: 'Ownership', color: '#7bd88f' }])}`;
   body.querySelectorAll('[data-lean]').forEach((b) => b.addEventListener('click', () => { g.leanOnBank(+b.dataset.lean); render(); }));
+  body.querySelectorAll('[data-qe]').forEach((b) => b.addEventListener('click', () => { const msg = g.bankBonds(+b.dataset.qe); if (msg) toast(msg); render(); }));
   body.querySelectorAll('[data-fx]').forEach((b) => b.addEventListener('click', () => {
     const id = b.dataset.fx;
     const a = g.currencyActions().find((x) => x.id === id);
@@ -1140,6 +1143,7 @@ function renderBudget() {
       <div class="rating-scale">${RATINGS.map((x, i) => `<span class="${i === r ? 'on' : ''} r${i}">${x}</span>`).join('')}</div>
       <div class="muted small">Agencies look at debt for a country of your income, the deficit, inflation and growth. Downgrades raise borrowing costs; below B, a debt crisis can strike.</div>
     </div>
+    ${debtBox(g)}
     <div class="section">Spending</div>
     ${BUDGET.map((b) => row(b.label, `${pct(e.budget[b.key], 2)} · ${money((e.gdp * e.budget[b.key]) / 100)}/yr`)).join('')}
     ${e.subsidyCost ? row('First-time buyer subsidy', `${money(e.subsidyCost)}/yr`) : ''}
@@ -1157,6 +1161,7 @@ function renderBudget() {
     ${inc.byTax.topTax ? row(`Top earners surcharge (${pct(e.policy.topTax, 0)})`, `${money(inc.byTax.topTax)}/yr`) : ''}
     ${row(`Property tax (${e.policy.propertyTax.toFixed(1)}%)`, `${money(inc.byTax.propertyTax || 0)}/yr`)}
     ${inc.byTax.carbonTax ? row('Carbon tax', `${money(inc.byTax.carbonTax)}/yr`) : ''}
+    ${inc.byTax.fund ? row('Transfer from the national fund', `${money(inc.byTax.fund)}/yr`) : ''}
     ${inc.byTax.commodities ? row('Oil & mining royalties <span class="muted">(vs 2026 prices)</span>', `${inc.byTax.commodities < 0 ? '−' : '+'}${money(Math.abs(inc.byTax.commodities))}/yr`) : ''}
     ${inc.byTax.tariffs ? row('Tariffs', `${money(inc.byTax.tariffs)}/yr`) : ''}
     ${Object.entries(inc.newTaxes || {}).map(([k, v]) => row(`${REVENUE_LABELS[k]} <span class="muted">(change since 2026)</span>`, `${v < 0 ? '−' : '+'}${money(Math.abs(v))}/yr`)).join('')}
@@ -1166,12 +1171,53 @@ function renderBudget() {
     ${row('Budget balance', `<span class="${e.balance >= 0 ? 'good' : 'bad'}">${money(e.balance, 2)}/yr (${pct((e.balance / e.gdp) * 100)} of GDP)</span>`)}
     ${row('Government debt', `${money(e.debt, 2)} (${pct(e.debtPct, 0)} of GDP)`)}
     <div class="muted small">Spending is set as a share of GDP. Money is shown in 2026 dollars.</div>`;
+  body.querySelector('#debt-mix')?.addEventListener('change', (ev) => { g.setDebtMix(+ev.target.value / 100); render(); });
+  body.querySelector('#debt-mix')?.addEventListener('input', (ev) => { $('debt-mix-val').textContent = `${ev.target.value}%`; });
+  body.querySelectorAll('[data-fund]').forEach((b) => b.addEventListener('change', () => { g.setFundRule(b.dataset.fund, b.checked); render(); }));
   body.querySelectorAll('[data-sd]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.sd;
     if (k === 'budget') g.requestNewBudget();
     else { const msg = g.shutdownAct(k); if (msg) toast(msg); }
     render();
   }));
+}
+
+/** Bond buying by the bank (quantitative easing): a dial between doing nothing and printing in a crisis. */
+function qeControls(g) {
+  const b = g.bank;
+  const e = g.economy;
+  if (e.currency.regime === 'union') return '';
+  const q = BALANCE.qe;
+  const indep = b.mode === 'independent';
+  const cost = indep ? ` (${COSTS.pressure}⚡)` : '';
+  const can = !indep || g.capital >= COSTS.pressure;
+  return `${row('Government bonds the bank holds', `<b>${(b.qe * 100).toFixed(0)}%</b> of GDP <span class="muted">(at most ${q.max * 100}%)</span>`)}
+    <div class="btns">
+      <button class="secondary" data-qe="1" ${can && b.qe < q.max ? '' : 'disabled'}>${indep ? 'Ask it to buy bonds' : 'Buy bonds'} (+${q.step * 100}%)${cost}</button>
+      <button class="secondary" data-qe="-1" ${can && b.qe > 0 ? '' : 'disabled'}>${indep ? 'Ask it to sell' : 'Sell bonds'} (−${q.step * 100}%)${cost}</button>
+    </div>
+    <div class="muted small">Buying bonds holds down long-term borrowing costs (now ${(q.rateCut * b.qe).toFixed(2)} pts lower) and loosens credit, but adds to inflation, weakens the currency, and costs the bank credibility while prices run hot.</div>`;
+}
+
+/** How the debt is financed: short or long, and the national fund. */
+function debtBox(g) {
+  const e = g.economy;
+  const [lo, hi] = BALANCE.shortRange;
+  const fund = e.fund || 0;
+  const inc = e.income;
+  return `<div class="box">
+    <div class="box-title">🏛️ Managing the debt</div>
+    ${row('Interest rate on the debt (after inflation)', `${pct(e.debtRate, 2)} <span class="muted">(short ${pct(e.shortRate, 2)} · long ${pct(e.longRate, 2)})</span>`)}
+    ${row('Short-term debt', `${Math.round(e.shortShare * 100)}% <span class="muted">→ aiming for</span> <b id="debt-mix-val">${Math.round(e.shortTarget * 100)}%</b>`)}
+    <input type="range" id="debt-mix" min="${lo * 100}" max="${hi * 100}" step="5" value="${Math.round(e.shortTarget * 100)}" />
+    <div class="muted small">Short-term debt is usually cheaper, but it reprices within months when rates rise, and lenders worry about rolling over a big pile of it. Long-term debt locks in today's rate for years.</div>
+    <div class="section">National fund</div>
+    ${row('Sovereign wealth fund', `<b>${money(fund, 2)}</b>${e.fund0 ? ` <span class="muted">(${fund >= e.fund0 ? '+' : '−'}${money(Math.abs(fund - e.fund0))} since 2026)</span>` : ''}`)}
+    ${inc.saved ? row('Commodity windfall saved this year', `${money(inc.saved)}/yr`) : ''}
+    <label class="radio sub"><input type="checkbox" data-fund="save" ${e.fundRule.save ? 'checked' : ''}/> Save commodity windfalls in the fund instead of spending them</label>
+    <label class="radio sub"><input type="checkbox" data-fund="draw" ${e.fundRule.draw ? 'checked' : ''} ${fund > 0 ? '' : 'disabled'}/> Spend ${BALANCE.fund.draw * 100}% of the fund each year (${money(fund * BALANCE.fund.draw)}/yr)</label>
+    <div class="muted small">The fund earns about ${BALANCE.fund.returnReal}% a year after inflation. Lenders count what it adds as savings against the debt.</div>
+  </div>`;
 }
 
 /** World prices for oil, food and metals, and what they're doing to this country. */

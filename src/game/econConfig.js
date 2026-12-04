@@ -219,11 +219,16 @@ export const COMMODITIES = {
 /** Balance sheet: QE, debt maturity and a sovereign wealth fund. */
 export const BALANCE = {
   shortShare0: 0.3, // share of debt that is short-term at the start
-  shortLag: 4, // months for short debt to reprice
+  shortRange: [0.1, 0.7], // what debt managers can aim for
+  shortShift: 24, // months for the mix to move to a new aim (debt is rolled over gradually)
+  shortLag: 4, // months for short debt to reprice (long debt: CORE.debtRateLag)
   shortDiscount: 0.6, // short debt pays this much less (rate points) when the curve is normal
-  qe: { step: 0.02, max: 0.25, rateCut: 1.2, credit: 0.08, inflation: 1.5, credibility: 0.004, currency: -0.04 },
-  fund: { returnReal: 3.5, maxDraw: 0.04 },
-  surplusSave: 3, // % of GDP a surplus can add to the treasury each year without a fund
+  shortRisk: 1.5, // rating risk per point of short share above 0.45, scaled by debt/GDP: rollover danger
+  // Bank bond buying (QE), as a share of GDP held. Per unit of share (0.25 = the most):
+  qe: { step: 0.02, max: 0.25, rateCut: 5, credit: 0.008, inflation: 4, credibility: 0.004, currency: -0.4, ratingRisk: 1.5 },
+  fund: { returnReal: 3.5, draw: 0.03 }, // sovereign wealth fund: real return, and the yearly draw when on
+  // Sovereign funds at the start, 2026 dollars (rounded published estimates, all state funds combined).
+  funds0: { NOR: 1.8e12, ARE: 1.7e12, SAU: 0.9e12, KWT: 0.9e12, QAT: 0.5e12, SGP: 1.1e12, CHN: 1.3e12, KAZ: 0.06e12, AZE: 0.05e12, TLS: 0.018e12, BWA: 0.005e12 },
 };
 
 /** Trade balance and reserves. */
