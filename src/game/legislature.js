@@ -1,0 +1,157 @@
+// The legislature: 100 named legislators, how they vote, and elections.
+import { PARTIES, PARTY, POLICIES, partyIdeals, policyScale, clampPolicy } from './policies.js';
+
+export const SEATS = 100;
+const rand = Math.random;
+const gauss = () => (rand() + rand() + rand() - 1.5) / 1.5; // roughly -1..1, centred
+
+let nextId = 1;
+
+export function createLegislator(partyId, nameGen, start) {
+  const party = PARTY[partyId];
+  const base = partyIdeals(party, start);
+  const ideals = {};
+  for (const p of POLICIES) {
+    // Individual members drift a little from the party line.
+    ideals[p.key] = clampPolicy(p.key, base[p.key] + gauss() * 0.6 * policyScale(p.key, start));
+  }
+  return {
+    id: nextId++,
+    name: nameGen(),
+    party: partyId,
+    ideals,
+    loyalty: 0.45 + rand() * 0.45, // how closely they follow the party line
+    corruptibility: rand() ** 2.2, // most are honest
+    relationship: 0, // -1 (hates you) .. 1 (loyal ally)
+    known: false, // you've met them: stance and price are visible
+    lastMet: -99,
+    bribedUntil: -1,
+    pet: null, // { key, dir } the change they care most about
+    promise: null, // { key, dir, from, deadline }
+    betrayed: false,
+  };
+}
+
+/** The policy change a legislator cares most about, given the current policy. */
+export function petPolicy(leg, policy, start) {
+  let best = null;
+  let bestGap = 0;
+  for (const p of POLICIES) {
+    const gap = (leg.ideals[p.key] - policy[p.key]) / policyScale(p.key, start);
+    if (Math.abs(gap) > Math.abs(bestGap)) { bestGap = gap; best = p.key; }
+  }
+  return best && Math.abs(bestGap) > 0.4 ? { key: best, dir: Math.sign(bestGap) } : null;
+}
+
+/** How much closer (positive) or further (negative) a change brings policy to a set of ideals. */
+function gain(ideals, policy, changes, start) {
+  let g = 0;
+  for (const [key, value] of Object.entries(changes)) {
+    const s = policyScale(key, start);
+    g += (Math.abs(policy[key] - ideals[key]) - Math.abs(value - ideals[key])) / s;
+  }
+  return g;
+}
+
+/**
+ * A legislator's support for a bill: > 0 means yes.
+ * ctx: { policy, start, partyIdeals, approval, month, leaderParty, byLeader, noise }
+ */
+export function billSupport(leg, changes, ctx) {
+  const personal = gain(leg.ideals, ctx.policy, changes, ctx.start);
+  const partyLine = gain(ctx.partyIdeals[leg.party], ctx.policy, changes, ctx.start);
+  let score = leg.loyalty * partyLine + (1 - leg.loyalty) * personal;
+  score = Math.max(-1.5, Math.min(1.5, score)); // keep ideology from swamping everything else
+
+  if (ctx.byLeader) {
+    score += 0.45 * leg.relationship;
+    score += 0.35 * ((ctx.approval - 50) / 50);
+    if (leg.party === ctx.leaderParty) score += 0.3;
+    if (leg.bribedUntil >= ctx.month) score += 0.7;
+    // Promises: they back bills that deliver their pet change.
+    if (leg.promise && changes[leg.promise.key] !== undefined) {
+      const moved = Math.sign(changes[leg.promise.key] - ctx.policy[leg.promise.key]);
+      if (moved === leg.promise.dir) score += 0.8;
+    }
+  }
+  return score + (ctx.noise?.[leg.id] ?? 0);
+}
+
+export function makeNoise(members, size = 0.15) {
+  return Object.fromEntries(members.map((m) => [m.id, (rand() - 0.5) * 2 * size]));
+}
+
+export function tally(members, scoreFn) {
+  const result = { yes: 0, no: 0, byParty: {}, votes: {} };
+  for (const m of members) {
+    const s = scoreFn(m);
+    const yes = s > 0;
+    result.votes[m.id] = s;
+    result[yes ? 'yes' : 'no'] += 1;
+    const bp = (result.byParty[m.party] ||= { yes: 0, no: 0 });
+    bp[yes ? 'yes' : 'no'] += 1;
+  }
+  return result;
+}
+
+/** Whip count: how sure we are of each vote. */
+export function whipCount(members, scoreFn) {
+  const out = { yes: 0, leanYes: 0, leanNo: 0, no: 0 };
+  for (const m of members) {
+    const s = scoreFn(m);
+    if (s > 0.25) out.yes++;
+    else if (s > 0) out.leanYes++;
+    else if (s > -0.25) out.leanNo++;
+    else out.no++;
+  }
+  return out;
+}
+
+/** Split 100 seats in proportion to vote shares (largest remainder). */
+export function allocateSeats(shares) {
+  const total = Object.values(shares).reduce((a, b) => a + b, 0);
+  const exact = Object.entries(shares).map(([id, v]) => [id, (v / total) * SEATS]);
+  const seats = Object.fromEntries(exact.map(([id, v]) => [id, Math.floor(v)]));
+  let left = SEATS - Object.values(seats).reduce((a, b) => a + b, 0);
+  exact.sort((a, b) => (b[1] % 1) - (a[1] % 1));
+  for (let i = 0; left > 0; i = (i + 1) % exact.length, left--) seats[exact[i][0]] += 1;
+  return seats;
+}
+
+/** Random starting popularity, with the leader's party the largest but short of a majority. */
+export function startingPopularity(leaderParty) {
+  const shares = {};
+  for (const p of PARTIES) shares[p.id] = 0.08 + rand() * 0.22;
+  const others = Object.entries(shares).filter(([id]) => id !== leaderParty);
+  const otherSum = others.reduce((a, [, v]) => a + v, 0);
+  const leaderShare = 0.3 + rand() * 0.1;
+  for (const [id, v] of others) shares[id] = (v / otherSum) * (1 - leaderShare);
+  shares[leaderParty] = leaderShare;
+  return shares;
+}
+
+/** Vote shares at an election. */
+export function electionResult(basePopularity, leaderParty, approval, campaign) {
+  const shares = {};
+  for (const p of PARTIES) shares[p.id] = Math.max(0.02, basePopularity[p.id] + (rand() - 0.5) * 0.05);
+  shares[leaderParty] = Math.max(0.03, basePopularity[leaderParty] + 0.4 * ((approval - 50) / 100) + campaign);
+  // Opposition parties pick up what the leader's party loses (or lose what it gains).
+  const others = PARTIES.filter((p) => p.id !== leaderParty);
+  const otherSum = others.reduce((a, p) => a + shares[p.id], 0);
+  for (const p of others) shares[p.id] = (shares[p.id] / otherSum) * Math.max(0.05, 1 - shares[leaderParty]);
+  const total = Object.values(shares).reduce((a, b) => a + b, 0);
+  for (const id in shares) shares[id] /= total;
+  return shares;
+}
+
+/** Replace members to match new seat counts. Incumbents with better ties to voters survive. */
+export function reseat(members, seats, nameGen, start) {
+  const out = [];
+  for (const p of PARTIES) {
+    const mine = members.filter((m) => m.party === p.id).sort(() => rand() - 0.5);
+    const keep = mine.slice(0, seats[p.id] || 0);
+    out.push(...keep);
+    for (let i = keep.length; i < (seats[p.id] || 0); i++) out.push(createLegislator(p.id, nameGen, start));
+  }
+  return out;
+}

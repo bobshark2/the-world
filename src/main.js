@@ -5,7 +5,9 @@ import { feature, mesh, neighbors } from 'topojson-client';
 import world from 'world-atlas/countries-50m.json';
 import { describe } from './countryInfo.js';
 import STATS from './data/countryStats.json';
-import { Economy, snapshot, TAXES, MAX_RATE } from './economy.js';
+import { snapshot, TAXES } from './economy.js';
+import * as GameUI from './game/ui.js';
+import { compact, money, pct, row } from './format.js';
 
 const EARTH_KM = 6371;
 const OCEAN = '#16324f';
@@ -304,45 +306,12 @@ const $ = (id) => document.getElementById(id);
 const tooltip = $('tooltip');
 const pin = $('pin');
 const info = $('info');
-const startBanner = $('start');
-const hud = $('hud');
-const dashboard = $('dashboard');
 
-// ---- Number formatting ----
-function compact(n, digits = 1) {
-  const a = Math.abs(n);
-  const sign = n < 0 ? '−' : '';
-  if (a >= 1e12) return `${sign}${(a / 1e12).toFixed(digits + 1)}T`;
-  if (a >= 1e9) return `${sign}${(a / 1e9).toFixed(digits)}B`;
-  if (a >= 1e6) return `${sign}${(a / 1e6).toFixed(digits)}M`;
-  if (a >= 1e4) return `${sign}${(a / 1e3).toFixed(0)}K`;
-  return `${sign}${Math.round(a).toLocaleString()}`;
-}
-const money = (n, digits) => (n < 0 ? `−$${compact(-n, digits)}` : `$${compact(n, digits)}`);
-const pct = (n, d = 1) => `${n.toFixed(d)}%`;
-const fmtDate = (d) => d.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-
-function delta(now, start, { goodWhenUp = true, unit = '' } = {}) {
-  if (!start) return '';
-  const diff = unit === 'pp' ? now - start : ((now - start) / Math.abs(start)) * 100;
-  if (Math.abs(diff) < 0.05) return '';
-  const good = diff > 0 === goodWhenUp;
-  const txt = unit === 'pp' ? `${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)} pts` : `${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)}%`;
-  return `<span class="delta ${good ? 'good' : 'bad'}">${txt}</span>`;
-}
-
-const row = (label, value, extra = '') => `<div class="row"><span>${label}</span><span>${value}${extra}</span></div>`;
-
-// ---- Game state ----
 let phase = 'choose'; // 'choose' | 'play'
 let player = null; // country being governed
-let economy = null;
 let hovered = null;
 let selected = null;
 let selectedAnchor = null;
-let speed = 1; // 0 = paused
-let monthClock = 0;
-const SECONDS_PER_MONTH = 2;
 
 function setHovered(c) {
   if (c === hovered) return;
@@ -355,9 +324,10 @@ function setHovered(c) {
 function renderInfo() {
   const c = selected;
   if (!c) { info.hidden = true; return; }
-  const live = c === player && economy;
-  const s = live
-    ? { population: economy.population, unemployment: economy.unemployment, employed: economy.employed, laborForce: economy.laborForce, gdp: economy.gdp, rates: economy.rates, income: economy.income }
+  const game = GameUI.getGame();
+  const e = c === player && game ? game.economy : null;
+  const s = e
+    ? { population: e.population, unemployment: e.unemployment, employed: e.employed, gdp: e.gdp, rates: e.policy, income: e.income }
     : snapshot(c.stats);
   const km2 = c.area * EARTH_KM * EARTH_KM;
 
@@ -390,7 +360,7 @@ function renderInfo() {
       : `<button class="play" disabled>Can't play here (no population)</button>`;
   }
   $('info-body').innerHTML = html;
-  $('play-btn')?.addEventListener('click', () => startGame(c));
+  $('play-btn')?.addEventListener('click', () => GameUI.showSetup(c, (party) => beginGame(c, party)));
   info.hidden = false;
 }
 
@@ -421,79 +391,21 @@ function flyTo(c, distance = 2.4, duration = 1.6) {
   flight = { from, to, t: 0, duration };
 }
 
-function startGame(c) {
+function beginGame(c, party) {
   phase = 'play';
   player = c;
-  economy = new Economy(c.stats);
-  startBanner.hidden = true;
-  hud.hidden = false;
-  dashboard.hidden = false;
+  $('start').hidden = true;
   setOutline(playerOutline, c);
-  buildDashboard();
   select(null);
   redrawMap(player, null);
   flyTo(c);
-  setSpeed(1);
+  GameUI.startGame(c, party, {
+    onUpdate: () => { if (selected === player) renderInfo(); },
+  });
 }
 
-// ---- Dashboard (your country) ----
-function buildDashboard() {
-  $('dash-name').textContent = player.name;
-  const sliders = $('dash-taxes');
-  sliders.innerHTML = '';
-  for (const t of TAXES) {
-    const el = document.createElement('div');
-    el.className = 'tax';
-    el.innerHTML = `
-      <div class="tax-head"><span>${t.label}</span><span class="tax-rate" id="rate-${t.key}"></span></div>
-      <input type="range" min="0" max="${MAX_RATE}" step="0.5" value="${economy.rates[t.key]}" id="slider-${t.key}" />
-      <div class="tax-income" id="income-${t.key}"></div>`;
-    sliders.appendChild(el);
-    el.querySelector('input').addEventListener('input', (e) => {
-      economy.setRate(t.key, +e.target.value);
-      updateDashboard();
-    });
-  }
-  updateDashboard();
-}
-
-function updateDashboard() {
-  const e = economy;
-  const st = e.start;
-  const inc = e.income;
-  $('hud-date').textContent = fmtDate(e.date);
-  $('dash-stats').innerHTML = [
-    row('Population', compact(e.population, 2), delta(e.population, st.population)),
-    row('Employment rate', pct(e.employmentRate), delta(e.employmentRate, 100 - st.unemployment, { unit: 'pp' })),
-    row('Unemployment', pct(e.unemployment), delta(e.unemployment, st.unemployment, { unit: 'pp', goodWhenUp: false })),
-    row('Employed people', compact(e.employed, 2)),
-    row('GDP', money(e.gdp, 2), delta(e.gdp, st.gdp)),
-    row('Approval', pct(e.approval, 0), delta(e.approval, 55, { unit: 'pp' })),
-  ].join('');
-  for (const t of TAXES) {
-    $(`rate-${t.key}`).innerHTML = `${pct(e.rates[t.key])}${delta(e.rates[t.key], st.rates[t.key], { unit: 'pp', goodWhenUp: false })}`;
-    $(`income-${t.key}`).textContent = `${money(inc.byTax[t.key])} per year`;
-  }
-  const balance = inc.total - e.spending;
-  $('dash-budget').innerHTML = [
-    row('<b>Tax income</b>', `<b>${money(inc.total, 2)}/yr</b>`, delta(inc.total, st.income.total)),
-    row('Government spending', `${money(e.spending, 2)}/yr`),
-    row('Budget balance', `<span class="${balance >= 0 ? 'good' : 'bad'}">${money(balance, 2)}/yr</span>`),
-    row('Treasury', `<span class="${e.treasury >= 0 ? 'good' : 'bad'}">${money(e.treasury, 2)}</span>`),
-  ].join('');
-  if (selected === player) renderInfo();
-}
-
-function setSpeed(s) {
-  speed = s;
-  for (const b of hud.querySelectorAll('[data-speed]')) b.classList.toggle('active', +b.dataset.speed === s);
-}
-for (const b of hud.querySelectorAll('[data-speed]')) b.addEventListener('click', () => setSpeed(+b.dataset.speed));
+GameUI.bindHud();
 $('hud-home').addEventListener('click', () => player && flyTo(player, camera.position.length()));
-window.addEventListener('keydown', (e) => {
-  if (phase !== 'play' || e.target.tagName === 'INPUT') return;
-  if (e.code === 'Space') { e.preventDefault(); setSpeed(speed ? 0 : 1); }
-});
 
 // ---- Pointer handling ----
 // Click vs drag: only treat it as a click if the pointer barely moved.
@@ -567,14 +479,7 @@ function animate() {
     if (flight.t >= 1) flight = null;
   }
 
-  if (phase === 'play' && speed > 0) {
-    monthClock += (dt * speed) / SECONDS_PER_MONTH;
-    while (monthClock >= 1) {
-      monthClock -= 1;
-      economy.step();
-      updateDashboard();
-    }
-  }
+  GameUI.tick(dt);
 
   // Slower rotation when zoomed in, so the globe stays controllable up close.
   const altitude = camera.position.length() - 1;
@@ -595,4 +500,4 @@ $('loading').remove();
 animate();
 
 // Exposed for debugging in the browser console.
-window.__world = { countries, select, startGame, camera, controls, get economy() { return economy; } };
+window.__world = { countries, select, beginGame, camera, controls, get game() { return GameUI.getGame(); } };
