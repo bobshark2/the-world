@@ -12,7 +12,7 @@ import { FREQUENCY } from './events.js';
 import { SECTORS } from './sectors.js';
 import { ANCHORS } from './currency.js';
 import { the, The } from './worldData.js';
-import { WAR_GOALS, COMMIT_LEVELS, COMMANDS, MIL_COSTS } from './warfare.js';
+import { WAR_GOALS, COMMIT_LEVELS, COMMANDS, MIL_COSTS, TERRITORY_SIZES } from './warfare.js';
 import { TRAITS, gstat, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS } from './military.js';
 import { FUNDING, FOCUS, OPS, SPY_TRAITS, SPY_COSTS, sstat } from './intel.js';
 import { COIN, COIN_ACTIONS, COIN_COSTS, COIN_ENDS } from './insurgency.js';
@@ -1925,8 +1925,8 @@ function showPrompt(p) {
       <div class="nominees">${options.map((c, i) => {
         const w = game.governorWhip(c);
         return `<button class="nominee" data-i="${i}">
-          <span><b>${esc(c.name)}</b>${c.reappoint ? ' (reappoint)' : ''} · ${STANCES[c.stance].label}</span>
-          <span class="muted small">${STANCES[c.stance].blurb}</span>
+          <span><b>${esc(c.name)}</b>${c.reappoint ? ' (reappoint)' : ''}${c.consensus ? ' · 🤝 Cross-party pick' : ''} · ${STANCES[c.stance].label}</span>
+          <span class="muted small">${c.consensus ? 'The legislature would reject the others, so party leaders put forward someone respected on all sides. ' : ''}${STANCES[c.stance].blurb}</span>
           <span class="small">Likely votes: <span class="good">${w.yes + w.leanYes} yes</span> · <span class="bad">${w.no + w.leanNo} no</span></span>
         </button>`;
       }).join('')}</div>`;
@@ -1935,7 +1935,7 @@ function showPrompt(p) {
       game.prompts.shift();
       openPrompt = null;
       closeModal();
-      game.nominate({ name: c.name, stance: c.stance });
+      game.nominate({ name: c.name, stance: c.stance, consensus: c.consensus || 0 });
       render();
     }));
   } else if (p.type === 'leaderElection') {
@@ -2390,6 +2390,7 @@ function warHtml(g, w) {
     const peace = g.peaceOptions(w);
     controls = `<div class="row"><span>Commander</span><span><select data-war-cmd="${w.id}">${!w.commander ? '<option value="">— none —</option>' : ''}${gens.map((x) => `<option value="${x.id}" ${x.id === w.commander ? 'selected' : ''}>${esc(x.name)} (A${gstat(x, 'attack')} D${gstat(x, 'defence')} L${gstat(x, 'logistics')} Ld${gstat(x, 'leadership')})</option>`).join('')}</select></span></div>
       ${you === 'attacker' ? `<div class="btns">${COMMIT_LEVELS.map((c) => `<button class="${c.key === w.commit ? 'primary' : 'secondary'}" data-war-commit="${w.id}" data-c="${c.key}" ${c.key === w.commit || g.capital < MIL_COSTS.escalate ? 'disabled' : ''} title="${esc(c.blurb)}">${esc(c.label)}</button>`).join('')}</div>` : ''}
+      <div class="btns"><button class="secondary" data-war-ask="${w.id}" title="Ask friendly countries to fight on your side">🤝 Ask allies to join</button></div>
       <div class="btns">${peace.map((o) => `<button class="secondary" data-war-peace="${w.id}" data-p="${o.id}" ${g.capital >= MIL_COSTS.peace ? '' : 'disabled'} title="${esc(o.blurb)}">${esc(o.label)} (${Math.round(o.chance * 100)}%)</button>`).join('')}</div>`;
   } else {
     controls = `<div class="btns"><button class="secondary" data-war-arms="${w.id}" data-s="defender" ${g.capital >= MIL_COSTS.arms ? '' : 'disabled'}>Arm ${esc(g.sideName(w.defender))} (⚡${MIL_COSTS.arms})</button>
@@ -2417,6 +2418,7 @@ function bindWars(root) {
     const o = g.peaceOptions(w).find((x) => x.id === b.dataset.p);
     confirmDialog(o.label, `${o.blurb} Chance they accept: about ${Math.round(o.chance * 100)}%. Costs ⚡${MIL_COSTS.peace} political capital.`, 'Make the offer', o.id === 'concede', () => g.seekPeace(w.id, o.id));
   }));
+  root.querySelectorAll('[data-war-ask]').forEach((b) => b.addEventListener('click', () => askAlliesDialog(+b.dataset.warAsk)));
   root.querySelectorAll('[data-war-arms]').forEach((b) => b.addEventListener('click', () => {
     const w = g.wars.find((x) => x.id === +b.dataset.warArms);
     const side = b.dataset.s;
@@ -2459,6 +2461,8 @@ export function campaignPlanner(iso) {
     goal: 'punitive',
     commit: 'major',
     commander: (mil.commands.army || mil.commands.chief || mil.generals[0])?.id ?? null,
+    region: { dir: null, size: 'province' }, // for territory wars: which side, how much
+    coalition: [], // countries to ask to join
   };
   const draw = () => {
     const n = d.nations[st.iso];
@@ -2468,9 +2472,10 @@ export function campaignPlanner(iso) {
         const firstOk = Object.keys(WAR_GOALS).find((k) => g.warGoalCheck(st.iso, k).ok);
         if (firstOk) st.goal = firstOk;
       }
-      plan = g.planCampaign(st.iso, st.goal, st.commit, st.commander);
+      st.coalition = st.coalition.filter((x) => x !== st.iso);
+      plan = g.planCampaign(st.iso, st.goal, st.commit, st.commander, st.region, st.coalition);
     }
-    const cost = WAR_GOALS[st.goal].vote ? MIL_COSTS.war : MIL_COSTS.strike;
+    const cost = (WAR_GOALS[st.goal].vote ? MIL_COSTS.war : MIL_COSTS.strike) + MIL_COSTS.ask * st.coalition.length;
     const chanceCls = plan && (plan.chance >= 0.7 ? 'good' : plan.chance >= 0.4 ? 'warn' : 'bad');
     const m = modal(`<h2>Plan a campaign</h2>
       <div class="row"><span>Target</span><span><select data-pl="iso"><option value="">Choose a country…</option>${targets.map((t) => `<option value="${t.iso}" ${t.iso === st.iso ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></span></div>
@@ -2484,6 +2489,8 @@ export function campaignPlanner(iso) {
         ${!n.neighbor ? launchHtml(g, st.iso, plan.stage) : ''}
         <div class="section">War goal</div>
         ${Object.entries(WAR_GOALS).map(([k, x]) => { const c = g.warGoalCheck(st.iso, k); return `<label class="goal-opt ${c.ok ? '' : 'off'}"><input type="radio" name="goal" value="${k}" ${k === st.goal ? 'checked' : ''} ${c.ok ? '' : 'disabled'}> <b>${esc(x.label)}</b><div class="muted small">${esc(c.ok ? x.blurb : c.why)}</div></label>`; }).join('')}
+        ${st.goal === 'territory' && plan.region ? territoryPicker(g, n, plan.region) : ''}
+        ${coalitionPicker(g, n, st)}
         <div class="section">Commitment</div>
         <div class="btns">${COMMIT_LEVELS.map((c) => `<button class="${c.key === st.commit ? 'primary' : 'secondary'}" data-pl-commit="${c.key}" title="${esc(c.blurb)}">${esc(c.label)}</button>`).join('')}</div>
         <div class="section">Commander</div>
@@ -2508,10 +2515,13 @@ export function campaignPlanner(iso) {
     m.querySelector('[data-pl="commander"]')?.addEventListener('change', (ev) => { st.commander = +ev.target.value; draw(); });
     m.querySelectorAll('input[name="goal"]').forEach((r) => r.addEventListener('change', () => { st.goal = r.value; draw(); }));
     m.querySelectorAll('[data-pl-commit]').forEach((b) => b.addEventListener('click', () => { st.commit = b.dataset.plCommit; draw(); }));
+    m.querySelectorAll('[data-coal]').forEach((b) => b.addEventListener('change', () => { const x = b.dataset.coal; st.coalition = b.checked ? [...st.coalition, x].slice(0, 6) : st.coalition.filter((y) => y !== x); draw(); }));
+    m.querySelectorAll('[data-side]').forEach((b) => b.addEventListener('click', () => { st.region = { ...st.region, dir: b.dataset.side }; draw(); }));
+    m.querySelectorAll('[data-tsize]').forEach((b) => b.addEventListener('click', () => { st.region = { ...st.region, size: b.dataset.tsize }; draw(); }));
     m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
     m.querySelector('[data-act="go"]').addEventListener('click', () => {
       closeModal();
-      const msg = g.declareWar({ iso: st.iso, goal: st.goal, commit: st.commit, commander: st.commander });
+      const msg = g.declareWar({ iso: st.iso, goal: st.goal, commit: st.commit, commander: st.commander, region: st.region, coalition: st.coalition });
       if (msg && !g.prompts.length) toast(msg);
       setSpeed(prev);
       tab = 'military';
@@ -2520,6 +2530,55 @@ export function campaignPlanner(iso) {
     });
   };
   draw();
+}
+
+/** Who to ask to fight with you: each answers when the war starts. */
+function coalitionPicker(g, n, st) {
+  const list = g.coalitionCandidates(n.iso, st.goal, 'attacker');
+  if (!list.length) return `<div class="section">Coalition</div><div class="muted small">No friendly country is willing to consider it. Warm your relations first (20+), or sign friendship treaties.</div>`;
+  return `<div class="section">Coalition</div>
+    <div class="muted small">Ask up to 6 countries to fight beside you (⚡${MIL_COSTS.ask} each). They answer when the war starts. Allies add their strength, and a broad coalition softens the world's reaction. Friends, treaty partners and defence allies, and countries that dislike ${esc(n.name)}, are likeliest to say yes.</div>
+    <div class="coal-list">${list.map(({ n: x, p }) => `<label class="coal-opt"><input type="checkbox" data-coal="${x.iso}" ${st.coalition.includes(x.iso) ? 'checked' : ''} ${!st.coalition.includes(x.iso) && st.coalition.length >= 6 ? 'disabled' : ''}>
+      <span><b>${esc(x.name)}</b> <span class="muted small">strength ${x.forces.power.toFixed(0)}${x.treaty ? ' · 🕊️ treaty' : ''}</span></span>
+      <span class="${p >= 0.6 ? 'good' : p >= 0.3 ? 'warn' : 'bad'}">${Math.round(p * 100)}%</span></label>`).join('')}</div>`;
+}
+
+/** Ask allies to join a war you are already fighting. */
+function askAlliesDialog(warId) {
+  const g = game;
+  const w = g.wars.find((x) => x.id === warId);
+  if (!w?.playerSide) return;
+  const prev = speed;
+  setSpeed(0);
+  const draw = () => {
+    const foe = w.playerSide === 'attacker' ? w.defender : w.attacker;
+    const list = g.coalitionCandidates(foe, w.goal, w.playerSide, w);
+    const m = modal(`<h2>Ask allies to join</h2>
+      <p class="muted small">The ${esc(g.warName(w))}. Each request costs ⚡${MIL_COSTS.ask}; a country that says no can be asked again after six months.${w.playerSide === 'defender' ? ' Countries are much more willing to help defend you than to join an attack.' : ''}</p>
+      ${list.length ? list.map(({ n: x, p, asked }) => { const wait = asked !== undefined ? 6 - (g.month - asked) : 0; return `<div class="row"><span><b>${esc(x.name)}</b> <span class="muted small">strength ${x.forces.power.toFixed(0)}${x.treaty ? ' · 🕊️ treaty' : ''}</span></span>
+        <span><span class="${p >= 0.6 ? 'good' : p >= 0.3 ? 'warn' : 'bad'}">${Math.round(p * 100)}%</span> <button class="secondary" data-ask="${x.iso}" ${wait > 0 || g.capital < MIL_COSTS.ask ? 'disabled' : ''}>${wait > 0 ? `Again in ${wait} mo` : `Ask (⚡${MIL_COSTS.ask})`}</button></span></div>`; }).join('') : '<p class="muted small">No country is willing to consider it right now.</p>'}
+      <div class="modal-actions"><button class="primary" data-act="close">Done</button></div>`, { wide: true, keepScroll: true });
+    m.querySelectorAll('[data-ask]').forEach((b) => b.addEventListener('click', () => { const msg = g.askToJoin(w.id, b.dataset.ask); if (msg) toast(msg); draw(); }));
+    m.querySelector('[data-act="close"]').addEventListener('click', () => { closeModal(); setSpeed(prev); render(); });
+  };
+  draw();
+}
+
+/** Territory wars: pick a side of the country (a compass) and how much land to take. */
+function territoryPicker(g, n, region) {
+  const { sides } = g.territoryOptions(n.iso);
+  const by = Object.fromEntries(sides.map((x) => [x.dir, x]));
+  const cell = (dir) => {
+    const x = by[dir];
+    const note = x.steps === 0 ? 'nearest you' : x.steps >= 3 ? 'far side' : '';
+    return `<button class="tp-side ${region.dir === dir ? 'primary' : 'secondary'}" data-side="${dir}" title="${esc(x.name)}: ${x.steps === 0 ? 'the side facing you, easiest to reach' : `${x.steps} step${x.steps > 1 ? 's' : ''} round from the side facing you: harder to reach`}">
+      <b>${dir}</b><span>${esc(x.name)}</span>${note ? `<i>${note}</i>` : ''}</button>`;
+  };
+  const grid = ['NW', 'N', 'NE', 'W', null, 'E', 'SW', 'S', 'SE'].map((d) => (d ? cell(d) : `<div class="tp-mid">${esc(n.name)}</div>`)).join('');
+  return `<div class="section">Which territory</div>
+    <div class="tp-grid">${grid}</div>
+    <div class="btns">${TERRITORY_SIZES.map((x) => `<button class="${region.size === x.key ? 'primary' : 'secondary'}" data-tsize="${x.key}" title="About ${Math.round(x.f * 100)}% of the country${x.diff > 1 ? ': harder to take' : x.diff < 1 ? ': easier to take' : ''}">${esc(x.label)} <span class="muted small">~${compact(n.stats.population * x.f)} people</span></button>`).join('')}</div>
+    <div class="muted small">Aim: <b>${esc(region.name)}</b>, about ${Math.round(region.f * 100)}% of ${esc(n.name)}. The side facing you is easiest; the far side and bigger regions take longer and cost more lives, but bring more people and output.</div>`;
 }
 
 /** Military section for another country's info panel. */

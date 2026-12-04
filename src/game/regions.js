@@ -101,3 +101,16 @@ export function breakawayNames(parentIso, parentName, dir) {
   }
   return [...new Set(out)];
 }
+
+/** The 8 sides of a country, clockwise from north. */
+export const SIDES = DIRS;
+/** What to call one side of a country: a real regional name if there is one for that side, else "Northern Egypt". */
+export function sideName(iso, countryName, dir) {
+  const r = REGION_NAMES[iso]?.[dir];
+  return r ? r.replace(/^the /, 'the ') : `${ADJ[dir]} ${countryName.replace(/^the /i, '')}`;
+}
+/** Steps (0..4) between two compass points. */
+export function sideSteps(a, b) {
+  const d = Math.abs(DIRS.indexOf(a) - DIRS.indexOf(b));
+  return Math.min(d, 8 - d);
+}

@@ -570,17 +570,30 @@ export class Game {
     if (this.bank.rate !== before) this.log(`You set the interest rate to ${this.bank.rate.toFixed(2)}%.`);
   }
 
-  governorCandidates() {
-    return ['hawk', 'centrist', 'dove'].map((stance) => ({ name: this.nameGen(), stance }));
+  /**
+   * Nominees for governor: a hawk, a centrist and a dove. When the legislature would reject all three,
+   * party leaders put forward a respected cross-party figure it will confirm (with the stance most
+   * members can live with, which may not be yours).
+   */
+  governorCandidates(noise) {
+    const list = ['hawk', 'centrist', 'dove'].map((stance) => ({ name: this.nameGen(), stance }));
+    const yes = (c) => tally(this.members, (m) => this.governorSupport(m, c, noise)).yes;
+    if (list.some((c) => yes(c) > SEATS / 2)) return list;
+    const best = list.reduce((a, b) => (yes(b) > yes(a) ? b : a));
+    const c = { name: this.nameGen(), stance: best.stance, consensus: 0 };
+    while (yes(c) <= SEATS / 2 + 3 && c.consensus < 3) c.consensus = Math.round((c.consensus + 0.1) * 10) / 10;
+    list.push(c);
+    return list;
   }
 
   governorSupport(m, candidate, noise) {
     const order = ['hawk', 'centrist', 'dove'];
-    const pref = { workers: 'dove', liberty: 'hawk', green: 'dove', national: 'centrist', centre: 'centrist' }[m.party];
+    const pref = { workers: 'dove', liberty: 'hawk', green: 'dove', national: 'centrist', centre: 'centrist' }[partyBase(m.party)] || 'centrist';
     const dist = Math.abs(order.indexOf(pref) - order.indexOf(candidate.stance));
     let s = [0.5, -0.15, -0.7][dist] + 0.35 * m.relationship + 0.25 * ((this.approval - 50) / 50);
     if (m.party === this.leaderParty) s += 0.35;
     if (m.bribedUntil >= this.month) s += 0.5;
+    s += candidate.consensus || 0; // a cross-party pick: respected on all sides
     return s + (noise?.[m.id] ?? 0);
   }
 
@@ -594,7 +607,7 @@ export class Game {
     const result = tally(this.members, (m) => this.governorSupport(m, candidate, noise));
     const confirmed = result.yes > SEATS / 2;
     if (confirmed) {
-      this.bank.governor = { ...candidate, termEnds: this.month + GOVERNOR_TERM };
+      this.bank.governor = { name: candidate.name, stance: candidate.stance, termEnds: this.month + GOVERNOR_TERM };
       this.nomination = null;
       this.log(`${candidate.name} (${STANCES[candidate.stance].label.toLowerCase()}) was confirmed as governor of the national bank ${result.yes}–${result.no}.`, 'good');
     } else {
@@ -1656,7 +1669,8 @@ export class Game {
     if (m % REVIEW_EVERY === 3) this.reviewCredit();
     if (this.budgetDebate && m >= this.budgetDebate.returnAt) this.returnBudget();
     if (this.bankMode === 'independent' && m >= this.bank.governor.termEnds && !this.nomination) {
-      this.nomination = { noise: makeNoise(this.members), candidates: this.governorCandidates(), current: this.bank.governor };
+      const noise = makeNoise(this.members);
+      this.nomination = { noise, candidates: this.governorCandidates(noise), current: this.bank.governor };
       this.prompts.push({ type: 'nominate' });
     }
     // Donors: the rich fund leaders they like.

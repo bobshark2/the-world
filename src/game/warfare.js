@@ -6,6 +6,15 @@ import {
   projection, reach, traitMul, airEdge, LANDLOCKED, REAL_BASES, BASE_UPKEEP, hasTrait, gstat, quality, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS, DEFAULT_SPLIT,
 } from './military.js';
 import { BLOCS } from './worldData.js';
+import { compassFrom, sideName, sideSteps, SIDES } from './regions.js';
+import { markOther } from './timeline.js';
+
+/** How much land a territory war aims for: share of the country, and how much harder it is to take. */
+export const TERRITORY_SIZES = [
+  { key: 'border', label: 'A border strip', f: 0.06, diff: 0.85 },
+  { key: 'province', label: 'A province', f: 0.12, diff: 1 },
+  { key: 'large', label: 'A large region', f: 0.22, diff: 1.3 },
+];
 import { makeNameGenerator } from './names.js';
 import { partyBase } from './policies.js';
 import { tally, SEATS } from './legislature.js';
@@ -13,7 +22,7 @@ import { tally, SEATS } from './legislature.js';
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 
-export const MIL_COSTS = { baseAbroad: 15, leaveBase: 5, appoint: 5, dismiss: 10, war: 20, strike: 15, peace: 5, arms: 10, escalate: 10, draft: 15, split: 5, doctrine: 10, industry: 10, buy: 10, base: 20, closeBase: 10 };
+export const MIL_COSTS = { ask: 8, baseAbroad: 15, leaveBase: 5, appoint: 5, dismiss: 10, war: 20, strike: 15, peace: 5, arms: 10, escalate: 10, draft: 15, split: 5, doctrine: 10, industry: 10, buy: 10, base: 20, closeBase: 10 };
 
 /** Defence blocs a foreign country belongs to (Realism only). */
 function defenceBlocsOf(d, iso) {
@@ -245,8 +254,78 @@ export const WarMethods = {
     }
     return [...out.values()].sort((a, b) => b.n.forces.power * b.p - a.n.forces.power * a.p);
   },
-  /** The planner's forecast for a campaign. */
-  planCampaign(iso, goal, commit, commanderId) {
+  /** The sides of a country you could take land from: each with a name and how hard it is to reach. */
+  territoryOptions(iso) {
+    const d = this.diplomacy;
+    const n = d.nations[iso];
+    const facing = compassFrom(d.centre(iso) || [0, 0], d.home);
+    return { facing, sides: SIDES.map((dir) => { const steps = sideSteps(dir, facing); return { dir, name: sideName(iso, n.name, dir), steps, difficulty: 1 + 0.12 * steps }; }) };
+  },
+  /** The region a territory war aims for: { dir, name, size, f (share of the country), difficulty }. */
+  makeRegion(iso, region) {
+    const opts = this.territoryOptions(iso);
+    const side = opts.sides.find((x) => x.dir === region?.dir) || opts.sides.find((x) => x.dir === opts.facing);
+    const size = TERRITORY_SIZES.find((x) => x.key === region?.size) || TERRITORY_SIZES[1];
+    return { dir: side.dir, name: side.name, size: size.key, f: size.f, difficulty: side.difficulty * size.diff };
+  },
+  // ---------- Coalitions: asking other countries to fight with you ----------
+  /** How likely a country is to join your side against `foe`. side: 'attacker' (your war) or 'defender' (you were attacked). */
+  coalitionChance(iso, foe, goal, side) {
+    const d = this.diplomacy;
+    const n = d.nations[iso];
+    if (!n) return 0;
+    let p = 0.05 + (n.relation - 20) / 100;
+    if (n.treaty) p += 0.2;
+    const myDefence = d.blocs.filter((b) => b.benefits?.defence && !b.weak).some((b) => b.members.includes(iso));
+    if (myDefence) p += side === 'defender' ? 0.35 : 0.15;
+    if (n.puppet) p += 0.4;
+    const view = d.between(iso, foe); // how they get on with your enemy
+    p += view < 0 ? -view / 150 : -view / 100;
+    p += side === 'defender' ? 0.2 : ({ punitive: 0, trade: -0.05, territory: -0.15, regime: -0.1, liberate: 0.05, annex: -0.3 }[goal] ?? 0);
+    if (NUCLEAR.includes(foe)) p -= 0.15;
+    return clamp(p, 0.02, 0.95);
+  },
+  /** Countries you could ask to join a war against `foe`, likeliest first. */
+  coalitionCandidates(foe, goal, side, w = null) {
+    const d = this.diplomacy;
+    const foeAllies = new Set(defenceBlocsOf(d, foe).flatMap((b) => b.members));
+    const inWar = new Set(w ? [...w.allies.attacker, ...w.allies.defender].map((x) => x.iso) : []);
+    return Object.values(d.nations)
+      .filter((n) => !n.territory && n.forces && n.iso !== foe && !foeAllies.has(n.iso) && !inWar.has(n.iso) && (n.relation >= 20 || n.treaty || n.puppet)
+        && !this.activeWars.some((x) => (x.attacker === n.iso || x.defender === n.iso) && x !== w))
+      .map((n) => ({ n, p: this.coalitionChance(n.iso, foe, goal, side), asked: w?.asked?.[n.iso] }))
+      .sort((a, b) => b.n.forces.power * b.p - a.n.forces.power * a.p)
+      .slice(0, 12);
+  },
+  /** Ask a country to join one of your wars. Returns a message. */
+  askToJoin(warId, iso, free = false) {
+    const w = this.wars.find((x) => x.id === warId);
+    const d = this.diplomacy;
+    const n = d.nations[iso];
+    const side = w?.playerSide;
+    if (!w || w.over || !side || !n) return null;
+    if (!free && this.capital < MIL_COSTS.ask) return null;
+    w.asked ??= {};
+    if (this.month - (w.asked[iso] ?? -99) < 6) return null;
+    if (!free) this.capital -= MIL_COSTS.ask;
+    w.asked[iso] = this.month;
+    const foe = side === 'attacker' ? w.defender : w.attacker;
+    const foeName = this.sideName(foe);
+    if (rand() < this.coalitionChance(iso, foe, w.goal, side)) {
+      w.allies[side].push({ iso, power: n.forces.power * 0.6 });
+      d.nudge(iso, 5);
+      const msg = `${n.name} joined the war on your side against ${foeName}.`;
+      this.log(msg, 'good');
+      markOther(this, { kind: 'diplo', icon: '🤝', title: `${n.name} joined your side against ${foeName}`, imp: 2, iso });
+      return msg;
+    }
+    d.nudge(iso, -3);
+    const msg = `${n.name} declined to join the war against ${foeName}.`;
+    this.log(msg, 'bad');
+    return msg;
+  },
+  /** The planner's forecast for a campaign. region: { dir, size } for territory wars; coalition: countries you'll ask. */
+  planCampaign(iso, goal, commit, commanderId, region = null, coalition = []) {
     const check = this.warGoalCheck(iso, goal);
     const n = this.diplomacy.nations[iso];
     const stage = this.staging(iso);
@@ -257,14 +336,17 @@ export const WarMethods = {
     const est = estimate(() => {
       const w = new War({ id: 0, attacker: 'player', defender: iso, goal, commit, month: 0, commander: commanderId });
       w.amphibious = amph;
+      if (goal === 'territory') w.region = this.makeRegion(iso, region);
       w.allies.defender = exp;
+      // Partners you plan to ask, weighted by how likely they are to say yes.
+      w.allies.attacker = coalition.map((x) => this.diplomacy.nations[x]).filter(Boolean).map((n) => ({ power: n.forces.power * 0.6 * this.coalitionChance(n.iso, iso, goal, 'attacker') }));
       const a = { power: this.military.power(this.economy), troops: this.military.troops, general: this.military.general(commanderId), support: this.military.commands, doctrine: this.military.doctrine };
       const b = { power: n.forces.power, troops: n.forces.troops, general: null, support: null, nuclear: n.forces.nuclear };
       return { w, a, b, proj, limit: 48 };
     });
     const cost = this.monthlyWarCost({ attacker: 'player', goal, commit, commander: commanderId, amphibious: amph });
     const air = amph ? airEdge({ power: this.military.power(this.economy), support: this.military.commands, doctrine: this.military.doctrine }, { power: n.forces.power }, proj) : null;
-    return { ...check, ...est, proj, stage, allies, cost, amphibious: amph, airEdge: air, vote: WAR_GOALS[goal].vote, votes: WAR_GOALS[goal].vote ? this.warVoteEstimate(iso, goal) : null };
+    return { ...check, ...est, proj, stage, allies, cost, amphibious: amph, region: goal === 'territory' ? this.makeRegion(iso, region) : null, airEdge: air, vote: WAR_GOALS[goal].vote, votes: WAR_GOALS[goal].vote ? this.warVoteEstimate(iso, goal) : null };
   },
   committedTroops(w) {
     const goal = WAR_GOALS[w.goal];
@@ -289,7 +371,7 @@ export const WarMethods = {
     const lean = this.warLean(iso, goal);
     return this.members.filter((m) => (lean[partyBase(m.party)] ?? 0) + 0.4 * m.relationship + (m.party === this.leaderParty ? 0.3 : 0) > 0).length;
   },
-  declareWar({ iso, goal, commit = 'major', commander }) {
+  declareWar({ iso, goal, commit = 'major', commander, region = null, coalition = [] }) {
     const check = this.warGoalCheck(iso, goal);
     const cost = WAR_GOALS[goal].vote ? MIL_COSTS.war : MIL_COSTS.strike;
     if (!check.ok || this.capital < cost) return null;
@@ -308,10 +390,19 @@ export const WarMethods = {
       this.log(`Your base in ${n.name} was overrun and its troops withdrawn.`, 'bad');
     }
     const w = this.newWar({ attacker: 'player', defender: iso, goal, commit, commander });
+    if (goal === 'territory') w.region = this.makeRegion(iso, region);
     w.rally = n.relation < -40 ? 6 : n.relation < 0 ? 3 : -2;
-    this.worldReaction(iso, WAR_GOALS[goal].outrage * 0.5, false);
+    // Your coalition: each partner you asked decides now (⚡ per ask).
+    let joined = 0;
+    for (const x of coalition.slice(0, 6)) {
+      const before = w.allies.attacker.length;
+      this.askToJoin(w.id, x);
+      if (w.allies.attacker.length > before) joined++;
+    }
+    // A broad coalition makes the war look less like aggression.
+    this.worldReaction(iso, WAR_GOALS[goal].outrage * 0.5 * Math.max(0.4, 1 - 0.15 * joined), false);
     this.callAllies(w);
-    const msg = goal === 'punitive' ? `You ordered strikes on ${n.name}.` : `You went to war with ${n.name}. Goal: ${WAR_GOALS[goal].label.toLowerCase()}.`;
+    const msg = goal === 'punitive' ? `You ordered strikes on ${n.name}.` : `You went to war with ${n.name}. Goal: ${w.region ? `take ${w.region.name}` : WAR_GOALS[goal].label.toLowerCase()}.`;
     this.log(msg, 'bad');
     return msg;
   },
@@ -580,6 +671,8 @@ export const WarMethods = {
       const won = (w.playerSide === 'attacker' && winner === 'attacker') || (w.playerSide === 'defender' && winner === 'defender');
       const lost = (w.playerSide === 'attacker' && winner === 'defender') || (w.playerSide === 'defender' && winner === 'attacker');
       e.addScandal(won ? -6 : lost ? 8 : -1);
+      // Partners who fought beside you remember it.
+      for (const x of w.allies[w.playerSide] || []) if (x.iso && x.iso !== 'player') d.nudge(x.iso, won ? 10 : 4);
       this.prompts.push({ type: 'info', title: won ? 'Victory' : lost ? 'Defeat' : winner === 'ceasefire' ? 'Ceasefire' : 'Peace', text: `${msg} Your soldiers killed: ${fmt(w.killed[w.playerSide])}. Enemy soldiers killed: ${fmt(w.killed[w.playerSide === 'attacker' ? 'defender' : 'attacker'])}. Civilians killed: ${fmt(w.killed.civilians)}.` });
     }
     this.log(msg, w.playerSide ? (winner === w.playerSide ? 'good' : winner === 'attacker' || winner === 'defender' ? 'bad' : '') : '');
@@ -606,17 +699,17 @@ export const WarMethods = {
         else if (w.defender === 'player') { taker.deal = true; taker.tariff = 0; taker.sanctioned = false; }
         return `${def} was forced to open its markets to ${att}.`;
       case 'territory': {
-        const f = 0.06 + rand() * 0.1;
+        const f = w.region ? w.region.f : 0.06 + rand() * 0.1;
         if (w.attacker === 'player') {
           const pop = Math.min(victim.stats.population * f, e.population * 0.3);
           const share = pop / victim.stats.population;
           e.absorb(pop, victim.stats.gdp * share, 0.35);
-          this.occupy({ kind: 'territory', nation: victim, pop, gdp: victim.stats.gdp * share * 0.65, share });
+          this.occupy({ kind: 'territory', nation: victim, pop, gdp: victim.stats.gdp * share * 0.65, share, dir: w.region?.dir, region: w.region?.name });
           this.shrinkNation(victim, share);
-          this.mapChanges.push({ type: 'territory', iso: victim.iso, by: me, f: share });
-          this.worldReaction(victim.iso, 25, true);
+          this.mapChanges.push({ type: 'territory', iso: victim.iso, by: me, f: share, dir: w.region?.dir });
+          this.worldReaction(victim.iso, 25 * (w.region ? w.region.f / 0.12 : 1) ** 0.5, true);
           victim.base0 -= 30;
-          return `You took a border region of ${def} with about ${fmt(pop)} people.`;
+          return `You took ${w.region ? w.region.name : 'a border region'} from ${def}, with about ${fmt(pop)} people.`;
         }
         if (w.defender === 'player') {
           this.foreignOccupy({ by: w.attacker, victim: null, kind: 'yours', pop: e.population * f, gdp: e.gdp * f, share: f });

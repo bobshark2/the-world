@@ -297,7 +297,7 @@ export function fightMonth(w, a, b, proj) {
   // The front moves toward whoever is stronger, against the difficulty of the goal.
   const pace = traitMul(ga, 'pace') * (w.goal === 'punitive' ? 2.4 : 1) * commit.factor ** 0.5;
   const swing = 9 * traitMul(ga, 'swing');
-  const step = 11 * pace * Math.tanh(Math.log(ratio / goal.difficulty)) + (rand() + rand() - 1) * swing;
+  const step = 11 * pace * Math.tanh(Math.log(ratio / (goal.difficulty * (w.region?.difficulty ?? 1)))) + (rand() + rand() - 1) * swing;
   w.progress = clamp(w.progress + step, -100, 100);
   w.months += 1;
 

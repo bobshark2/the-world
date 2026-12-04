@@ -221,9 +221,18 @@ function warSignature(game) {
 const born = new Map(); // iso -> country, like the entries of `countries`
 let bornGame = null;
 let bornBorders = null;
-/** Where a taken region lies: a disc on the side facing whoever took it, in map pixels. */
-function regionDisc(victim, taker, f) {
+const DIR_ANGLE = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
+/** A unit step on the map toward a compass point (x east, y down). */
+const dirVec = (dir) => { const a = (DIR_ANGLE[dir] * Math.PI) / 180; return [Math.sin(a), -Math.cos(a)]; };
+/** Where a taken region lies: a disc on the side that was chosen, or else facing whoever took it, in map pixels. */
+function regionDisc(victim, taker, f, dir = null) {
   const [vx, vy] = projection(geoCentroid(victim.feature));
+  if (dir && DIR_ANGLE[dir] !== undefined) {
+    const areaPx = mapPath.area(victim.feature);
+    const [ux, uy] = dirVec(dir);
+    const reach = Math.sqrt(areaPx / Math.PI) * 0.8;
+    return { cx: vx + ux * reach, cy: vy + uy * reach, r: Math.sqrt((f * areaPx) / Math.PI) * 1.4 };
+  }
   const [tx, ty] = taker ? projection(geoCentroid(taker.feature)) : [vx, vy];
   if (Math.abs(tx - vx) > TEX_W / 2) return null;
   const areaPx = mapPath.area(victim.feature);
@@ -262,7 +271,7 @@ function makeBorn(game, ch) {
   const n = game.diplomacy.nations[ch.newIso];
   const victim = byIso.get(ch.iso);
   if (!n || !victim) return;
-  const disc = regionDisc(victim, byIso.get(ch.by), ch.f);
+  const disc = regionDisc(victim, byIso.get(ch.by), ch.f, ch.dir);
   let coords = [];
   if (disc) {
     const [lon, lat] = projection.invert([disc.cx, disc.cy]);
@@ -322,6 +331,12 @@ function claimOf(w, player) {
   const D = w.defender === 'player' ? me : w.defender;
   const victim = byIso.get(D);
   if (!victim) return null;
+  // A chosen region: grow from that side of the country toward its full size.
+  if (w.region?.dir) {
+    const full = regionDisc(victim, null, w.region.f, w.region.dir);
+    const k = Math.max(0.2, w.progress / 100);
+    return { victim: D, cx: full.cx, cy: full.cy, r: full.r * Math.sqrt(k) };
+  }
   const f = Math.max(0.04, (w.progress / 100) * max);
   const taker = byIso.get(A);
   const [vx, vy] = projection(victim.anchor);
@@ -361,7 +376,7 @@ function drawWarLayer(game, player) {
       continue;
     }
     // A taken region: a disc of the right size, on the side facing the conqueror, clipped to the victim.
-    const disc = regionDisc(victim, byIso.get(ch.by), ch.f);
+    const disc = regionDisc(victim, byIso.get(ch.by), ch.f, ch.dir);
     if (!disc) continue;
     const { cx, cy, r } = disc;
     mapCtx.save();

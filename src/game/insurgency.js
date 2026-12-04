@@ -109,11 +109,11 @@ export const InsurgencyMethods = {
   },
 
   /** Called when you annex a country or take part of one. */
-  occupy({ kind, nation, pop, gdp, share }) {
+  occupy({ kind, nation, pop, gdp, share, dir = null, region = null }) {
     const hostility = clamp(-nation.relation / 100, 0, 1);
     const o = {
-      id: this.occSeq++, iso: nation.iso, name: kind === 'annex' ? nation.name : `${nation.name} (occupied region)`,
-      kind, since: this.month, pop, gdp, share,
+      id: this.occSeq++, iso: nation.iso, name: kind === 'annex' ? nation.name : region ? `${region[0].toUpperCase()}${region.slice(1)} (occupied, from ${nation.name})` : `${nation.name} (occupied region)`,
+      kind, since: this.month, pop, gdp, share, dir, region,
       unrest: clamp((kind === 'annex' ? 0.75 : 0.5) + hostility * 0.25 + (nation.doctrine === 'territorial' ? 0.15 : 0), 0.2, 1),
       approach: 'garrison', killed: 0, civilians: 0, autonomy: false,
       nation: kind === 'annex' ? nation : null, // kept so the country can come back if it breaks free
@@ -459,6 +459,8 @@ export const InsurgencyMethods = {
   splitCentre(o) {
     const d = this.diplomacy;
     const pc = d.centre(o.iso) || [0, 0];
+    // The side you chose to take.
+    if (o.dir) { const a = ({ N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 })[o.dir] * Math.PI / 180; return [pc[0] + 3 * Math.sin(a), pc[1] + 3 * Math.cos(a)]; }
     const mc = d.home;
     let dl = mc[0] - pc[0];
     if (dl > 180) dl -= 360; else if (dl < -180) dl += 360;
@@ -662,7 +664,7 @@ export const InsurgencyMethods = {
     if (parent) { d.nudge(o.iso, -10); parent.base0 -= 10; d.refreshBases(); }
     // On the map: the region you held is now this country.
     const f = o.share || Math.min(0.5, o.pop / Math.max(1, (parent?.stats.population || 0) + o.pop));
-    this.mapChanges.push({ type: 'split', iso: o.iso, by: me, f, newIso: iso, name });
+    this.mapChanges.push({ type: 'split', iso: o.iso, by: me, f, newIso: iso, name, dir: o.dir || null });
     this.fx.push({ type: 'pulse', iso, color: '#5ad0ff' });
     o.newIso = iso;
     return n;
