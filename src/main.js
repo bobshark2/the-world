@@ -4,11 +4,14 @@ import { geoEquirectangular, geoPath, geoContains, geoBounds, geoArea, geoCentro
 import { feature, mesh, neighbors } from 'topojson-client';
 import world from 'world-atlas/countries-50m.json';
 import { describe } from './countryInfo.js';
+import STATS from './data/countryStats.json';
+import { Economy, snapshot, TAXES, MAX_RATE } from './economy.js';
 
 const EARTH_KM = 6371;
 const OCEAN = '#16324f';
 const PALETTE = ['#e9c46a', '#a7c957', '#f4a261', '#8ecae6', '#e5989b', '#b5a8d6', '#c9ada7', '#90be6d'];
 const SELECTED_FILL = '#ff4d8d';
+const PLAYER_FILL = '#ffbe0b';
 
 // ---------- Geometry helpers ----------
 const DEG = Math.PI / 180;
@@ -81,7 +84,8 @@ const countries = feature(world, countriesObj).features.map((f, index) => {
   const area = geoArea(f);
   const bounds = geoBounds(f); // [[west, south], [east, north]]; west > east when crossing 180°
   const anchor = geoCentroid(largestPolygon(f));
-  return { index, feature: f, name, status, area, bounds, anchor };
+  const stats = STATS[f.properties.name];
+  return { index, feature: f, name, status, area, bounds, anchor, stats, playable: stats.population > 0 };
 });
 
 // Color the map so neighbouring countries never share a color.
@@ -157,12 +161,13 @@ mapCanvas.height = TEX_H;
 const mapCtx = mapCanvas.getContext('2d');
 const mapPath = geoPath(projection, mapCtx);
 
-function redrawMap(selected) {
+function redrawMap(player, selected) {
   mapCtx.drawImage(baseCanvas, 0, 0);
-  if (selected) {
+  for (const [c, color] of [[player, PLAYER_FILL], [selected, SELECTED_FILL]]) {
+    if (!c) continue;
     mapCtx.beginPath();
-    mapPath(selected.feature);
-    mapCtx.fillStyle = SELECTED_FILL;
+    mapPath(c.feature);
+    mapCtx.fillStyle = color;
     mapCtx.fill();
   }
   mapTexture.needsUpdate = true;
@@ -171,7 +176,7 @@ function redrawMap(selected) {
 const mapTexture = new THREE.CanvasTexture(mapCanvas);
 mapTexture.colorSpace = THREE.SRGBColorSpace;
 mapTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-redrawMap(null);
+redrawMap(null, null);
 
 const earth = new THREE.Mesh(
   new THREE.SphereGeometry(1, 192, 128),
@@ -202,7 +207,11 @@ const selectOutline = new THREE.LineSegments(
   new THREE.BufferGeometry(),
   new THREE.LineBasicMaterial({ color: 0xffffff }),
 );
-scene.add(hoverOutline, selectOutline);
+const playerOutline = new THREE.LineSegments(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: 0xffe08a }),
+);
+scene.add(hoverOutline, selectOutline, playerOutline);
 
 function setOutline(line, country) {
   line.geometry.dispose();
@@ -291,16 +300,49 @@ function pickCountry(clientX, clientY) {
 
 // ---------- UI ----------
 const canvasEl = renderer.domElement;
-const tooltip = document.getElementById('tooltip');
-const pin = document.getElementById('pin');
-const info = document.getElementById('info');
-const infoName = document.getElementById('info-name');
-const infoStatus = document.getElementById('info-status');
-const infoArea = document.getElementById('info-area');
+const $ = (id) => document.getElementById(id);
+const tooltip = $('tooltip');
+const pin = $('pin');
+const info = $('info');
+const startBanner = $('start');
+const hud = $('hud');
+const dashboard = $('dashboard');
 
+// ---- Number formatting ----
+function compact(n, digits = 1) {
+  const a = Math.abs(n);
+  const sign = n < 0 ? '−' : '';
+  if (a >= 1e12) return `${sign}${(a / 1e12).toFixed(digits + 1)}T`;
+  if (a >= 1e9) return `${sign}${(a / 1e9).toFixed(digits)}B`;
+  if (a >= 1e6) return `${sign}${(a / 1e6).toFixed(digits)}M`;
+  if (a >= 1e4) return `${sign}${(a / 1e3).toFixed(0)}K`;
+  return `${sign}${Math.round(a).toLocaleString()}`;
+}
+const money = (n, digits) => (n < 0 ? `−$${compact(-n, digits)}` : `$${compact(n, digits)}`);
+const pct = (n, d = 1) => `${n.toFixed(d)}%`;
+const fmtDate = (d) => d.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+function delta(now, start, { goodWhenUp = true, unit = '' } = {}) {
+  if (!start) return '';
+  const diff = unit === 'pp' ? now - start : ((now - start) / Math.abs(start)) * 100;
+  if (Math.abs(diff) < 0.05) return '';
+  const good = diff > 0 === goodWhenUp;
+  const txt = unit === 'pp' ? `${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)} pts` : `${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)}%`;
+  return `<span class="delta ${good ? 'good' : 'bad'}">${txt}</span>`;
+}
+
+const row = (label, value, extra = '') => `<div class="row"><span>${label}</span><span>${value}${extra}</span></div>`;
+
+// ---- Game state ----
+let phase = 'choose'; // 'choose' | 'play'
+let player = null; // country being governed
+let economy = null;
 let hovered = null;
 let selected = null;
 let selectedAnchor = null;
+let speed = 1; // 0 = paused
+let monthClock = 0;
+const SECONDS_PER_MONTH = 2;
 
 function setHovered(c) {
   if (c === hovered) return;
@@ -309,35 +351,157 @@ function setHovered(c) {
   canvasEl.classList.toggle('over-country', !!c);
 }
 
+/** Stats panel for any country. The player's country shows live numbers. */
+function renderInfo() {
+  const c = selected;
+  if (!c) { info.hidden = true; return; }
+  const live = c === player && economy;
+  const s = live
+    ? { population: economy.population, unemployment: economy.unemployment, employed: economy.employed, laborForce: economy.laborForce, gdp: economy.gdp, rates: economy.rates, income: economy.income }
+    : snapshot(c.stats);
+  const km2 = c.area * EARTH_KM * EARTH_KM;
+
+  let html = `
+    <div class="title">${c.name}</div>
+    <div class="status">${c === player ? 'Your country' : c.status}${c.stats.region ? ` · ${c.stats.subregion || c.stats.region}` : ''}</div>`;
+
+  if (!c.playable) {
+    html += `<div class="note">No permanent population.</div>`;
+    html += row('Area', `${Math.round(km2).toLocaleString()} km²`);
+  } else {
+    html += `<div class="section">People</div>`;
+    html += row('Population', compact(s.population, 2));
+    html += row('Employment rate', pct(100 - s.unemployment));
+    html += row('Unemployment', pct(s.unemployment));
+    html += row('Employed people', compact(s.employed, 2));
+    html += `<div class="section">Economy</div>`;
+    html += row('GDP', money(s.gdp, 2));
+    html += row('GDP per person', money(s.gdp / s.population, 1));
+    html += row('Area', `${Math.round(km2).toLocaleString()} km²`);
+    html += `<div class="section">Taxes (effective rates)</div>`;
+    for (const t of TAXES) html += row(t.label, `${pct(s.rates[t.key])} · ${money(s.income.byTax[t.key])}/yr`);
+    html += row('<b>Tax income</b>', `<b>${money(s.income.total, 2)}/yr</b>`);
+    if (c.stats.estimated) html += `<div class="note">Some figures are estimates where data was missing.</div>`;
+  }
+
+  if (phase === 'choose') {
+    html += c.playable
+      ? `<button class="play" id="play-btn">▶ Play as ${c.name}</button>`
+      : `<button class="play" disabled>Can't play here (no population)</button>`;
+  }
+  $('info-body').innerHTML = html;
+  $('play-btn')?.addEventListener('click', () => startGame(c));
+  info.hidden = false;
+}
+
 function select(c) {
   if (c === selected) return;
   selected = c;
-  redrawMap(c);
+  redrawMap(player, c === player ? null : c);
   setOutline(selectOutline, c);
   setOutline(hoverOutline, hovered && hovered !== c ? hovered : null);
-
-  if (!c) {
-    info.hidden = true;
+  if (c) {
+    pin.textContent = c.name;
+    pin.classList.toggle('mine', c === player);
+    selectedAnchor = lonLatToVec3(c.anchor[0], c.anchor[1], 1.0012);
+  } else {
     pin.hidden = true;
     selectedAnchor = null;
-    return;
   }
-  infoName.textContent = c.name;
-  infoStatus.textContent = c.status;
-  const km2 = c.area * EARTH_KM * EARTH_KM;
-  infoArea.textContent = `Approx. area: ${km2 < 1000 ? Math.round(km2) : Math.round(km2).toLocaleString()} km²`;
-  info.hidden = false;
-  pin.textContent = c.name;
-  selectedAnchor = lonLatToVec3(c.anchor[0], c.anchor[1], 1.0012);
+  renderInfo();
 }
 
-document.getElementById('info-close').addEventListener('click', () => select(null));
+$('info-close').addEventListener('click', () => select(null));
 
+// ---- Starting the game ----
+let flight = null;
+function flyTo(c, distance = 2.4, duration = 1.6) {
+  const from = camera.position.clone();
+  const to = lonLatToVec3(c.anchor[0], c.anchor[1] - 8, distance);
+  flight = { from, to, t: 0, duration };
+}
+
+function startGame(c) {
+  phase = 'play';
+  player = c;
+  economy = new Economy(c.stats);
+  startBanner.hidden = true;
+  hud.hidden = false;
+  dashboard.hidden = false;
+  setOutline(playerOutline, c);
+  buildDashboard();
+  select(null);
+  redrawMap(player, null);
+  flyTo(c);
+  setSpeed(1);
+}
+
+// ---- Dashboard (your country) ----
+function buildDashboard() {
+  $('dash-name').textContent = player.name;
+  const sliders = $('dash-taxes');
+  sliders.innerHTML = '';
+  for (const t of TAXES) {
+    const el = document.createElement('div');
+    el.className = 'tax';
+    el.innerHTML = `
+      <div class="tax-head"><span>${t.label}</span><span class="tax-rate" id="rate-${t.key}"></span></div>
+      <input type="range" min="0" max="${MAX_RATE}" step="0.5" value="${economy.rates[t.key]}" id="slider-${t.key}" />
+      <div class="tax-income" id="income-${t.key}"></div>`;
+    sliders.appendChild(el);
+    el.querySelector('input').addEventListener('input', (e) => {
+      economy.setRate(t.key, +e.target.value);
+      updateDashboard();
+    });
+  }
+  updateDashboard();
+}
+
+function updateDashboard() {
+  const e = economy;
+  const st = e.start;
+  const inc = e.income;
+  $('hud-date').textContent = fmtDate(e.date);
+  $('dash-stats').innerHTML = [
+    row('Population', compact(e.population, 2), delta(e.population, st.population)),
+    row('Employment rate', pct(e.employmentRate), delta(e.employmentRate, 100 - st.unemployment, { unit: 'pp' })),
+    row('Unemployment', pct(e.unemployment), delta(e.unemployment, st.unemployment, { unit: 'pp', goodWhenUp: false })),
+    row('Employed people', compact(e.employed, 2)),
+    row('GDP', money(e.gdp, 2), delta(e.gdp, st.gdp)),
+    row('Approval', pct(e.approval, 0), delta(e.approval, 55, { unit: 'pp' })),
+  ].join('');
+  for (const t of TAXES) {
+    $(`rate-${t.key}`).innerHTML = `${pct(e.rates[t.key])}${delta(e.rates[t.key], st.rates[t.key], { unit: 'pp', goodWhenUp: false })}`;
+    $(`income-${t.key}`).textContent = `${money(inc.byTax[t.key])} per year`;
+  }
+  const balance = inc.total - e.spending;
+  $('dash-budget').innerHTML = [
+    row('<b>Tax income</b>', `<b>${money(inc.total, 2)}/yr</b>`, delta(inc.total, st.income.total)),
+    row('Government spending', `${money(e.spending, 2)}/yr`),
+    row('Budget balance', `<span class="${balance >= 0 ? 'good' : 'bad'}">${money(balance, 2)}/yr</span>`),
+    row('Treasury', `<span class="${e.treasury >= 0 ? 'good' : 'bad'}">${money(e.treasury, 2)}</span>`),
+  ].join('');
+  if (selected === player) renderInfo();
+}
+
+function setSpeed(s) {
+  speed = s;
+  for (const b of hud.querySelectorAll('[data-speed]')) b.classList.toggle('active', +b.dataset.speed === s);
+}
+for (const b of hud.querySelectorAll('[data-speed]')) b.addEventListener('click', () => setSpeed(+b.dataset.speed));
+$('hud-home').addEventListener('click', () => player && flyTo(player, camera.position.length()));
+window.addEventListener('keydown', (e) => {
+  if (phase !== 'play' || e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); setSpeed(speed ? 0 : 1); }
+});
+
+// ---- Pointer handling ----
 // Click vs drag: only treat it as a click if the pointer barely moved.
 let downPos = null;
 canvasEl.addEventListener('pointerdown', (e) => {
   downPos = { x: e.clientX, y: e.clientY };
   canvasEl.classList.add('dragging');
+  flight = null;
 });
 window.addEventListener('pointerup', (e) => {
   canvasEl.classList.remove('dragging');
@@ -388,10 +552,29 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+const clock = new THREE.Clock();
 let lastPointer = null;
 let lastCamPos = new THREE.Vector3();
 function animate() {
   requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.1);
+
+  if (flight) {
+    flight.t = Math.min(1, flight.t + dt / flight.duration);
+    const k = flight.t < 0.5 ? 2 * flight.t * flight.t : 1 - (-2 * flight.t + 2) ** 2 / 2; // ease in-out
+    const len = THREE.MathUtils.lerp(flight.from.length(), flight.to.length(), k);
+    camera.position.copy(flight.from).normalize().lerp(flight.to.clone().normalize(), k).setLength(len);
+    if (flight.t >= 1) flight = null;
+  }
+
+  if (phase === 'play' && speed > 0) {
+    monthClock += (dt * speed) / SECONDS_PER_MONTH;
+    while (monthClock >= 1) {
+      monthClock -= 1;
+      economy.step();
+      updateDashboard();
+    }
+  }
 
   // Slower rotation when zoomed in, so the globe stays controllable up close.
   const altitude = camera.position.length() - 1;
@@ -408,8 +591,8 @@ function animate() {
   renderer.render(scene, camera);
 }
 
-document.getElementById('loading').remove();
+$('loading').remove();
 animate();
 
 // Exposed for debugging in the browser console.
-window.__world = { countries, select, camera, controls };
+window.__world = { countries, select, startGame, camera, controls, get economy() { return economy; } };

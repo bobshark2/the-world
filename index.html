@@ -14,15 +14,40 @@
   <div id="tooltip" hidden></div>
   <div id="pin" hidden></div>
 
-  <aside id="info" hidden>
-    <button id="info-close" aria-label="Deselect">×</button>
-    <div id="info-name"></div>
-    <div id="info-status"></div>
-    <div id="info-area"></div>
+  <div id="start">
+    <h1>Choose your country</h1>
+    <p>Click any country on the globe, then press <b>Play</b>.</p>
+  </div>
+
+  <div id="hud" hidden>
+    <button id="hud-home" title="Fly to your country">⌂</button>
+    <span id="hud-date"></span>
+    <div class="speeds">
+      <button data-speed="0" title="Pause (Space)">❚❚</button>
+      <button data-speed="1" title="Play">▶</button>
+      <button data-speed="3" title="Fast">▶▶</button>
+      <button data-speed="8" title="Fastest">▶▶▶</button>
+    </div>
+  </div>
+
+  <aside id="info" class="panel" hidden>
+    <button id="info-close" aria-label="Close">×</button>
+    <div id="info-body"></div>
+  </aside>
+
+  <aside id="dashboard" class="panel" hidden>
+    <div class="title" id="dash-name"></div>
+    <div class="status">Your country</div>
+    <div class="section">Overview</div>
+    <div id="dash-stats"></div>
+    <div class="section">Tax rates</div>
+    <div id="dash-taxes"></div>
+    <div class="section">Budget</div>
+    <div id="dash-budget"></div>
   </aside>
 
   <footer id="help">
-    Drag to rotate · Scroll to zoom · Click a country to see its name
+    Drag to rotate · Scroll to zoom · Click a country to see its stats · Space to pause
   </footer>
 
   <script type="module" src="/src/main.js"></script>

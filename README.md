@@ -2,10 +2,31 @@
 
 An interactive 3D globe showing every country in the world.
 
-- **Drag** to rotate the Earth
-- **Scroll** to zoom in and out
-- **Hover** over a country to see its name
-- **Click** a country to select it: it is highlighted, a label is pinned to it, and a panel shows its name, status (sovereign country, territory, disputed…) and approximate area. Click the ocean or × to deselect.
+## How to play
+
+1. **Choose your country:** click any country on the globe to see its stats, then press **Play**.
+2. **Govern it:** the dashboard on the right shows your country's population, employment rate, GDP,
+   approval and budget. Drag the sliders to change the **income, corporate, sales (VAT) and payroll tax**
+   rates and see how much **tax income** each one brings in.
+3. **Watch time pass:** one month passes every 2 seconds. Use the buttons at the top right to pause
+   (or press Space) and to speed up. Higher taxes bring in more money, but they slowly push up
+   unemployment, slow the economy, lower your approval and drive people away. Lower taxes do the opposite
+   but grow the deficit.
+
+You can click any other country at any time to see its stats.
+
+Controls: **drag** to rotate, **scroll** to zoom.
+
+## Data
+
+Starting figures are real (World Bank World Development Indicators, latest year available, mostly 2025):
+population, GDP, labor force, unemployment and central-government tax revenue as % of GDP.
+Starting tax rates are *effective* rates calibrated so the model's tax income matches that real tax revenue.
+Where a figure was missing (for example tax revenue for some countries, or places the World Bank doesn't cover,
+like Taiwan), it's filled with the median for its sub-region or a published estimate, and the panel says so.
+After you press Play the simulation is a simple game model, not a forecast.
+
+`scripts/build-data.mjs` rebuilds `src/data/countryStats.json` from the CSV files listed at the top of the script.
 
 Built with [Three.js](https://threejs.org/), [d3-geo](https://d3js.org/d3-geo) and Natural Earth borders from [world-atlas](https://github.com/topojson/world-atlas) (1:50m scale, 241 countries and territories).
 
