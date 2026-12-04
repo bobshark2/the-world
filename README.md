@@ -92,6 +92,16 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 - **What you can do (Economy tab):** buy up or sell your currency, peg it to the dollar or the euro (with enough reserves), devalue a peg, let it float, or leave the euro. One move a month. **Capital controls** are a new policy in the Policy tab.
 - Money in the game is still shown in 2026 US dollars at January 2026 exchange rates; the Country tab also shows GDP at today's exchange rate.
 
+## Trade and diplomacy
+
+- **Two kinds of world** (chosen at the start): **Realism**, where relations, blocs (EU, NATO, USMCA, ASEAN, Mercosur, the Gulf states, the Eurasian union, CPTPP, RCEP, the African free trade area, BRICS and more), trade deals and sanctions start as they were in early 2026; and **Equal**, where everyone starts neutral with no blocs, deals or sanctions.
+- **Relations** run from −100 (hostile) to +100 (allied). Each country has a leader with a real title (President, Prime Minister, Chancellor, King, Emir...) and a made-up name. Press 🗺 (or use the World tab) to colour the globe by relations.
+- **Trade partners** follow a gravity model: bigger and closer economies trade more with you, blocs and deals boost trade, tariffs and sanctions cut it. More trade lifts output a little, more so for open economies.
+- **Tariffs:** a general tariff policy (Policy tab), plus tariffs aimed at one country. Tariffs raise money and shelter factories and farms, but make imports dearer and annoy partners, who may hit back. Members of a customs union (such as the EU) can't set their own tariffs or sign their own deals: the bloc does it for them, and a deal with one member of a bloc is a deal with all of it.
+- **What you can do** (click any country during a game): state visits, aid for poorer countries, condemning them, expelling their ambassador, proposing a trade deal (they decide, then your legislature votes to ratify it), cancelling one, raising or cutting tariffs on them, sanctions and lifting them. Most cost political capital. Once a year you can host a summit.
+- **World events:** trade wars, embargoes, refugees, aid requests, allies asking you to join sanctions, summit invitations, foreign leaders asking to visit, and new leaders elsewhere.
+- Data: country positions and neighbours (`scripts/build-geo.mjs` → `src/data/geo.json`, from Natural Earth via world-atlas); blocs, deals, sanctions and rivalries are summarised in `src/game/worldData.js`.
+
 ## Real parties
 
 The United States, Canada, the United Kingdom, France, Germany and Japan use their real political parties instead

@@ -7,6 +7,7 @@ import { describe } from './countryInfo.js';
 import STATS from './data/countryStats.json';
 import { snapshot, TAXES } from './economy.js';
 import * as GameUI from './game/ui.js';
+import { relationColor } from './game/diplomacy.js';
 import { initMobile, isPhone, TOUCH } from './mobile.js';
 
 initMobile();
@@ -171,8 +172,24 @@ mapCanvas.height = TEX_H;
 const mapCtx = mapCanvas.getContext('2d');
 const mapPath = geoPath(projection, mapCtx);
 
+let mapMode = 'normal'; // 'normal' | 'relations'
+let mapMonth = -1;
+
 function redrawMap(player, selected) {
   mapCtx.drawImage(baseCanvas, 0, 0);
+  const game = GameUI.getGame();
+  if (mapMode === 'relations' && game) {
+    const nations = game.diplomacy.nations;
+    for (const c of countries) {
+      const n = nations[c.stats?.iso3];
+      if (!n || c === player) continue;
+      mapCtx.beginPath();
+      mapPath(c.feature);
+      mapCtx.fillStyle = relationColor(n.relation);
+      mapCtx.fill();
+    }
+    mapMonth = game.month;
+  }
   for (const [c, color] of [[player, PLAYER_FILL], [selected, SELECTED_FILL]]) {
     if (!c) continue;
     mapCtx.beginPath();
@@ -343,6 +360,9 @@ function renderInfo() {
     <div class="title">${c.name}</div>
     <div class="status">${c === player ? 'Your country' : c.status}${c.stats.region ? ` · ${c.stats.subregion || c.stats.region}` : ''}</div>`;
 
+  const iso = c.stats?.iso3;
+  if (phase === 'play' && c !== player && game?.diplomacy.nations[iso]) html += GameUI.diplomacyHtml(iso);
+
   if (!c.playable) {
     html += `<div class="note">No permanent population.</div>`;
     html += row('Area', `${Math.round(km2).toLocaleString()} km²`);
@@ -369,6 +389,7 @@ function renderInfo() {
   }
   $('info-body').innerHTML = html;
   $('play-btn')?.addEventListener('click', () => GameUI.showSetup(c, (party) => beginGame(c, party)));
+  if (phase === 'play' && c !== player && iso) GameUI.bindDiplomacy($('info-body'), iso, renderInfo);
   info.hidden = false;
 }
 
@@ -387,6 +408,8 @@ function select(c) {
     selectedAnchor = null;
   }
   renderInfo();
+  info.scrollTop = 0;
+  $('info-body').scrollTop = 0;
 }
 
 $('info-close').addEventListener('click', () => select(null));
@@ -409,12 +432,19 @@ function beginGame(c, party) {
   redrawMap(player, null);
   flyTo(c);
   GameUI.startGame(c, party, {
-    onUpdate: () => { if (selected === player) renderInfo(); },
+    onUpdate: ({ monthly } = {}) => {
+      if (selected && (selected === player || monthly)) renderInfo();
+      if (mapMode === 'relations' && GameUI.getGame()?.month !== mapMonth) redrawMap(player, selected === player ? null : selected);
+    },
+    getMapMode: () => mapMode,
+    setMapMode: (m) => { mapMode = m; $('map-legend').hidden = m !== 'relations'; redrawMap(player, selected === player ? null : selected); },
+    selectIso: (iso) => { const c = countries.find((x) => x.stats?.iso3 === iso); if (c) { select(c); flyTo(c, camera.position.length()); } },
   });
 }
 
 GameUI.bindHud();
 $('hud-home').addEventListener('click', () => player && flyTo(player, camera.position.length()));
+$('hud-map').addEventListener('click', () => GameUI.toggleMap());
 
 // ---- Pointer handling ----
 // Click vs drag: only treat it as a click if the pointer barely moved.

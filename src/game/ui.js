@@ -10,12 +10,13 @@ import { GROUPS } from './society.js';
 import { FREQUENCY } from './events.js';
 import { SECTORS } from './sectors.js';
 import { ANCHORS } from './currency.js';
+import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, relationLabel, relationColor } from './diplomacy.js';
 import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
 const SECONDS_PER_MONTH = 2;
 
-export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent', events: 'normal', cycles: true };
+export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent', events: 'normal', cycles: true, world: 'realism' };
 
 let game = null;
 let speed = 1;
@@ -63,6 +64,7 @@ export function showSetup(country, onStart) {
           </button>`).join('')}
       </div>
       ${modeSetting(true)}
+      ${worldSetting(true)}
       ${bankSetting(true)}
       ${eventSetting()}
       ${cycleSetting(true)}
@@ -77,6 +79,7 @@ export function showSetup(country, onStart) {
     root.querySelector('input[name="cycles"]')?.addEventListener('change', (ev) => { settings.cycles = ev.target.checked; });
     root.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener('change', () => { settings.mode = r.value; render(); }));
     root.querySelectorAll('input[name="bank"]').forEach((r) => r.addEventListener('change', () => { settings.bank = r.value; render(); }));
+    root.querySelectorAll('input[name="world"]').forEach((r) => r.addEventListener('change', () => { settings.world = r.value; render(); }));
     root.querySelector('[data-act="cancel"]').addEventListener('click', () => {
       closeModal();
       if (game) setPartySystem(game.country.stats.iso3); // back to the parties of the game in progress
@@ -96,6 +99,19 @@ function modeSetting(editable) {
       <div class="setting-label">Game mode</div>
       ${Object.entries(MODE_OPTIONS).map(([k, o]) => `
         <label class="radio"><input type="radio" name="mode" value="${k}" ${settings.mode === k ? 'checked' : ''}/> <b>${o.label}</b> <span class="muted small">${o.blurb}</span></label>`).join('')}
+    </div>`;
+}
+
+function worldSetting(editable) {
+  if (!editable) {
+    const m = WORLD_MODES[game.diplomacy.mode];
+    return `<div class="setting"><div class="setting-label">World: ${m.label}</div><div class="muted small">${m.blurb} (Chosen when the game starts.)</div></div>`;
+  }
+  return `
+    <div class="setting">
+      <div class="setting-label">World</div>
+      ${Object.entries(WORLD_MODES).map(([k, o]) => `
+        <label class="radio"><input type="radio" name="world" value="${k}" ${settings.world === k ? 'checked' : ''}/> <b>${o.label}</b> <span class="muted small">${o.blurb}</span></label>`).join('')}
     </div>`;
 }
 
@@ -162,6 +178,7 @@ function showSettings() {
   const root = modal(`
     <h2>Settings</h2>
     ${modeSetting(false)}
+    ${worldSetting(false)}
     ${bankSetting(false)}
     ${cycleSetting(false)}
     ${eventSetting()}
@@ -188,6 +205,11 @@ export function startGame(country, party, h) {
 }
 
 export function getGame() { return game; }
+export function toggleMap() {
+  hooks.setMapMode?.(hooks.getMapMode?.() === 'relations' ? 'normal' : 'relations');
+  $('hud-map').classList.toggle('active', hooks.getMapMode?.() === 'relations');
+  render();
+}
 
 // ---------- Clock ----------
 export function tick(dt) {
@@ -237,7 +259,8 @@ function render({ monthly = false } = {}) {
   if (tab === 'budget') renderBudget();
   if (tab === 'policy') renderPolicy(monthly);
   if (tab === 'legislature') renderLegislature();
-  hooks.onUpdate?.();
+  if (tab === 'world') renderWorld();
+  hooks.onUpdate?.({ monthly });
 }
 
 function renderHud() {
@@ -479,6 +502,120 @@ function confirmCurrency(a) {
   });
 }
 
+// ---- World tab ----
+const relSpan = (v) => `<span style="color:${relationColor(v)}">${relationLabel(v)} (${v >= 0 ? '+' : ''}${Math.round(v)})</span>`;
+
+function tradeStatus(d, n) {
+  const bits = [];
+  if (d.sharesBloc(n.iso, ['customs'])) bits.push(`<span class="good">${d.customsUnion?.short ?? 'Customs union'}</span>`);
+  else if (d.sharesBloc(n.iso)) bits.push('<span class="good">Free trade (bloc)</span>');
+  else if (n.deal) bits.push('<span class="good">Trade deal</span>');
+  if (n.sanctioned) bits.push('<span class="bad">You sanction them</span>');
+  if (n.sanctionsUs) bits.push('<span class="bad">They sanction you</span>');
+  if (n.tariff) bits.push(`<span class="warn">Your tariffs ${TARGETED_LABELS[n.tariff]}</span>`);
+  if (n.theirTariff) bits.push(`<span class="bad">Their tariffs ${TARGETED_LABELS[n.theirTariff]}</span>`);
+  return bits.join(' · ') || '<span class="muted">Normal trade</span>';
+}
+
+function nationRows(list, d, withShare = true) {
+  return `<table class="group-table nations"><thead><tr><th>Country</th>${withShare ? '<th>Trade</th>' : ''}<th>Relations</th></tr></thead><tbody>${list.map((n) => `
+    <tr data-iso="${n.iso}" class="clickable"><td>${esc(n.name)}<div class="muted small">${tradeStatus(d, n)}</div></td>${withShare ? `<td>${pct(n.share * 100)}</td>` : ''}<td>${relSpan(n.relation)}</td></tr>`).join('')}</tbody></table>`;
+}
+
+function renderWorld() {
+  $('dash-body').dataset.tab = 'world';
+  const g = game;
+  const d = g.diplomacy;
+  const e = g.economy;
+  const p = e.policy;
+  const all = Object.values(d.nations);
+  const partners = d.partners(p, 12);
+  const friends = [...all].sort((a, b) => b.relation - a.relation).slice(0, 6);
+  const rivals = [...all].sort((a, b) => a.relation - b.relation).slice(0, 6);
+  const special = all.filter((n) => n.sanctioned || n.sanctionsUs || n.tariff || n.theirTariff);
+  const deals = all.filter((n) => n.deal);
+  const mapOn = hooks.getMapMode?.() === 'relations';
+  const summitWait = 12 - (g.month - d.summitAt);
+  const rev = d.tariffRevenue(e);
+  $('dash-body').innerHTML = `
+    <div class="title">The world</div>
+    <div class="status">${WORLD_MODES[d.mode].label} world · ${all.length} countries</div>
+    <div class="btns"><button class="${mapOn ? 'primary' : 'secondary'}" data-act="map">🗺 ${mapOn ? 'Hide' : 'Show'} relations map</button>
+      <button class="secondary" data-act="summit" ${g.capital >= DIPLO_COSTS.summit && summitWait <= 0 ? '' : 'disabled'} title="Invite neighbours and partners. Once a year.">🏛 Host a summit (⚡${DIPLO_COSTS.summit})</button></div>
+    <div class="muted small">${summitWait > 0 ? `Next summit possible in ${summitWait} months. ` : ''}Tap a country on the globe, or in a list below, to see your relations and act.</div>
+    <div class="section">Standing</div>
+    ${row('Standing in the world', relSpan(d.standing))}
+    ${row('Trade, compared with 2026', pct(d.tradeVolume(p) * 100, 0))}
+    ${row('Tariffs on imports', `${d.customsUnion ? `${d.customsUnion.short} common tariff: ` : ''}${TARIFF_RATES[p.tariffs ?? 0]}%`)}
+    ${row('Tariff income', `${money(rev)}/yr (${pct((rev / e.gdp) * 100, 2)} of GDP)`)}
+    ${row('Share of imports paying tariffs', pct(d.tariffBase(p) * 100, 0))}
+    <div class="muted small">Trade deals and blocs remove tariffs between members. More trade lifts output a little; tariffs protect factories and farms but make imports dearer.</div>
+    <div class="section">Your blocs</div>
+    ${d.blocs.length ? d.blocs.map((b) => `<div class="bloc"><b>${esc(b.name)}</b> <span class="muted small">${b.members.length} members · ${b.kind}</span><div class="muted small">${esc(b.blurb)}</div></div>`).join('') : '<div class="muted small">Your country belongs to no blocs.</div>'}
+    <div class="section">Main trading partners</div>
+    ${nationRows(partners, d)}
+    <div class="section">Closest friends</div>
+    ${nationRows(friends, d, false)}
+    <div class="section">Biggest rivals</div>
+    ${nationRows(rivals, d, false)}
+    ${special.length ? `<div class="section">Sanctions and tariffs</div>${nationRows(special, d, false)}` : ''}
+    <div class="section">Trade deals (${deals.length})</div>
+    <div class="muted small">${deals.length ? deals.map((n) => esc(n.name)).join(', ') : 'None outside your blocs.'}</div>
+    <div class="section">History</div>
+    <div class="muted small">Standing in the world</div>
+    ${lineChart(g.history, [{ key: 'standing', label: 'Standing', color: '#7bd88f' }], { unit: '' })}
+    <div class="muted small">Trade (2026 = 100)</div>
+    ${lineChart(g.history, [{ key: 'trade', label: 'Trade', color: '#8ecae6' }], { unit: '' })}`;
+  const body = $('dash-body');
+  body.querySelector('[data-act="map"]').addEventListener('click', toggleMap);
+  body.querySelector('[data-act="summit"]').addEventListener('click', () => { const msg = g.hostSummit(); if (msg) toast(msg); render(); });
+  body.querySelectorAll('tr[data-iso]').forEach((tr) => tr.addEventListener('click', () => hooks.selectIso?.(tr.dataset.iso)));
+}
+
+/** Diplomacy section for another country's info panel. */
+export function diplomacyHtml(iso) {
+  if (!game) return '';
+  const d = game.diplomacy;
+  const n = d.nations[iso];
+  if (!n) return '';
+  const leader = d.leader(iso);
+  const blocs = d.blocs.filter((b) => b.members.includes(iso));
+  const theirBlocs = d.blocsOf(iso).filter((b) => !blocs.some((x) => x.id === b.id));
+  const share = d.shareOf(iso, game.economy.policy);
+  const actions = game.nationActions(iso);
+  return `
+    <div class="section">Relations</div>
+    ${row('Leader', `${esc(leader.title)} ${esc(leader.name)}`)}
+    ${row('Relations', relSpan(n.relation))}
+    ${row('Share of your trade', pct(share * 100, share < 0.01 ? 2 : 1))}
+    ${row('Trade', tradeStatus(d, n))}
+    ${blocs.length ? row('Blocs you share', blocs.map((b) => b.short).join(', ')) : ''}
+    ${theirBlocs.length ? row('Their other blocs', theirBlocs.map((b) => b.short).join(', ')) : ''}
+    ${n.pending ? '<div class="muted small">⏳ Waiting for their response to your last move.</div>' : ''}
+    <div class="btns diplo">${actions.map((a) => `<button class="${a.danger ? 'danger' : 'secondary'}" data-diplo="${a.id}" ${a.ok ? '' : 'disabled'} title="${esc(a.why || a.blurb)}">${esc(a.label)}${a.cost ? ` ⚡${a.cost}` : ''}</button>`).join('')}</div>
+    ${actions.some((a) => !a.ok && a.why) ? `<div class="muted small">${[...new Set(actions.filter((a) => !a.ok && a.why).map((a) => a.why))].map(esc).join(' ')}</div>` : ''}`;
+}
+
+export function bindDiplomacy(root, iso, refresh) {
+  root.querySelectorAll('[data-diplo]').forEach((b) => b.addEventListener('click', () => {
+    const a = game.nationActions(iso).find((x) => x.id === b.dataset.diplo);
+    if (!a) return;
+    const prev = speed;
+    setSpeed(0);
+    const m = modal(`<h2>${esc(a.label)}?</h2><p>${esc(a.blurb)}</p>${a.cost ? `<p class="muted small">Costs ⚡${a.cost} political capital (you have ${Math.floor(game.capital)}).</p>` : ''}
+      <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button><button class="${a.danger ? 'danger' : 'primary'}" data-act="yes">${esc(a.label)}</button></div>`);
+    m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+    m.querySelector('[data-act="yes"]').addEventListener('click', () => {
+      closeModal();
+      const msg = game.nationAct(iso, a.id);
+      if (msg && !game.prompts.length) toast(msg);
+      setSpeed(prev);
+      render();
+      refresh?.();
+    });
+  }));
+}
+
 // ---- Budget tab ----
 function renderBudget() {
   const g = game;
@@ -578,6 +715,14 @@ function whipBar(w, total = SEATS, needed = 51) {
 
 function policyControl(p) {
   const cur = game.policy[p.key];
+  const locked = game.lockedPolicy(p.key);
+  if (locked) {
+    return `
+    <div class="policy locked" id="pol-${p.key}">
+      <div class="policy-head"><span>${p.label}</span><span class="policy-val">${formatPolicy(p.key, cur)} 🔒</span></div>
+      <div class="muted small">${esc(locked)}</div>
+    </div>`;
+  }
   const val = draft[p.key] ?? cur;
   const changed = val !== cur;
   let control;

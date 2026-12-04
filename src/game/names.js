@@ -132,6 +132,13 @@ export function makeNameGenerator(stats, rand = Math.random) {
       const name = pool.familyFirst ? `${l} ${f}` : `${f} ${l}`;
       if (!used.has(name)) { used.add(name); return name; }
     }
+    // Pool nearly used up: add a middle initial.
+    for (let tries = 0; tries < 500; tries++) {
+      const f = pool.first[Math.floor(rand() * pool.first.length)];
+      const l = pool.last[Math.floor(rand() * pool.last.length)];
+      const name = `${f} ${'ABCDEFGHJKLMNPRSTW'[Math.floor(rand() * 18)]}. ${l}`;
+      if (!used.has(name)) { used.add(name); return name; }
+    }
     return `${pool.first[0]} ${pool.last[0]} ${used.size}`;
   };
 }

@@ -6,8 +6,11 @@ import { PARTIES, PARTY, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, partyIdeals, pol
 import { Bank, STANCES, GOVERNOR_TERM } from './bank.js';
 import { makeNameGenerator } from './names.js';
 import { money, fxRate } from '../format.js';
+const moneyShort = (n) => money(n);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 import { FREQUENCY, CRASHES, CURRENCY_EVENTS, drawEvent, buildEvent, helpers } from './events.js';
 import { Currency, World, ANCHORS } from './currency.js';
+import { Diplomacy, DIPLO_COSTS, TARGETED_LABELS, relationLabel, countryName } from './diplomacy.js';
 import {
   SEATS, createLegislator, billSupport, makeNoise, tally, whipCount,
   allocateSeats, startingPopularity, electionResult, reseat, petPolicy,
@@ -66,7 +69,8 @@ export class Game {
     currency.initSpread(this.bank.rate, this.world);
     const forced = currency.forcedRate(this.world, { inflation: Math.min(country.stats.inflation, 80) }, 0);
     if (forced !== null) this.bank.rate = Math.round(forced * 4) / 4;
-    this.economy = new Economy(country.stats, this.bank.rate, currency);
+    this.diplomacy = new Diplomacy(country.stats, settings.world || 'realism');
+    this.economy = new Economy(country.stats, this.bank.rate, currency, this.diplomacy);
     this.attackCalmUntil = 6;
     this.plungeCalmUntil = 6;
     this.start = this.economy.start.policy;
@@ -159,8 +163,15 @@ export class Game {
   }
 
   // ---------- Your bills ----------
+  /** Why a policy can't be changed right now (or null). */
+  lockedPolicy(key) {
+    if (key === 'tariffs' && this.diplomacy.customsUnion) return `Set by the ${this.diplomacy.customsUnion.short} for all its members.`;
+    return null;
+  }
+
   introduceBill(changes) {
     if (this.bill || !Object.keys(changes).length) return false;
+    if (Object.keys(changes).some((k) => this.lockedPolicy(k))) return false;
     this.bill = { changes, introduced: this.month, voteAt: this.month + DEBATE_MONTHS, noise: makeNoise(this.members) };
     this.log(`You introduced a bill: ${describeChanges(changes, this.policy).join('; ')}.`);
     return true;
@@ -276,6 +287,7 @@ export class Game {
     let best = null;
     let bestGap = 0;
     for (const key of Object.keys(POLICY)) {
+      if (this.lockedPolicy(key)) continue;
       const gap = (ideals[key] - this.policy[key]) / policyScale(key, this.start);
       if (Math.abs(gap) > Math.abs(bestGap)) { best = key; bestGap = gap; }
     }
@@ -403,7 +415,7 @@ export class Game {
         [`inc_${k}`, (100 * soc.takeHome(k, e)) / soc.takeHome0[k]],
         [`appr_${k}`, e.groupApproval[k]],
       ])),
-      rating: e.rating, stocks: e.stocks, fx: 100 * e.currency.q, reserves: e.currency.reserveMonths(e),
+      rating: e.rating, stocks: e.stocks, fx: 100 * e.currency.q, reserves: e.currency.reserveMonths(e), standing: this.diplomacy.standing, trade: 100 * this.diplomacy.tradeVolume(e.policy),
       ...Object.fromEntries(Object.entries(e.sectors.index).map(([k, v]) => [`sec_${k}`, 100 * v * (e.gdp / e.start.gdp)])),
       price: (100 * soc.price) / soc.price0, rent: (100 * soc.rent) / soc.rent0, ownership: soc.ownership,
     });
@@ -948,6 +960,162 @@ export class Game {
     return msg;
   }
 
+  // ---------- Diplomacy ----------
+  nation(iso) { return this.diplomacy.nations[iso]; }
+
+  /** What you can do with a country right now. */
+  nationActions(iso) {
+    const d = this.diplomacy;
+    const n = d.nations[iso];
+    if (!n) return [];
+    const m = this.month;
+    const cap = (k) => this.capital >= DIPLO_COSTS[k];
+    const cu = d.customsUnion;
+    const tradeLock = cu ? `Your trade policy is set by the ${cu.short}.` : null;
+    const freeTrade = d.freeTrade(n);
+    const theirUnion = d.unionOf(iso);
+    const expelled = m < n.expelledUntil;
+    const perHead = (st) => st.gdp / Math.max(1, st.population);
+    const rich = perHead(n.stats) > Math.min(12000, 0.3 * perHead(this.country.stats));
+    const list = [
+      { id: 'visit', label: 'State visit', cost: DIPLO_COSTS.visit, ok: cap('visit') && n.relation > -50 && !expelled && !n.sanctioned, why: n.relation <= -50 || expelled ? 'They won\'t receive you.' : n.sanctioned ? 'Not while you sanction them.' : null, blurb: 'Meet their leader. Relations improve, less so if you visited recently.' },
+      { id: 'aid', label: `Send aid (${moneyShort(this.aidAmount(iso))})`, cost: 0, ok: !rich && !n.sanctioned && this.economy.gdp > n.gdp * 0.5, why: rich ? 'They don\'t need aid.' : null, blurb: 'Development aid wins friends, more so in poorer countries.' },
+      { id: 'condemn', label: 'Condemn them', cost: DIPLO_COSTS.condemn, ok: cap('condemn'), blurb: 'A public statement against their government. Their friends won\'t like it; voters may, if they are rivals.' },
+      { id: 'expel', label: 'Expel their ambassador', cost: DIPLO_COSTS.expel, ok: cap('expel') && !expelled, blurb: 'A serious snub. Relations fall sharply and they won\'t receive visits for a year.' },
+    ];
+    if (n.deal) list.push({ id: 'cancel', label: 'Cancel the trade deal', cost: DIPLO_COSTS.cancel, ok: cap('cancel') && !tradeLock, why: tradeLock, blurb: 'Tear up the deal. Trade falls and so do relations.' });
+    else if (!freeTrade) list.push({ id: 'deal', label: theirUnion ? `Propose a trade deal with the ${theirUnion.short}` : 'Propose a trade deal', cost: DIPLO_COSTS.deal, ok: cap('deal') && !tradeLock && !n.sanctioned && !n.sanctionsUs && !n.pendingDeal, why: tradeLock, blurb: `Free trade with ${theirUnion ? `all ${theirUnion.members.length} members` : 'them'}. They decide, then the legislature votes. Chance they agree: ${Math.round(d.dealChance(iso) * 100)}%.` });
+    if (!freeTrade) {
+      if (n.tariff < 3) list.push({ id: 'tariffUp', label: n.tariff ? `Raise tariffs on them to ${TARGETED_LABELS[n.tariff + 1]}` : `Put ${TARGETED_LABELS[1]} tariffs on them`, cost: DIPLO_COSTS.tariff, ok: cap('tariff') && !tradeLock, why: tradeLock, blurb: 'Tariffs on their goods only. They may hit back.' });
+      if (n.tariff > 0) list.push({ id: 'tariffDown', label: n.tariff > 1 ? `Cut tariffs on them to ${TARGETED_LABELS[n.tariff - 1]}` : 'Remove tariffs on them', cost: DIPLO_COSTS.tariff, ok: cap('tariff') && !tradeLock, why: tradeLock, blurb: 'They may lift theirs in return.' });
+    }
+    if (n.sanctioned) list.push({ id: 'lift', label: 'Lift sanctions', cost: DIPLO_COSTS.lift, ok: cap('lift'), blurb: 'Trade can resume. They may lift theirs too.' });
+    else list.push({ id: 'sanction', label: 'Impose sanctions', cost: DIPLO_COSTS.sanction, ok: cap('sanction') && !d.sharesBloc(iso, ['customs']), why: d.sharesBloc(iso, ['customs']) ? 'You share a customs union.' : null, blurb: 'Cut off trade and freeze assets. Relations collapse and they will likely respond.', danger: true });
+    return list;
+  }
+
+  aidAmount(iso) {
+    const n = this.nation(iso);
+    return Math.min(0.0001 * this.economy.gdp, 0.01 * n.gdp);
+  }
+
+  nationAct(iso, id) {
+    const a = this.nationActions(iso).find((x) => x.id === id);
+    if (!a || !a.ok) return null;
+    const d = this.diplomacy;
+    const n = d.nations[iso];
+    const e = this.economy;
+    const m = this.month;
+    this.capital -= a.cost;
+    const leader = d.leader(iso);
+    let msg = '';
+    let tone = '';
+    if (id === 'visit') {
+      const gain = (m - n.lastVisit < 12 ? 3 : 8) + (n.relation < 0 ? 2 : 0);
+      d.nudge(iso, gain);
+      n.lastVisit = m;
+      if (n.gdp > e.gdp) e.addScandal(-0.5); // being seen with big powers
+      msg = `You made a state visit to ${n.name} and met ${leader.title} ${leader.name}.`;
+      tone = 'good';
+    } else if (id === 'aid') {
+      const amount = this.aidAmount(iso);
+      e.debt += amount;
+      d.nudge(iso, clamp(4 + (1500 * amount) / n.gdp, 3, 20));
+      msg = `You sent ${moneyShort(amount)} in aid to ${n.name}.`;
+      tone = 'good';
+    } else if (id === 'condemn') {
+      d.nudge(iso, -15);
+      for (const f of d.friendsOf(iso, 40)) d.nudge(f.iso, -4);
+      if (n.base <= -30) e.addScandal(-1); // standing up to a rival plays well at home
+      msg = `You publicly condemned the government of ${n.name}.`;
+    } else if (id === 'expel') {
+      d.nudge(iso, -25);
+      n.expelledUntil = m + 12;
+      msg = `You expelled ${n.name}'s ambassador.`;
+      tone = 'bad';
+    } else if (id === 'deal') {
+      const members = d.group(iso);
+      const who = d.unionOf(iso) ? `the ${d.unionOf(iso).name}` : n.name;
+      if (rand() < d.dealChance(iso)) {
+        const result = this.ratifyDeal(iso);
+        const passed = result.yes > SEATS / 2;
+        this.prompts.push({ type: 'vote', title: passed ? 'Trade deal ratified' : 'Trade deal rejected', passed, result, lines: [`Free trade agreement with ${who}`], needed: 51 });
+        if (passed) {
+          for (const x of members) { d.nations[x].deal = true; d.nudge(x, 8); }
+          msg = `You signed a free trade agreement with ${who}, and the legislature ratified it.`;
+          tone = 'good';
+        } else {
+          for (const x of members) d.nudge(x, -5);
+          msg = `${who[0].toUpperCase()}${who.slice(1)} agreed to a trade deal, but the legislature voted it down ${result.yes}–${result.no}.`;
+          tone = 'bad';
+        }
+      } else {
+        for (const x of members) d.nudge(x, -2);
+        msg = `${who[0].toUpperCase()}${who.slice(1)} turned down your offer of a trade deal.`;
+        tone = 'bad';
+      }
+    } else if (id === 'cancel') {
+      for (const x of d.group(iso)) { if (d.nations[x].deal) { d.nations[x].deal = false; d.nudge(x, -20); } }
+      msg = `You cancelled the trade deal with ${d.unionOf(iso)?.name ?? n.name}.`;
+      tone = 'bad';
+    } else if (id === 'tariffUp' || id === 'tariffDown') {
+      const up = id === 'tariffUp';
+      const level = clamp(n.tariff + (up ? 1 : -1), 0, 3);
+      for (const x of d.group(iso)) {
+        const t = d.nations[x];
+        t.tariff = level;
+        t.pending = { kind: up ? 'tariff' : 'untariff', at: m + 1 + Math.floor(rand() * 2) };
+        if (up) d.nudge(x, -6);
+      }
+      const prev = up ? level - 1 : level + 1;
+      const share = d.group(iso).reduce((a, x) => a + d.shareOf(x, e.policy), 0);
+      e.shocks.push({ size: (([0, 10, 25, 50][level] - [0, 10, 25, 50][prev]) * share * (e.currency?.imports ?? 0.3)) * 0.6, monthsLeft: 12 });
+      msg = level ? `Tariffs on goods from ${d.unionOf(iso)?.name ?? n.name} are now ${TARGETED_LABELS[level]}.` : `You removed the tariffs on goods from ${d.unionOf(iso)?.name ?? n.name}.`;
+    } else if (id === 'sanction') {
+      n.sanctioned = true;
+      n.deal = false;
+      d.nudge(iso, -40);
+      n.pending = { kind: 'sanction', at: m + 1 };
+      for (const f of d.friendsOf(iso, 40)) d.nudge(f.iso, -6);
+      for (const r of d.rivalsOf(iso, -40)) d.nudge(r.iso, 4);
+      msg = `You imposed sanctions on ${n.name}.`;
+      tone = 'bad';
+    } else if (id === 'lift') {
+      n.sanctioned = false;
+      d.nudge(iso, 15);
+      n.pending = { kind: 'unsanction', at: m + 2 };
+      msg = `You lifted sanctions on ${n.name}.`;
+    }
+    this.log(msg, tone);
+    return msg;
+  }
+
+  /** The legislature votes on a trade deal. */
+  ratifyDeal(iso) {
+    const rel = this.nation(iso).relation;
+    const lean = { liberty: 0.35, centre: 0.25, green: 0.05, workers: -0.1, national: -0.15 };
+    return tally(this.members, (m) => (lean[partyBase(m.party)] ?? 0) + 0.4 * m.relationship + 0.004 * rel
+      + (m.party === this.leaderParty ? 0.3 : 0) + (rand() - 0.5) * 0.4);
+  }
+
+  /** Host an international summit: neighbours and bloc partners warm to you. */
+  hostSummit() {
+    const d = this.diplomacy;
+    if (this.capital < DIPLO_COSTS.summit || this.month - d.summitAt < 12) return null;
+    this.capital -= DIPLO_COSTS.summit;
+    d.summitAt = this.month;
+    this.economy.debt += 0.0002 * this.economy.gdp;
+    let count = 0;
+    for (const n of Object.values(d.nations)) {
+      const near = n.neighbor || n.stats.subregion === this.country.stats.subregion || d.sharesBloc(n.iso, ['customs', 'trade', 'military', 'political']);
+      if (near) { d.nudge(n.iso, 4); count++; }
+    }
+    this.economy.addScandal(-1);
+    const msg = `You hosted a summit. Leaders from ${count} countries attended.`;
+    this.log(msg, 'good');
+    return msg;
+  }
+
   // ---------- Monthly tick ----------
   step() {
     if (this.over) return;
@@ -971,6 +1139,8 @@ export class Game {
 
     if (m % 12 === 0) this.prompts.push({ type: 'budget' });
     this.watchLaws();
+    this.diplomacy.step(e, m);
+    for (const item of this.diplomacy.log.splice(0)) this.log(item.text, item.tone);
     this.stepCurrency();
     this.stepCycle();
     this.stepEvents();

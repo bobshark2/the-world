@@ -613,6 +613,205 @@ export const EVENTS = {
   },
 };
 
+// ---------- The world ----------
+const D = (g) => g.diplomacy;
+/** A trading partner you don't have free trade with (bigger shares more likely). */
+function pickPartner(g, test = () => true, k = 25) {
+  const d = D(g);
+  const list = d.partners(g.economy.policy, k).filter((n) => !d.freeTrade(n) && !n.sanctioned && !n.sanctionsUs && test(n));
+  if (!list.length) return null;
+  let r = rand() * list.reduce((a, n) => a + n.share, 0);
+  for (const n of list) if ((r -= n.share) < 0) return n;
+  return list[0];
+}
+const who = (g, iso) => { const u = D(g).unionOf(iso); return u ? `the ${u.name}` : D(g).nations[iso].name; };
+const Who = (g, iso) => { const s = who(g, iso); return s[0].toUpperCase() + s.slice(1); };
+function setTheirTariff(g, iso, level) { for (const x of D(g).group(iso)) D(g).nations[x].theirTariff = level; }
+function nudgeGroup(g, iso, by) { for (const x of D(g).group(iso)) D(g).nudge(x, by); }
+const poorer = (g, n, f = 0.6) => n.stats.gdp / Math.max(1, n.stats.population) < f * g.economy.gdp / Math.max(1, g.country.stats.population);
+
+const WORLD_EVENTS = {
+  tradeWar: {
+    cooldown: 36,
+    weight: (g) => (pickPartner(g, (n) => n.gdp > 0.15 * g.economy.gdp && n.theirTariff === 0) ? 0.18 : 0),
+    make(g) {
+      const n = pickPartner(g, (x) => x.gdp > 0.15 * g.economy.gdp && x.theirTariff === 0);
+      if (!n) return null;
+      const d = D(g);
+      setTheirTariff(g, n.iso, 2);
+      nudgeGroup(g, n.iso, -8);
+      const share = d.shareOf(n.iso, g.economy.policy);
+      H.growth(g, -Math.min(1.5, 10 * share * (g.economy.currency?.exports ?? 0.3)), 12);
+      H.sector(g, 'manufacturing', -3, 12);
+      const locked = !!d.customsUnion;
+      return {
+        icon: '📦', title: `${Who(g, n.iso)} slaps tariffs on your goods`,
+        text: `${Who(g, n.iso)} has put 25% tariffs on imports from your country, saying your trade is unfair. About ${Math.round(share * 100)}% of your trade is with them. Exporters are alarmed.`,
+        choices: [
+          locked
+            ? { label: `Ask the ${d.customsUnion.short} to hit back`, run: () => { if (rand() < 0.6) { for (const x of d.group(n.iso)) { d.nations[x].tariff = Math.max(d.nations[x].tariff, 2); d.nations[x].pending = { kind: 'untariff', at: g.month + 12 }; } H.relate(g, ['national'], 0.1); return `The ${d.customsUnion.short} answers with tariffs of its own.`; } return `The ${d.customsUnion.short} decides not to escalate.`; } }
+            : { label: 'Retaliate with 25% tariffs', run: () => { for (const x of d.group(n.iso)) { d.nations[x].tariff = Math.max(d.nations[x].tariff, 2); d.nations[x].pending = { kind: 'untariff', at: g.month + 12 }; } nudgeGroup(g, n.iso, -6); H.prices(g, 0.4, 12); H.relate(g, ['national', 'workers'], 0.1); H.scandal(g, -1); return 'You hit back. Voters like the show of strength; importers do not.'; } },
+          { label: 'Negotiate', run: () => { for (const x of d.group(n.iso)) d.nations[x].pending = { kind: 'untariff', at: g.month + 3 }; nudgeGroup(g, n.iso, 4); H.relate(g, ['national'], -0.1); return 'Talks begin. They may lift the tariffs in a few months.'; } },
+          { label: 'Take the hit', run: () => { H.relate(g, ['national'], -0.15); return 'You do nothing for now. Exporters look for other markets.'; } },
+        ],
+      };
+    },
+  },
+  embargo: {
+    cooldown: 48,
+    weight: (g) => (pickPartner(g, (n) => n.relation < -35 && n.gdp > 0.1 * g.economy.gdp) ? 0.12 : 0),
+    make(g) {
+      const n = pickPartner(g, (x) => x.relation < -35 && x.gdp > 0.1 * g.economy.gdp);
+      if (!n) return null;
+      const d = D(g);
+      setTheirTariff(g, n.iso, 3);
+      const good = pickOne(['farm goods', 'seafood', 'wine and spirits', 'steel', 'electronics']);
+      H.growth(g, -0.4, 12);
+      H.sector(g, /farm|seafood|wine/.test(good) ? 'agriculture' : 'manufacturing', -5, 12);
+      const friends = Object.values(d.nations).filter((x) => x.relation > 40 && x.gdp > 0.2 * g.economy.gdp).length;
+      return {
+        icon: '🚫', title: `${n.name} bans your ${good}`,
+        text: `Relations with ${n.name} are poor, and it has blocked imports of your ${good}, putting 50% tariffs on almost everything else. It says it is about "safety standards".`,
+        choices: [
+          { label: 'Rally your allies', run: () => { if (rand() < 0.25 + 0.05 * friends) { d.nations[n.iso].pending = { kind: 'untariff', at: g.month + 2 }; d.nudge(n.iso, 10); return `Your allies lean on ${n.name}. It signals it may back down.`; } return 'Your allies offer sympathy but little else.'; } },
+          { label: 'Make a goodwill gesture', run: () => { d.nudge(n.iso, 15); d.nations[n.iso].pending = { kind: 'untariff', at: g.month + 4 }; H.relate(g, ['national'], -0.15); H.scandal(g, 1); return 'You reach out. Critics at home call it weak.'; } },
+          { label: 'Compensate your exporters', run: () => { H.spend(g, 0.1); H.mood(g, { low: 1, middle: 1 }); return 'Affected businesses get help while they find new buyers.'; } },
+        ],
+      };
+    },
+  },
+  refugees: {
+    cooldown: 60,
+    weight: (g) => (Object.values(D(g).nations).some((n) => n.neighbor && poorer(g, n, 0.35)) ? 0.1 : 0.03),
+    make(g) {
+      const d = D(g);
+      const near = Object.values(d.nations).filter((n) => n.neighbor && poorer(g, n, 0.35));
+      const n = near.length ? pickOne(near) : pickOne(Object.values(d.nations).filter((x) => poorer(g, x, 0.35)));
+      if (!n) return null;
+      const cause = pickOne(['a civil war', 'a famine', 'political violence', 'a devastating earthquake']);
+      const size = Math.round((5 + rand() * 40) * Math.max(1, g.country.stats.population / 2e7)) * 1000;
+      return {
+        icon: '🧳', title: 'Refugees at the border',
+        text: `${cause[0].toUpperCase()}${cause.slice(1)} in ${n.name} has driven people from their homes. About ${size.toLocaleString('en-US')} refugees want to come to your country.`,
+        choices: [
+          { label: 'Take them in', run: () => { H.spend(g, 0.06); d.nudge(n.iso, 12); for (const f of d.friendsOf(n.iso, 30)) d.nudge(f.iso, 2); H.relate(g, ['green', 'workers', 'liberty'], 0.1); H.relate(g, ['national'], -0.25); H.mood(g, { low: -1 }); return 'Camps and housing are set up. Your standing abroad rises; some at home are uneasy.'; } },
+          { label: 'Fund camps over there instead', run: () => { H.spend(g, 0.03); d.nudge(n.iso, 5); return `You pay for shelters in ${n.name} and nearby.`; } },
+          { label: 'Close the border', run: () => { d.nudge(n.iso, -10); H.relate(g, ['national'], 0.2); H.relate(g, ['green', 'liberty'], -0.15); return 'The border is closed. Rights groups condemn you.'; } },
+        ],
+      };
+    },
+  },
+  aidRequest: {
+    cooldown: 30,
+    weight: () => 0.12,
+    make(g) {
+      const d = D(g);
+      const list = Object.values(d.nations).filter((n) => poorer(g, n) && !n.sanctioned && n.relation > -40 && n.gdp < g.economy.gdp);
+      if (!list.length) return null;
+      const n = list.sort((a, b) => b.relation - a.relation + 30 * (rand() - 0.5))[0];
+      const what = pickOne(['floods', 'a drought', 'a cyclone', 'a cholera outbreak', 'a failed harvest']);
+      const amount = Math.min(0.0003 * g.economy.gdp, 0.02 * n.gdp);
+      const leader = d.leader(n.iso);
+      return {
+        icon: '🤝', title: `${n.name} asks for help`,
+        text: `${leader.title} ${leader.name} of ${n.name} has asked for emergency aid after ${what}.`,
+        choices: [
+          { label: `Send ${money(amount)}`, run: () => { g.economy.debt += amount; d.nudge(n.iso, Math.min(20, 6 + (300 * amount) / n.gdp)); H.relate(g, ['green', 'workers'], 0.05); return 'The aid arrives. They are grateful.'; } },
+          { label: 'Send supplies and doctors', run: () => { g.economy.debt += amount / 4; d.nudge(n.iso, 5); return 'A smaller package of supplies is on its way.'; } },
+          { label: 'Decline', run: () => { d.nudge(n.iso, -5); return 'You say you cannot help this time.'; } },
+        ],
+      };
+    },
+  },
+  sanctionsRequest: {
+    cooldown: 48,
+    weight: (g) => (g.diplomacy.mode === 'realism' ? 0.08 : 0.04),
+    make(g) {
+      const d = D(g);
+      const allies = Object.values(d.nations).filter((n) => n.relation > 40 && n.gdp > 0.3 * g.economy.gdp);
+      if (!allies.length) return null;
+      const ally = pickOne(allies);
+      const targets = Object.values(d.nations).filter((n) => !n.sanctioned && n.iso !== ally.iso && d.between(ally.iso, n.iso) <= -25 && !d.sharesBloc(n.iso, ['customs']));
+      const t = targets.length ? pickOne(targets) : null;
+      if (!t) return null;
+      const share = d.shareOf(t.iso, g.economy.policy);
+      return {
+        icon: '🧾', title: `${ally.name} wants sanctions on ${t.name}`,
+        text: `${ally.name} is building a coalition to sanction ${t.name} and wants you to join. ${t.name} accounts for ${(share * 100).toFixed(1)}% of your trade.`,
+        choices: [
+          { label: 'Join the sanctions', run: () => { t.sanctioned = true; t.deal = false; d.nudge(t.iso, -40); t.pending = { kind: 'sanction', at: g.month + 1 }; d.nudge(ally.iso, 10); for (const f of d.friendsOf(ally.iso, 40)) d.nudge(f.iso, 2); return `You join ${ally.name} in sanctioning ${t.name}.`; } },
+          { label: 'Issue a statement of support only', run: () => { d.nudge(ally.iso, 2); d.nudge(t.iso, -5); return 'You voice concern but stop short of sanctions.'; } },
+          { label: 'Refuse', run: () => { d.nudge(ally.iso, -10); d.nudge(t.iso, 5); return `${ally.name} is disappointed.`; } },
+        ],
+      };
+    },
+  },
+  summitInvite: {
+    cooldown: 24,
+    weight: () => 0.1,
+    make(g) {
+      const d = D(g);
+      const hosts = Object.values(d.nations).filter((n) => n.relation > 10 && n.gdp > 0.2 * g.economy.gdp);
+      if (!hosts.length) return null;
+      const host = pickOne(hosts);
+      const topic = pickOne(['climate change', 'global trade', 'pandemic preparedness', 'regional security', 'debt relief for poorer countries']);
+      return {
+        icon: '🏛️', title: `Summit in ${host.name}`,
+        text: `${host.name} is hosting world leaders for a summit on ${topic}, and you are invited.`,
+        choices: [
+          { label: 'Attend and push your agenda', run: () => { d.nudge(host.iso, 5); for (const n of Object.values(d.nations)) if (n.relation > 0 && rand() < 0.3) d.nudge(n.iso, 2); H.scandal(g, -0.5); return 'You make an impression on the world stage.'; } },
+          { label: 'Send your foreign minister', run: () => { d.nudge(host.iso, 1); return 'Your foreign minister attends in your place.'; } },
+          { label: 'Skip it', run: () => { d.nudge(host.iso, -4); return 'Your absence is noticed.'; } },
+        ],
+      };
+    },
+  },
+  foreignVisit: {
+    cooldown: 24,
+    weight: () => 0.08,
+    make(g) {
+      const d = D(g);
+      const list = d.partners(g.economy.policy, 30).filter((n) => n.relation > -30 && !n.sanctioned);
+      if (!list.length) return null;
+      const n = d.nations[pickOne(list).iso];
+      const leader = d.leader(n.iso);
+      const controversial = n.relation < 0 || n.base < 0;
+      return {
+        icon: '✈️', title: `${n.name}'s ${leader.title.toLowerCase()} wants to visit`,
+        text: `The ${leader.title.toLowerCase()} of ${n.name} has asked to make an official visit.${controversial ? ' Some at home object to the visit.' : ''}`,
+        choices: [
+          { label: 'Roll out the red carpet', run: () => { d.nudge(n.iso, 10); if (controversial) { H.scandal(g, 1); H.relate(g, ['liberty', 'green'], -0.05); } return controversial ? 'The visit goes well, but protesters line the streets.' : 'A warm visit. Business deals are signed.'; } },
+          { label: 'Hold a low-key meeting', run: () => { d.nudge(n.iso, 4); return 'A short, polite meeting.'; } },
+          { label: 'Turn the visit down', run: () => { d.nudge(n.iso, -8); if (controversial) H.relate(g, ['national'], 0.05); return 'The visit is off.'; } },
+        ],
+      };
+    },
+  },
+  foreignElection: {
+    cooldown: 12,
+    weight: () => 0.12,
+    make(g) {
+      const d = D(g);
+      const n = d.nations[pickOne(d.partners(g.economy.policy, 20)).iso];
+      const old = d.leader(n.iso);
+      const leader = d.newLeader(n.iso);
+      const shift = Math.round((rand() - 0.5) * 30);
+      n.base = Math.max(-100, Math.min(100, n.base + shift / 2));
+      d.nudge(n.iso, shift);
+      const mood = shift > 5 ? 'is said to want closer ties with your country' : shift < -5 ? 'has been critical of your country' : 'is not expected to change much';
+      return {
+        icon: '🗳️', title: `New leader in ${n.name}`,
+        text: `${old.title} ${old.name} of ${n.name} is out. ${leader.name}, the new ${leader.title.toLowerCase()}, ${mood}.`,
+        choices: [
+          { label: 'Call to congratulate', run: () => { d.nudge(n.iso, 5); return `You call ${leader.name} to offer your congratulations.`; } },
+          { label: 'Say nothing', run: () => 'You let the moment pass.' },
+        ],
+      };
+    },
+  },
+};
+for (const [id, ev] of Object.entries(WORLD_EVENTS)) EVENTS[id] = ev;
+
 function strikeEvent(g, second) {
   return {
     icon: '✊', title: second ? 'The strike spreads' : 'General strike',

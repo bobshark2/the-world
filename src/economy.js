@@ -10,6 +10,7 @@ import { Society, GROUPS, GROUP_KEYS } from './game/society.js';
 import { creditRisk, ratingFor, PREMIUM } from './game/credit.js';
 import { Sectors } from './game/sectors.js';
 import { Currency } from './game/currency.js';
+import { TARIFF_RATES } from './game/diplomacy.js';
 
 export const TAXES = [
   // base: share of GDP the tax is levied on.
@@ -79,7 +80,7 @@ export function snapshot(stats) {
 }
 
 export class Economy {
-  constructor(stats, startRate, currency = null) {
+  constructor(stats, startRate, currency = null, diplomacy = null) {
     const s = snapshot(stats);
     const laws = startingLaws(s.gdp / Math.max(1, s.population));
     this.policy = { ...s.rates, ...laws };
@@ -120,7 +121,10 @@ export class Economy {
     this.society = new Society(stats, this);
     this.sectors = new Sectors(stats);
     this.currency = currency || new Currency(stats);
-    const propertyPct = (this.society.propertyRevenue(this.policy.propertyTax) / s.gdp) * 100;
+    this.diplomacy = diplomacy; // trade with the rest of the world (optional, for tests)
+    if (diplomacy?.lockedTariff != null) this.policy.tariffs = diplomacy.lockedTariff;
+    const propertyPct = (this.society.propertyRevenue(this.policy.propertyTax) / s.gdp) * 100
+      + (diplomacy ? (diplomacy.tariffRevenue(this) / s.gdp) * 100 : 0);
     const otherPct = Math.max(stats.taxRevenuePct * 0.4, stats.taxRevenuePct - propertyPct);
     Object.assign(this.policy, defaultRates(otherPct));
     const income = this.income;
@@ -152,6 +156,10 @@ export class Economy {
       inc.byTax.propertyTax = soc.propertyRevenue(this.policy.propertyTax);
       inc.byTax.topTax = soc.topTaxRevenue(this.policy.topTax, this.employed);
       inc.total += inc.byTax.propertyTax + inc.byTax.topTax;
+    }
+    if (this.diplomacy) {
+      inc.byTax.tariffs = this.diplomacy.tariffRevenue(this);
+      inc.total += inc.byTax.tariffs;
     }
     return inc;
   }
@@ -191,6 +199,11 @@ export class Economy {
     if (changes.sales !== undefined) this.shocks.push({ size: (changes.sales - p.sales) * 0.4, monthsLeft: 12 });
     if (changes.minimumWage !== undefined) this.shocks.push({ size: (changes.minimumWage - p.minimumWage) * 0.5, monthsLeft: 12 });
     if (changes.carbonTax !== undefined) this.shocks.push({ size: (changes.carbonTax - p.carbonTax) * 0.3, monthsLeft: 12 });
+    if (changes.tariffs !== undefined && p.tariffs !== undefined) {
+      // Dearer imports: a one-off rise in prices.
+      const d = (TARIFF_RATES[changes.tariffs] - TARIFF_RATES[p.tariffs]) * (this.currency?.imports ?? 0.3) * (this.diplomacy ? this.diplomacy.tariffBase(p) : 0.6);
+      this.shocks.push({ size: d * 0.6, monthsLeft: 12 });
+    }
     Object.assign(p, changes);
   }
   setBudget(budget) { this.budget = { ...budget }; }

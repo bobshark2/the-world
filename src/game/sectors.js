@@ -97,6 +97,10 @@ export class Sectors {
       tourism: -0.3 * d('minimumWage') + 0.2 * d('immigration'),
       construction: 0.3 * d('immigration') + 0.8 * d('zoning'),
     };
+    // Tariffs shelter farms and factories from foreign competition (in % points of tariff).
+    const shelter = [0, 3, 8, 20][p.tariffs ?? 1] - [0, 3, 8, 20][st.tariffs ?? 1];
+    mix.manufacturing += 0.05 * shelter;
+    mix.agriculture += 0.04 * shelter;
     const real = {
       agriculture: 0.7 * d('farmSubsidy'),
       manufacturing: 0.6 * d('industrialPolicy'),
