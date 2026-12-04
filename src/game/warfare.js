@@ -112,34 +112,51 @@ export const WarMethods = {
   canReach(iso) {
     return this.staging(iso).proj > 0.25;
   },
-  /** Can the base in this host be used against this target? */
-  baseUsable(host, target) {
+  /**
+   * Will the host let you launch a war from your base on its soil? { ok, why }
+   * Hosts refuse to be used against a country they get on with, or a defence ally; against a
+   * country they merely don't mind, only a close friend of yours agrees. Client states always do.
+   */
+  basePermission(host, target) {
     const d = this.diplomacy;
     const h = d.nations[host];
-    if (!h || host === target) return false;
-    if (h.puppet) return true;
-    return h.relation >= 0 && d.between(host, target) <= 40; // a host friendly with the target won't let you
+    const t = d.nations[target];
+    if (!h) return { ok: false, why: 'Gone' };
+    if (host === target) return { ok: false, why: 'This is the target' };
+    if (h.puppet) return { ok: true, why: 'Client state: does as you say' };
+    const ties = d.between(host, target);
+    if (defenceBlocsOf(d, host).some((b) => b.members.includes(target))) return { ok: false, why: `Refuses: a defence ally of ${t?.name ?? target}` };
+    if (t?.puppet && h.relation < 50) return { ok: false, why: 'Refuses' };
+    if (ties > 10) return { ok: false, why: `Refuses: on good terms with ${t?.name ?? target} (${Math.round(ties)})` };
+    if (h.relation < 20) return { ok: false, why: `Refuses: not friendly enough with you (${Math.round(h.relation)})` };
+    if (ties > -30 && h.relation < 50) return { ok: false, why: `Refuses: no quarrel with ${t?.name ?? target}, and you aren't close enough friends (needs 50+)` };
+    return { ok: true, why: ties <= -30 ? `Agrees: hostile to ${t?.name ?? target}` : 'Agrees: a close friend of yours' };
   },
   /**
-   * Where a campaign against this country would be launched from: home, or one of your bases
-   * abroad that is ready, usable and closer. proj: share of your force that arrives.
-   * overland: the launch point borders the target (no landing from the sea needed).
+   * Every possible launch point against a country: home and each of your bases, nearest first.
+   * proj: share of your force that arrives. overland: next door (no landing from the sea).
    */
-  staging(iso) {
+  stagingOptions(iso) {
     const d = this.diplomacy;
     const n = d.nations[iso];
     const r = this.military.reach();
-    let best = { proj: projection(n.distance, n.neighbor, r), from: null, overland: n.neighbor, km: n.distance };
-    if (n.neighbor) return best;
+    const out = [{ from: null, km: n.distance, proj: projection(n.distance, n.neighbor, r), overland: n.neighbor, ok: true, why: n.neighbor ? 'You share a border' : '' }];
     for (const b of this.military.abroad) {
-      if (b.ready > this.month || !this.baseUsable(b.iso, iso)) continue;
+      if (b.iso === iso) continue;
       const near = d.neighbours(b.iso, iso);
       const km = d.distanceBetween(b.iso, iso);
       // Supplies still come from home, so a base is never quite as good as a shared border.
-      const p = near ? 0.9 : 0.95 * projection(km, false, r);
-      if (p > best.proj) best = { proj: p, from: b.iso, overland: near, km };
+      const proj = near ? 0.9 : 0.95 * projection(km, false, r);
+      const perm = this.basePermission(b.iso, iso);
+      const ready = b.ready <= this.month;
+      out.push({ from: b.iso, km, proj, overland: near, ok: perm.ok && ready, why: !ready ? `Not ready until ${b.ready - this.month} more month${b.ready - this.month === 1 ? '' : 's'}` : perm.why });
     }
-    return best;
+    return out.sort((a, b) => a.km - b.km);
+  },
+  /** Where a campaign against this country would be launched from: the best usable option. */
+  staging(iso) {
+    const opts = this.stagingOptions(iso);
+    return opts.filter((o) => o.ok).reduce((a, b) => (b.proj > a.proj ? b : a));
   },
   /** Can you go to war with this country for this goal? { ok, why } */
   warGoalCheck(iso, goal) {

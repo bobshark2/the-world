@@ -550,3 +550,8 @@ body.mobile .news-card .nc-x { width: 32px; height: 32px; }
 .radio.sub { padding-left: 22px; }
 .pick-list { max-height: 55vh; overflow-y: auto; }
 .choice:disabled { opacity: 0.5; cursor: default; }
+.launch-list { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.launch { display: flex; justify-content: space-between; gap: 10px; padding: 5px 8px; border-radius: 6px; background: rgba(255,255,255,0.03); }
+.launch > span:last-child { white-space: nowrap; text-align: right; }
+.launch.on { background: rgba(255, 190, 11, 0.12); border: 1px solid rgba(255, 190, 11, 0.4); }
+.launch.off { opacity: 0.6; }

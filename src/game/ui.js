@@ -1663,10 +1663,25 @@ function abroadHtml(g) {
   const d = g.diplomacy;
   const ready = (b) => b.ready <= g.month;
   return `<div class="bloc"><div class="bloc-head"><b>Your bases abroad</b> <span class="muted small">${mil.abroad.length || 'none'}</span></div>
-      <div class="muted small">Wars are fought at a distance: the farther the target, the less of your force arrives. A campaign is launched from home or from your nearest base that the host lets you use (it won't if it is friendly with the target). A base next to the target lets you march in without a landing from the sea.</div>
+      <div class="muted small">Wars are fought at a distance: the farther the target, the less of your force arrives. A campaign is launched from home or from your best base that the host lets you use. Hosts refuse to be used against a country they are on good terms with or allied to; against one they merely don't mind, only close friends of yours (50+) agree. Client states always agree. The campaign planner shows every launch point and why. A base next to the target lets you march in without a landing from the sea.</div>
       ${mil.abroad.map((b) => `<div class="row"><span>${esc(d.nations[b.iso]?.name ?? b.iso)} <span class="muted small">${ready(b) ? '' : `· ready ${fmtMonth(new Date(Date.UTC(2026, b.ready, 1)))}`}${b.paid ? ` · ${money(g.baseUpkeep())}/yr` : ''}</span></span><span><button class="secondary small-btn" data-build="leave" data-k="${b.iso}" ${g.capital >= MIL_COSTS.leaveBase ? '' : 'disabled'}>Close (⚡${MIL_COSTS.leaveBase})</button></span></div>`).join('')}
       <div class="btns"><button class="secondary" data-build="abroad" ${g.capital >= MIL_COSTS.baseAbroad ? '' : 'disabled'}>Ask a country for a base (⚡${MIL_COSTS.baseAbroad})</button></div>
       <div class="muted small">A new base takes 6 months to set up and costs about ${money(g.baseUpkeep())} a year. Hosts must be close friends (relations 50+, or 30+ for allies); a host that turns hostile will throw you out.</div></div>`;
+}
+/** Planner: every launch point against the target, nearest first, and which one is used. */
+function launchHtml(g, iso, chosen) {
+  const d = g.diplomacy;
+  const opts = g.stagingOptions(iso);
+  const shown = opts.slice(0, 6);
+  if (!shown.includes(opts.find((o) => o.from === chosen.from))) shown.push(opts.find((o) => o.from === chosen.from));
+  const name = (o) => (o.from ? `Base in ${esc(d.nations[o.from]?.name ?? o.from)}` : 'Home');
+  const best = opts.find((o) => o.from === chosen.from);
+  return `<div class="box"><div class="box-title">🎯 Where you attack from: ${best.from ? esc(d.nations[best.from].name) : 'home'}</div>
+    <div class="launch-list">${shown.map((o) => `<div class="launch ${o === best ? 'on' : o.ok ? '' : 'off'}">
+      <span>${o === best ? '★ ' : ''}${name(o)}${o.overland ? ' <span class="muted small">(next door)</span>' : ''}<br><span class="muted small">${esc(o === best ? (o.from ? `${o.why}. ${o.overland ? 'Troops march in overland.' : 'Closest usable launch point.'}` : (g.military.abroad.length ? 'No closer base can be used.' : 'You have no bases abroad.')) : o.ok ? 'Usable, but farther' : o.why)}</span></span>
+      <span class="small">${num(o.km)} km · ${Math.round(o.proj * 100)}%</span></div>`).join('')}</div>
+    ${opts.length > shown.length ? `<div class="muted small">${opts.length - shown.length} farther bases not shown.</div>` : ''}
+    <div class="muted small">% = share of your force that arrives. Hosts won't let you attack a country they are on good terms with or allied to; against one they merely don't mind, only close friends agree.</div></div>`;
 }
 function abroadDialog() {
   const g = game;
@@ -1843,6 +1858,7 @@ export function campaignPlanner(iso) {
         ${row('Distance', n.neighbor ? 'Neighbour' : plan.stage.from
           ? `${num(plan.stage.km)} km from your base in ${esc(d.nations[plan.stage.from].name)}${plan.stage.overland ? ' (next door)' : ''} · ${Math.round(plan.proj * 100)}% of your force arrives`
           : `${num(n.distance)} km from home · ${Math.round(plan.proj * 100)}% of your force arrives`)}
+        ${!n.neighbor ? launchHtml(g, st.iso, plan.stage) : ''}
         <div class="section">War goal</div>
         ${Object.entries(WAR_GOALS).map(([k, x]) => { const c = g.warGoalCheck(st.iso, k); return `<label class="goal-opt ${c.ok ? '' : 'off'}"><input type="radio" name="goal" value="${k}" ${k === st.goal ? 'checked' : ''} ${c.ok ? '' : 'disabled'}> <b>${esc(x.label)}</b><div class="muted small">${esc(c.ok ? x.blurb : c.why)}</div></label>`; }).join('')}
         <div class="section">Commitment</div>
