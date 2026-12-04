@@ -14,6 +14,7 @@ import { the, The } from './worldData.js';
 import { WAR_GOALS, COMMIT_LEVELS, COMMANDS, MIL_COSTS } from './warfare.js';
 import { TRAITS, gstat, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS } from './military.js';
 import { FUNDING, FOCUS, OPS, SPY_TRAITS, SPY_COSTS, sstat } from './intel.js';
+import { COIN, COIN_ACTIONS, COIN_COSTS } from './insurgency.js';
 import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
@@ -1573,7 +1574,6 @@ function renderMilitary() {
   const mine = g.activeWars.filter((w) => w.playerSide);
   const others = g.activeWars.filter((w) => !w.playerSide);
   const past = g.wars.filter((w) => w.over).slice(-5).reverse();
-  const puppets = Object.values(g.diplomacy.nations).filter((n) => n.puppet);
   const reach = mil.reach();
   body.innerHTML = `
     <div class="title">Armed forces</div>
@@ -1598,8 +1598,7 @@ function renderMilitary() {
       ${gen ? `<button class="danger" data-mil="dismiss" data-id="${gen.id}" ${g.capital >= MIL_COSTS.dismiss ? '' : 'disabled'}>Dismiss (⚡${MIL_COSTS.dismiss})</button>` : ''}</div></div>`).join('')}
     <div class="section">Officers without a command (${mil.pool.length})</div>
     ${mil.pool.map((gen) => `<div class="bloc">${generalHtml(g, gen, { compact: true })}</div>`).join('')}
-    ${puppets.length ? `<div class="section">Client states</div>${puppets.map((n) => `<div class="bloc"><a class="link" data-iso="${n.iso}">${esc(n.name)}</a> <span class="muted small">since ${fmtMonth(new Date(Date.UTC(2026, n.puppet.since, 1)))}</span>
-      <div class="small">Insurgency: ${n.puppet.unrest > 0.6 ? '<span class="bad">strong</span>' : n.puppet.unrest > 0.25 ? '<span class="warn">active</span>' : '<span class="good">fading</span>'}${n.puppet.killed ? ` · ${num(n.puppet.killed)} of your soldiers killed` : ''}</div></div>`).join('')}` : ''}
+    ${insurgencyHtml(g)}
     <div class="section">Wars around the world</div>
     ${others.length ? others.map((w) => warHtml(g, w)).join('') : '<div class="muted small">No other wars right now.</div>'}
     ${past.length ? `<div class="section">Past wars</div>${past.map((w) => `<div class="small">${esc(g.warName(w))}: ${esc(warResult(g, w))} · ${num(w.killed.attacker + w.killed.defender)} soldiers and ${num(w.killed.civilians)} civilians killed</div>`).join('')}` : ''}`;
@@ -1610,6 +1609,7 @@ function renderMilitary() {
     confirmDialog(`Dismiss ${gen.name}?`, `${gen.rank} ${gen.name} will leave the armed forces.${gen.popularity > 55 ? ' They are popular: voters will not like it.' : ''}`, 'Dismiss', true, () => g.dismissGeneral(gen.id));
   }));
   bindWars(body);
+  bindInsurgency(body);
   bindBuild(body);
   body.querySelectorAll('[data-iso]').forEach((el) => el.addEventListener('click', () => hooks.selectIso?.(el.dataset.iso)));
 }
@@ -1657,6 +1657,43 @@ function buildHtml(g) {
       <div class="btns">${protectors.map((iso) => { const c = g.baseCheck(iso); return `<button class="secondary" data-build="base" data-k="${iso}" ${c.ok ? '' : 'disabled'} title="${esc(c.why || `About ${Math.round(c.chance * 100)}% chance they agree`)}">Invite ${esc(d.nations[iso].name)}${c.ok ? ` (${Math.round(c.chance * 100)}%)` : ''}</button>`; }).join('')}</div>
       <div class="muted small">Inviting costs ⚡${MIL_COSTS.base}. Only close friends (relations 50+) say yes.</div></div>
     ${abroadHtml(g)}`;
+}
+/** Military tab: occupied land and client states, and how you fight their insurgents. */
+function insurgencyHtml(g) {
+  const list = g.insurgencies();
+  if (!list.length) return '';
+  const kindLabel = { annex: 'Annexed', territory: 'Occupied region', puppet: 'Client state' };
+  return `<div class="section">Occupied lands and insurgencies</div>
+    <div class="muted small">Land you conquer and governments you install face insurgents. Choose how your forces fight them (⚡${COIN_COSTS.approach} to change orders), and order one-off actions. If an insurgency stays strong for long, an annexed country or region breaks free, and a client government falls.</div>
+    ${list.map((x) => {
+      const s = x.s;
+      const u = s.unrest;
+      const level = u <= 0 ? '<span class="good">pacified</span>' : u > 0.6 ? '<span class="bad">strong</span>' : u > 0.25 ? '<span class="warn">active</span>' : '<span class="good">fading</span>';
+      const load = g.insurgencyLoad(s, x.iso);
+      const appr = s.approach || 'garrison';
+      return `<div class="bloc"><div class="bloc-head"><a class="link" data-iso="${x.iso}">${esc(x.name)}</a> <span class="muted small">${kindLabel[x.kind]} since ${fmtMonth(new Date(Date.UTC(2026, s.since, 1)))}${s.autonomy ? ' · self-rule' : ''}</span></div>
+        <div class="ins-bar"><i style="width:${Math.round(u * 100)}%" class="${u > 0.6 ? 'bad' : u > 0.25 ? 'warn' : 'good'}"></i></div>
+        <div class="small">Insurgency: ${level}${u > 0 ? ` (${Math.round(u * 100)}%)` : ''}${s.highMonths >= 3 && x.kind !== 'puppet' ? ' · <span class="bad">close to breaking free</span>' : ''}</div>
+        ${u > 0 ? `<div class="small muted">${num(load.troops)} troops tied down · ${money(load.cost)} a month</div>` : ''}
+        ${s.killed || s.civilians ? `<div class="small muted">${num(s.killed || 0)} of your soldiers and ${num(s.civilians || 0)} civilians killed so far</div>` : ''}
+        ${u > 0 ? `<div class="btns">${Object.entries(COIN).map(([k, c]) => `<button class="${k === appr ? 'primary' : 'secondary'}" data-coin="${x.key}" data-k="${k}" ${k === appr || g.capital < COIN_COSTS.approach ? 'disabled' : ''} title="${esc(c.blurb)}">${esc(c.label)}</button>`).join('')}</div>
+        <div class="muted small">${esc(COIN[appr].blurb)}${appr === 'ironFist' && s.ironMonths > 12 ? ' <b class="bad">It has stopped working.</b>' : ''}</div>
+        <div class="btns">${Object.entries(COIN_ACTIONS).filter(([k]) => !(k === 'autonomy' && s.autonomy)).map(([k, a]) => `<button class="secondary" data-coin-act="${x.key}" data-k="${k}" ${g.capital >= a.capital ? '' : 'disabled'} title="${esc(a.blurb)}">${esc(a.label)}${k === 'raid' ? ` (${Math.round(g.raidOdds() * 100)}%)` : ''} ⚡${a.capital}</button>`).join('')}</div>` : ''}
+      </div>`;
+    }).join('')}`;
+}
+function bindInsurgency(root) {
+  const g = game;
+  root.querySelectorAll('[data-coin]').forEach((b) => b.addEventListener('click', () => {
+    const msg = g.setCoinApproach(b.dataset.coin, b.dataset.k);
+    if (msg) toast(msg);
+    render();
+  }));
+  root.querySelectorAll('[data-coin-act]').forEach((b) => b.addEventListener('click', () => {
+    const x = g.insurgency(b.dataset.coinAct);
+    const a = COIN_ACTIONS[b.dataset.k];
+    confirmDialog(`${a.label}: ${x.name}?`, `${a.blurb}${b.dataset.k === 'raid' ? ` About ${Math.round(g.raidOdds() * 100)}% chance of success (better with a strong special forces commander, best with a counter-insurgency expert).` : ''} Costs ⚡${a.capital}.`, a.label, b.dataset.k === 'autonomy', () => g.coinAction(b.dataset.coinAct, b.dataset.k));
+  }));
 }
 function abroadHtml(g) {
   const mil = g.military;

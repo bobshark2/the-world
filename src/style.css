@@ -555,3 +555,6 @@ body.mobile .news-card .nc-x { width: 32px; height: 32px; }
 .launch > span:last-child { white-space: nowrap; text-align: right; }
 .launch.on { background: rgba(255, 190, 11, 0.12); border: 1px solid rgba(255, 190, 11, 0.4); }
 .launch.off { opacity: 0.6; }
+.ins-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; margin: 6px 0 4px; }
+.ins-bar i { display: block; height: 100%; }
+.ins-bar i.bad { background: #ff5d5d; } .ins-bar i.warn { background: #ffb347; } .ins-bar i.good { background: #3ddc84; }

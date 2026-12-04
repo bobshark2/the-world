@@ -26,6 +26,8 @@ export const WarMethods = {
     this.military = new Military(this.country.stats, this.economy);
     for (const n of Object.values(d.nations)) n.forces = nationForces(n);
     // Bases you already have abroad (Realism): part of today's defence budget, so no extra upkeep.
+    this.aiBases = {};
+    if (d.mode === 'realism') for (const [iso, hosts] of Object.entries(REAL_BASES)) if (iso !== this.country.stats.iso3 && d.nations[iso]) this.aiBases[iso] = hosts.filter((h) => h !== this.country.stats.iso3 && d.nations[h]);
     if (d.mode === 'realism') this.military.abroad = (REAL_BASES[this.country.stats.iso3] || []).filter((h) => d.nations[h]).map((iso) => ({ iso, ready: -1, paid: false }));
     this.wars = [];
     this.warSeq = 1;
@@ -56,6 +58,9 @@ export const WarMethods = {
   newWar(spec) {
     const w = new War({ id: this.warSeq++, month: this.month, ...spec });
     w.amphibious = this.isAmphibious(w.attacker, w.defender, w.goal);
+    // Where it is launched from (for the record and the globe).
+    const st = w.attacker === 'player' ? (this.diplomacy.nations[w.defender] ? this.staging(w.defender) : null) : this.aiStaging(w.attacker, w.defender);
+    if (st && st.key !== 'home') w.launch = { c: st.c, name: st.outpost || this.diplomacy.nations[st.from]?.name || '' };
     for (const s of ['attacker', 'defender']) {
       const iso = w[s];
       if (iso !== 'player') {
@@ -75,6 +80,7 @@ export const WarMethods = {
     const a = attacker === 'player' ? me : attacker;
     const b = defender === 'player' ? me : defender;
     if (attacker === 'player' && this.diplomacy.nations[b] && this.staging(b).overland) return false; // marching in from a base next door
+    if (attacker !== 'player' && this.aiStaging(attacker, defender).overland) return false;
     return !this.diplomacy.neighbours(a, b) && !LANDLOCKED.includes(b) && !LANDLOCKED.includes(a);
   },
   get activeWars() { return this.wars.filter((w) => !w.over); },
@@ -105,9 +111,8 @@ export const WarMethods = {
     const a = iso(w.attacker);
     const b = iso(w.defender);
     const neighbor = d.neighbours(a, b);
-    if (w.attacker === 'player' && d.nations[b]) return this.staging(b).proj;
-    const r = w.attacker === 'player' ? this.military.reach() : d.nations[a].forces.reach;
-    return projection(d.distanceBetween(a, b), neighbor, r);
+    if (w.attacker === 'player') return d.nations[b] ? this.staging(b).proj : 1;
+    return this.aiStaging(w.attacker, w.defender).proj;
   },
   canReach(iso) {
     return this.staging(iso).proj > 0.25;
@@ -149,7 +154,7 @@ export const WarMethods = {
       const near = o.n.includes(iso);
       const km = d.distanceFrom(o.c, iso);
       const proj = near ? 0.9 : Math.min(0.8, 0.95 * projection(km, false, r));
-      out.push({ from: null, outpost: o.name, km, proj, overland: near, ok: true, why: `Your ${o.kind === 'territory' ? 'territory' : 'own land'}: no permission needed${!near && proj >= 0.8 ? ' (too small to stage a whole army: 80% at most)' : ''}` });
+      out.push({ from: null, outpost: o.name, c: o.c, km, proj, overland: near, ok: true, why: `Your ${o.kind === 'territory' ? 'territory' : 'own land'}: no permission needed${!near && proj >= 0.8 ? ' (too small to stage a whole army: 80% at most)' : ''}` });
     }
     for (const b of this.military.abroad) {
       if (b.iso === iso) continue;
@@ -159,10 +164,51 @@ export const WarMethods = {
       const proj = near ? 0.9 : 0.95 * projection(km, false, r);
       const perm = this.basePermission(b.iso, iso);
       const ready = b.ready <= this.month;
-      out.push({ from: b.iso, km, proj, overland: near, ok: perm.ok && ready, why: !ready ? `Not ready until ${b.ready - this.month} more month${b.ready - this.month === 1 ? '' : 's'}` : perm.why });
+      out.push({ from: b.iso, c: d.centre(b.iso), km, proj, overland: near, ok: perm.ok && ready, why: !ready ? `Not ready until ${b.ready - this.month} more month${b.ready - this.month === 1 ? '' : 's'}` : perm.why });
     }
     for (const o of out) o.key = o.outpost ? `o:${o.outpost}` : o.from || 'home';
     return out.sort((a, b) => a.km - b.km);
+  },
+  /**
+   * Launch points for a foreign country's war: its home, its overseas land and its bases abroad
+   * (Realism: the real ones), with the same host rules as yours. target may be 'player'.
+   */
+  aiStaging(att, target) {
+    const d = this.diplomacy;
+    const me = this.country.stats.iso3;
+    const tIso = target === 'player' ? me : target;
+    const A = d.nations[att];
+    if (!A) return { proj: 0.5, overland: false, key: 'home' };
+    const r = A.forces.reach;
+    const near0 = d.neighbours(att, tIso);
+    let best = { proj: projection(d.distanceBetween(att, tIso), near0, r), overland: near0, key: 'home', c: null };
+    if (near0) return best;
+    const consider = (o) => { if (o.proj > best.proj) best = o; };
+    for (const o of d.outposts(att)) {
+      if (o.iso === tIso || (o.iso && this.annexed?.[o.iso])) continue;
+      const near = o.n.includes(tIso);
+      const km = d.distanceFrom(o.c, tIso);
+      consider({ proj: near ? 0.9 : Math.min(0.8, 0.95 * projection(km, false, r)), overland: near, key: `o:${o.name}`, outpost: o.name, c: o.c });
+    }
+    for (const host of this.aiBases?.[att] || []) {
+      if (host === tIso || !d.nations[host] || !this.aiHostAgrees(host, att, target)) continue;
+      const near = d.neighbours(host, tIso);
+      const km = d.distanceBetween(host, tIso);
+      consider({ proj: near ? 0.9 : 0.95 * projection(km, false, r), overland: near, key: host, from: host, c: d.centre(host) });
+    }
+    return best;
+  },
+  /** Will this host let a foreign country attack the target from its soil? */
+  aiHostAgrees(host, att, target) {
+    const d = this.diplomacy;
+    const h = d.nations[host];
+    if (h.puppet) return false; // your client states don't serve other powers' wars
+    const tIso = target === 'player' ? this.country.stats.iso3 : target;
+    if (defenceBlocsOf(d, host).some((b) => b.members.includes(tIso))) return false;
+    const withTarget = target === 'player' ? h.relation : d.between(host, tIso);
+    const withAtt = d.between(host, att);
+    if (withTarget > 10 || withAtt < 20) return false;
+    return withTarget <= -30 || withAtt >= 50;
   },
   /** Where a campaign against this country would be launched from: the best usable option. */
   staging(iso) {
@@ -447,8 +493,9 @@ export const WarMethods = {
       else if (w.months > 18 && Math.abs(w.progress) < 35 && rand() < 0.02 + w.months / 3000) this.endWar(w, 'ceasefire');
       else if (!w.playerSide && w.months > 30 && rand() < 0.01) this.endWar(w, 'peace');
     }
-    e.warMood = mood + (e.warMood - mood) * 0.8; // eases toward this month's mood
     this.stepPuppets();
+    mood += this.stepInsurgencies();
+    e.warMood = mood + (e.warMood - mood) * 0.8; // eases toward this month's mood
     this.stepWarThreats();
   },
   frontText(w) {
@@ -562,6 +609,7 @@ export const WarMethods = {
           const pop = Math.min(victim.stats.population * f, e.population * 0.3);
           const share = pop / victim.stats.population;
           e.absorb(pop, victim.stats.gdp * share, 0.35);
+          this.occupy({ kind: 'territory', nation: victim, pop, gdp: victim.stats.gdp * share * 0.65 });
           this.shrinkNation(victim, share);
           this.mapChanges.push({ type: 'territory', iso: victim.iso, by: me, f: share });
           this.worldReaction(victim.iso, 25, true);
@@ -606,7 +654,10 @@ export const WarMethods = {
           this.prompts.push({ type: 'gameover', reason: `${att} conquered your country and annexed it.` });
           return `${att} annexed your country.`;
         }
-        if (w.attacker === 'player') e.absorb(victim.stats.population, victim.stats.gdp, 0.3);
+        if (w.attacker === 'player') {
+          e.absorb(victim.stats.population, victim.stats.gdp, 0.3);
+          this.occupy({ kind: 'annex', nation: victim, pop: victim.stats.population, gdp: victim.stats.gdp * 0.7 });
+        }
         else this.growNation(taker, victim, 1);
         this.annexed[victim.iso] = w.attacker === 'player' ? me : taker.iso;
         this.mapChanges.push({ type: 'annex', iso: victim.iso, by: w.attacker === 'player' ? me : taker.iso, f: 1 });
@@ -617,6 +668,7 @@ export const WarMethods = {
       default: return `${att} won the war against ${def}.`;
     }
   },
+  nationForcesOf(n) { return nationForces(n); },
   shrinkNation(n, f) {
     n.stats = { ...n.stats, population: n.stats.population * (1 - f), gdp: n.stats.gdp * (1 - f) };
     n.gdp = n.stats.gdp;
@@ -636,29 +688,7 @@ export const WarMethods = {
 
   /** Client states: insurgents may topple your government there. */
   stepPuppets() {
-    const d = this.diplomacy;
-    for (const n of Object.values(d.nations)) {
-      if (!n.puppet) continue;
-      const p = n.puppet;
-      p.unrest *= 0.985;
-      n.relation = Math.max(n.relation, 50);
-      // Occupation costs and losses while unrest lasts.
-      const troops = this.military.troops * 0.03 * p.unrest;
-      if (troops > 50) {
-        this.economy.debt += troops * (8 * this.economy.gdp / this.economy.population / 12);
-        const killed = Math.round(troops * 0.0008 * (0.5 + rand()));
-        p.killed = (p.killed || 0) + killed;
-        this.economy.population -= killed;
-      }
-      if (rand() < 0.012 * p.unrest) {
-        n.puppet = null;
-        n.base0 -= 70;
-        d.refreshBases();
-        d.nudge(n.iso, -50);
-        const leader = d.newLeader(n.iso);
-        this.log(`Insurgents toppled the government you installed in ${n.name}. ${leader.title} ${leader.name} now leads a hostile regime.`, 'bad');
-      }
-    }
+    for (const n of Object.values(this.diplomacy.nations)) if (n.puppet) n.relation = Math.max(n.relation, n.puppet.autonomy ? 30 : 50);
   },
 
   /** Hostile, stronger countries may mass troops and attack; other countries may go to war. */
@@ -671,7 +701,7 @@ export const WarMethods = {
     if (m >= 6 && !this.activeWars.some((w) => w.defender === 'player')) {
       for (const n of Object.values(d.nations)) {
         if (n.territory || n.puppet || this.military.bases.includes(n.iso)) continue;
-        const proj = projection(n.distance, n.neighbor, n.forces.reach);
+        const proj = this.aiStaging(n.iso, 'player').proj;
         const ratio = (n.forces.power * proj) / (mine * 1.4);
         const angry = n.relation < -60 && ratio > 1.3;
         if (this.tension[n.iso] !== undefined) {
@@ -698,9 +728,9 @@ export const WarMethods = {
         const b = list[Math.floor(rand() * list.length)];
         if (!a || !b || a === b || peaceful.has(a.iso) || d.between(a.iso, b.iso) > -40) continue;
         if (this.activeWars.some((w) => [w.attacker, w.defender].includes(a.iso) || [w.attacker, w.defender].includes(b.iso))) continue;
-        const proj = projection(d.distanceBetween(a.iso, b.iso), d.neighbours(a.iso, b.iso), a.forces.reach);
-        if (a.forces.power * proj < b.forces.power * 1.3) continue;
-        const goal = d.neighbours(a.iso, b.iso) ? (b.stats.population < 0.1 * a.stats.population && a.forces.power > 6 * b.forces.power ? 'annex' : 'territory') : NUCLEAR.includes(b.iso) ? 'punitive' : 'regime';
+        const st = this.aiStaging(a.iso, b.iso);
+        if (a.forces.power * st.proj < b.forces.power * 1.3) continue;
+        const goal = st.overland ? (b.stats.population < 0.1 * a.stats.population && a.forces.power > 6 * b.forces.power ? 'annex' : 'territory') : NUCLEAR.includes(b.iso) ? 'punitive' : 'regime';
         const w = this.newWar({ attacker: a.iso, defender: b.iso, goal });
         this.worldWarCalm = m + 24;
         this.log(`War! ${a.name} attacked ${b.name}.`, 'bad');
@@ -711,7 +741,7 @@ export const WarMethods = {
   },
   aiAttack(n, ratio) {
     const e = this.economy;
-    const goal = n.neighbor
+    const goal = n.neighbor || this.aiStaging(n.iso, 'player').overland
       ? (e.population < 0.1 * n.stats.population && ratio > 5 && !this.military.nuclear ? 'annex' : 'territory')
       : (ratio > 4 && !this.military.nuclear ? 'regime' : 'punitive');
     const w = this.newWar({ attacker: n.iso, defender: 'player', goal });

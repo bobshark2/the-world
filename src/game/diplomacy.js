@@ -534,6 +534,8 @@ export class Diplomacy {
     return ga && gb ? distanceKm(ga, gb) : 5000;
   }
   neighbours(a, b) { return (GEO[a]?.n || []).includes(b); }
+  /** A country's centre (lon, lat). */
+  centre(iso) { return iso === this.iso ? this.home : GEO[iso]?.c; }
   /** A country's outposts far from home: overseas territories and distant parts of its land. */
   outposts(iso) { return GEO[iso]?.o || []; }
   /** Distance from a point (lon, lat) to a country's centre, in km. */

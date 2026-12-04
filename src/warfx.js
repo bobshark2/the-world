@@ -261,9 +261,11 @@ export function createWarFx(ctx) {
       const far = ca.anchor && cd.anchor ? lonLatToVec3(ca.anchor[0], ca.anchor[1]).angleTo(lonLatToVec3(cd.anchor[0], cd.anchor[1])) : 0;
       const sizeD = scaleFor(D);
       const sizeA = scaleFor(A);
+      // Attacks come from the launch point (a base or overseas land) when there is one.
+      const from = w.launch?.c || ca.anchor;
       if (w.goal === 'punitive') {
         // Air and missile strikes across the target.
-        if (rate(1.6, dt, k * busy)) arc(jitter(ca.anchor, 2), pick(pointsIn(D)), { onArrive: (ll) => { explode(ll, sizeD * 1.2); if (Math.random() < 0.5) explode(jitter(ll, 0.6), sizeD * 0.8); } });
+        if (rate(1.6, dt, k * busy)) arc(jitter(from, w.launch ? 0.6 : 2), pick(pointsIn(D)), { onArrive: (ll) => { explode(ll, sizeD * 1.2); if (Math.random() < 0.5) explode(jitter(ll, 0.6), sizeD * 0.8); } });
         for (let i = count(2.2, dt, k * busy); i > 0; i--) explode(pick(pointsIn(D)), sizeD);
       } else if (w.goal === 'trade') {
         // A blockade: occasional strikes on coastal targets.
@@ -271,9 +273,9 @@ export function createWarFx(ctx) {
       } else {
         // A ground war: shelling along the front, and long-range strikes behind the lines both ways.
         // Landing craft and troopships streaming in from the sea, heaviest while the beachhead is fought for.
-        if (w.amphibious && rate(w.progress < 20 ? 0.9 : 0.3, dt, k * busy)) arc(jitter(ca.anchor, 3), nearFront(w, D), { color: 0x9ad0ff, headColor: 0xe0f2ff, life: 2.4, trail: 26, height: 0.015, headSize: 0.011, onArrive: (ll) => explode(ll, sizeD * 0.6, { noSmoke: true }) });
+        if (w.amphibious && rate(w.progress < 20 ? 0.9 : 0.3, dt, k * busy)) arc(jitter(from, w.launch ? 0.6 : 3), nearFront(w, D), { color: 0x9ad0ff, headColor: 0xe0f2ff, life: 2.4, trail: 26, height: 0.015, headSize: 0.011, onArrive: (ll) => explode(ll, sizeD * 0.6, { noSmoke: true }) });
         for (let i = count(4, dt, k * busy); i > 0; i--) explode(jitter(nearFront(w, D), 0.4), sizeD * 0.75, { noSmoke: Math.random() < 0.5 });
-        if (rate(far > 0.25 ? 0.6 : 0.25, dt, k * busy)) arc(jitter(ca.anchor, 2), pick(pointsIn(D)), { onArrive: (ll) => explode(ll, sizeD * 1.1) });
+        if (rate(far > 0.25 ? 0.6 : 0.25, dt, k * busy)) arc(jitter(from, w.launch ? 0.6 : 2), pick(pointsIn(D)), { onArrive: (ll) => explode(ll, sizeD * 1.1) });
         if (rate(w.progress < 0 ? 0.5 : 0.2, dt, k * busy)) arc(jitter(cd.anchor, 2), pick(pointsIn(A)), { color: 0xff8c6b, onArrive: (ll) => explode(ll, sizeA * 1.1) });
         // Allies' arms deliveries to a side that is getting outside help.
         if (w.aid?.defender > 30 && rate(0.12, dt, k)) {
@@ -295,6 +297,19 @@ export function createWarFx(ctx) {
         for (let j = 0; j < 3; j++) explode(jitter(at, 0.8), scaleFor(n.iso, 0.75), { color: 0xffc060, life: 0.45 + j * 0.15, noSmoke: j > 0, flicker: true });
       }
     }
+    // Insurgents in land you annexed or took (a taken region sits on the side nearest you).
+    const meC = byIso.get(me)?.anchor;
+    for (const o of g.occupied || []) {
+      if (o.lost || o.unrest < 0.2 || !byIso.has(o.iso)) continue;
+      for (let i = count(2.4 * o.unrest, dt, k); i > 0; i--) {
+        let at = pick(pointsIn(o.iso));
+        if (o.kind === 'territory' && meC) {
+          const d2 = (p) => (p[0] - meC[0]) ** 2 + (p[1] - meC[1]) ** 2;
+          for (let t = 0; t < 5; t++) { const q = pick(pointsIn(o.iso)); if (d2(q) < d2(at)) at = q; }
+        }
+        for (let j = 0; j < 3; j++) explode(jitter(at, 0.8), scaleFor(o.iso, 0.75), { color: 0xffc060, life: 0.45 + j * 0.15, noSmoke: j > 0, flicker: true });
+      }
+    }
     // Smoke columns after sabotage.
     for (let i = emitters.length - 1; i >= 0; i--) {
       const e = emitters[i];
@@ -305,7 +320,6 @@ export function createWarFx(ctx) {
         if (Math.random() < 0.25) explode(p, scaleFor(e.iso, 0.7), { noSmoke: true });
       }
     }
-    void me;
   }
 
   function animate(dt) {
