@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The World</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="loading">Loading the world…</div>
+
+  <div id="tooltip" hidden></div>
+  <div id="pin" hidden></div>
+
+  <aside id="info" hidden>
+    <button id="info-close" aria-label="Deselect">×</button>
+    <div id="info-name"></div>
+    <div id="info-status"></div>
+    <div id="info-area"></div>
+  </aside>
+
+  <footer id="help">
+    Drag to rotate · Scroll to zoom · Click a country to see its name
+  </footer>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

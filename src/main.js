@@ -1,0 +1,415 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { geoEquirectangular, geoPath, geoContains, geoBounds, geoArea, geoCentroid } from 'd3-geo';
+import { feature, mesh, neighbors } from 'topojson-client';
+import world from 'world-atlas/countries-50m.json';
+import { describe } from './countryInfo.js';
+
+const EARTH_KM = 6371;
+const OCEAN = '#16324f';
+const PALETTE = ['#e9c46a', '#a7c957', '#f4a261', '#8ecae6', '#e5989b', '#b5a8d6', '#c9ada7', '#90be6d'];
+const SELECTED_FILL = '#ff4d8d';
+
+// ---------- Geometry helpers ----------
+const DEG = Math.PI / 180;
+
+/** lon/lat (degrees) -> point on a sphere of radius r, matching THREE.SphereGeometry's UVs. */
+function lonLatToVec3(lon, lat, r = 1, target = new THREE.Vector3()) {
+  const cl = Math.cos(lat * DEG);
+  return target.set(cl * Math.cos(lon * DEG) * r, Math.sin(lat * DEG) * r, -cl * Math.sin(lon * DEG) * r);
+}
+
+function vec3ToLonLat(v) {
+  const n = v.clone().normalize();
+  return [Math.atan2(-n.z, n.x) / DEG, Math.asin(THREE.MathUtils.clamp(n.y, -1, 1)) / DEG];
+}
+
+/** Line segments on the sphere for a list of [lon, lat] paths. */
+function pathsToSegments(paths, radius) {
+  const pos = [];
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const p = new THREE.Vector3();
+  const q = new THREE.Vector3();
+  for (const path of paths) {
+    for (let i = 0; i < path.length - 1; i++) {
+      const [lon1, lat1] = path[i];
+      const [lon2, lat2] = path[i + 1];
+      // Skip the artificial cut lines the data has along the antimeridian.
+      if (Math.abs(lon1) > 179.99 && Math.abs(lon2) > 179.99 && Math.sign(lon1) === Math.sign(lon2)) continue;
+      lonLatToVec3(lon1, lat1, 1, a);
+      lonLatToVec3(lon2, lat2, 1, b);
+      // Subdivide long edges so they hug the sphere.
+      const steps = Math.max(1, Math.ceil(a.angleTo(b) / (1 * DEG)));
+      for (let s = 0; s < steps; s++) {
+        p.copy(a).lerp(b, s / steps).setLength(radius);
+        q.copy(a).lerp(b, (s + 1) / steps).setLength(radius);
+        pos.push(p.x, p.y, p.z, q.x, q.y, q.z);
+      }
+    }
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return geom;
+}
+
+function featureRings(f) {
+  const g = f.geometry;
+  if (!g) return [];
+  if (g.type === 'Polygon') return g.coordinates;
+  if (g.type === 'MultiPolygon') return g.coordinates.flat();
+  return [];
+}
+
+function largestPolygon(f) {
+  const g = f.geometry;
+  if (g.type === 'Polygon') return { type: 'Polygon', coordinates: g.coordinates };
+  let best = null;
+  let bestArea = -1;
+  for (const coords of g.coordinates) {
+    const poly = { type: 'Polygon', coordinates: coords };
+    const area = geoArea(poly);
+    if (area > bestArea) { bestArea = area; best = poly; }
+  }
+  return best;
+}
+
+// ---------- Data ----------
+const countriesObj = world.objects.countries;
+const countries = feature(world, countriesObj).features.map((f, index) => {
+  const { name, status } = describe(f.properties.name);
+  const area = geoArea(f);
+  const bounds = geoBounds(f); // [[west, south], [east, north]]; west > east when crossing 180°
+  const anchor = geoCentroid(largestPolygon(f));
+  return { index, feature: f, name, status, area, bounds, anchor };
+});
+
+// Color the map so neighbouring countries never share a color.
+const adjacency = neighbors(countriesObj.geometries);
+const colorOf = new Array(countries.length);
+[...countries.keys()]
+  .sort((a, b) => adjacency[b].length - adjacency[a].length)
+  .forEach((i) => {
+    const used = new Set(adjacency[i].map((j) => colorOf[j]));
+    let c = (i * 7) % PALETTE.length; // vary the start so non-neighbours aren't all the same
+    for (let k = 0; k < PALETTE.length && used.has(PALETTE[c]); k++) c = (c + 1) % PALETTE.length;
+    colorOf[i] = PALETTE[c];
+  });
+
+// ---------- Renderer, scene, camera ----------
+const container = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+container.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.001, 100);
+camera.position.copy(lonLatToVec3(15, 25, 3.2)); // start over Europe / Africa
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enablePan = false;
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 1.15;
+controls.maxDistance = 6;
+controls.zoomSpeed = 0.8;
+
+// Lights: a soft ambient plus a light that follows the camera, so the side you look at is always lit.
+scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+const camLight = new THREE.DirectionalLight(0xffffff, 1.4);
+camLight.position.set(-1, 1, 2);
+camera.add(camLight);
+scene.add(camera);
+
+// ---------- Earth texture ----------
+const maxTex = renderer.capabilities.maxTextureSize;
+const TEX_W = Math.min(8192, maxTex);
+const TEX_H = TEX_W / 2;
+
+const projection = geoEquirectangular()
+  .scale(TEX_W / (2 * Math.PI))
+  .translate([TEX_W / 2, TEX_H / 2])
+  .precision(0.1);
+
+// Pristine map, drawn once.
+const baseCanvas = document.createElement('canvas');
+baseCanvas.width = TEX_W;
+baseCanvas.height = TEX_H;
+{
+  const ctx = baseCanvas.getContext('2d');
+  const path = geoPath(projection, ctx);
+  ctx.fillStyle = OCEAN;
+  ctx.fillRect(0, 0, TEX_W, TEX_H);
+  for (const c of countries) {
+    ctx.beginPath();
+    path(c.feature);
+    ctx.fillStyle = c.name === 'Antarctica' ? '#eef3f7' : colorOf[c.index];
+    ctx.fill();
+  }
+}
+
+// What is shown on the globe: the pristine map plus the selected country highlighted.
+const mapCanvas = document.createElement('canvas');
+mapCanvas.width = TEX_W;
+mapCanvas.height = TEX_H;
+const mapCtx = mapCanvas.getContext('2d');
+const mapPath = geoPath(projection, mapCtx);
+
+function redrawMap(selected) {
+  mapCtx.drawImage(baseCanvas, 0, 0);
+  if (selected) {
+    mapCtx.beginPath();
+    mapPath(selected.feature);
+    mapCtx.fillStyle = SELECTED_FILL;
+    mapCtx.fill();
+  }
+  mapTexture.needsUpdate = true;
+}
+
+const mapTexture = new THREE.CanvasTexture(mapCanvas);
+mapTexture.colorSpace = THREE.SRGBColorSpace;
+mapTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+redrawMap(null);
+
+const earth = new THREE.Mesh(
+  new THREE.SphereGeometry(1, 192, 128),
+  new THREE.MeshLambertMaterial({ map: mapTexture }),
+);
+scene.add(earth);
+
+// ---------- Vector borders (crisp at any zoom) ----------
+function meshToPaths(m) {
+  return m.type === 'MultiLineString' ? m.coordinates : [m.coordinates];
+}
+const borders = new THREE.LineSegments(
+  pathsToSegments(meshToPaths(mesh(world, countriesObj, (a, b) => a !== b)), 1.0006),
+  new THREE.LineBasicMaterial({ color: 0x2b2b2b, transparent: true, opacity: 0.85 }),
+);
+const coasts = new THREE.LineSegments(
+  pathsToSegments(meshToPaths(mesh(world, countriesObj, (a, b) => a === b)), 1.0006),
+  new THREE.LineBasicMaterial({ color: 0x0b1a2a, transparent: true, opacity: 0.9 }),
+);
+scene.add(borders, coasts);
+
+// Outlines for hovered / selected country.
+const hoverOutline = new THREE.LineSegments(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }),
+);
+const selectOutline = new THREE.LineSegments(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: 0xffffff }),
+);
+scene.add(hoverOutline, selectOutline);
+
+function setOutline(line, country) {
+  line.geometry.dispose();
+  line.geometry = country ? pathsToSegments(featureRings(country.feature), 1.0012) : new THREE.BufferGeometry();
+}
+
+// ---------- Atmosphere & stars ----------
+const atmosphere = new THREE.Mesh(
+  new THREE.SphereGeometry(1.12, 96, 64),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vNormal;
+      varying vec3 vView;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vView = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vNormal;
+      varying vec3 vView;
+      void main() {
+        float rim = 1.0 - abs(dot(vNormal, vView));
+        float glow = pow(clamp(1.0 - rim, 0.0, 1.0), 3.0);
+        gl_FragColor = vec4(0.35, 0.65, 1.0, 1.0) * glow * 0.9;
+      }`,
+  }),
+);
+scene.add(atmosphere);
+
+{
+  const n = 4000;
+  const pos = new Float32Array(n * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    v.randomDirection().multiplyScalar(40 + Math.random() * 20);
+    pos.set([v.x, v.y, v.z], i * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.08, sizeAttenuation: true })));
+}
+
+// ---------- Picking ----------
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+
+function inBounds([lon, lat], [[w, s], [e, n]]) {
+  if (lat < s - 0.01 || lat > n + 0.01) return false;
+  return w <= e ? lon >= w - 0.01 && lon <= e + 0.01 : lon >= w - 0.01 || lon <= e + 0.01;
+}
+
+function angularDistance([lon1, lat1], [lon2, lat2]) {
+  return lonLatToVec3(lon1, lat1).angleTo(lonLatToVec3(lon2, lat2));
+}
+
+const SMALL_AREA = 0.0005; // steradians (~20,000 km²): tiny countries get a little click tolerance
+
+function pickCountry(clientX, clientY) {
+  ndc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hit = raycaster.intersectObject(earth, false)[0];
+  if (!hit) return null;
+  const lonLat = vec3ToLonLat(hit.point);
+
+  for (const c of countries) {
+    if (inBounds(lonLat, c.bounds) && geoContains(c.feature, lonLat)) return c;
+  }
+
+  // Nothing directly under the cursor: allow near-misses on tiny countries / islands.
+  const tolerance = (camera.position.length() - 1) * 0.012;
+  let best = null;
+  let bestDist = tolerance;
+  for (const c of countries) {
+    if (c.area > SMALL_AREA) continue;
+    const d = angularDistance(lonLat, c.anchor);
+    if (d < bestDist) { bestDist = d; best = c; }
+  }
+  return best;
+}
+
+// ---------- UI ----------
+const canvasEl = renderer.domElement;
+const tooltip = document.getElementById('tooltip');
+const pin = document.getElementById('pin');
+const info = document.getElementById('info');
+const infoName = document.getElementById('info-name');
+const infoStatus = document.getElementById('info-status');
+const infoArea = document.getElementById('info-area');
+
+let hovered = null;
+let selected = null;
+let selectedAnchor = null;
+
+function setHovered(c) {
+  if (c === hovered) return;
+  hovered = c;
+  setOutline(hoverOutline, c && c !== selected ? c : null);
+  canvasEl.classList.toggle('over-country', !!c);
+}
+
+function select(c) {
+  if (c === selected) return;
+  selected = c;
+  redrawMap(c);
+  setOutline(selectOutline, c);
+  setOutline(hoverOutline, hovered && hovered !== c ? hovered : null);
+
+  if (!c) {
+    info.hidden = true;
+    pin.hidden = true;
+    selectedAnchor = null;
+    return;
+  }
+  infoName.textContent = c.name;
+  infoStatus.textContent = c.status;
+  const km2 = c.area * EARTH_KM * EARTH_KM;
+  infoArea.textContent = `Approx. area: ${km2 < 1000 ? Math.round(km2) : Math.round(km2).toLocaleString()} km²`;
+  info.hidden = false;
+  pin.textContent = c.name;
+  selectedAnchor = lonLatToVec3(c.anchor[0], c.anchor[1], 1.0012);
+}
+
+document.getElementById('info-close').addEventListener('click', () => select(null));
+
+// Click vs drag: only treat it as a click if the pointer barely moved.
+let downPos = null;
+canvasEl.addEventListener('pointerdown', (e) => {
+  downPos = { x: e.clientX, y: e.clientY };
+  canvasEl.classList.add('dragging');
+});
+window.addEventListener('pointerup', (e) => {
+  canvasEl.classList.remove('dragging');
+  if (!downPos || e.target !== canvasEl) { downPos = null; return; }
+  const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+  downPos = null;
+  if (moved < 5) select(pickCountry(e.clientX, e.clientY));
+});
+
+let pointer = null;
+canvasEl.addEventListener('pointermove', (e) => { pointer = { x: e.clientX, y: e.clientY }; });
+canvasEl.addEventListener('pointerleave', () => { pointer = null; });
+
+function updateHover() {
+  if (!pointer || downPos) {
+    if (!pointer) setHovered(null);
+    tooltip.hidden = true;
+    return;
+  }
+  const c = pickCountry(pointer.x, pointer.y);
+  setHovered(c);
+  if (c && c !== selected) {
+    tooltip.textContent = c.name;
+    tooltip.style.left = `${pointer.x}px`;
+    tooltip.style.top = `${pointer.y}px`;
+    tooltip.hidden = false;
+  } else {
+    tooltip.hidden = true;
+  }
+}
+
+const projected = new THREE.Vector3();
+function updatePin() {
+  if (!selectedAnchor) return;
+  // Visible only when the anchor is on the hemisphere facing the camera.
+  const facing = selectedAnchor.dot(camera.position) > selectedAnchor.lengthSq();
+  if (!facing) { pin.hidden = true; return; }
+  projected.copy(selectedAnchor).project(camera);
+  pin.style.left = `${(projected.x * 0.5 + 0.5) * window.innerWidth}px`;
+  pin.style.top = `${(-projected.y * 0.5 + 0.5) * window.innerHeight}px`;
+  pin.hidden = false;
+}
+
+// ---------- Loop ----------
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+let lastPointer = null;
+let lastCamPos = new THREE.Vector3();
+function animate() {
+  requestAnimationFrame(animate);
+
+  // Slower rotation when zoomed in, so the globe stays controllable up close.
+  const altitude = camera.position.length() - 1;
+  controls.rotateSpeed = THREE.MathUtils.clamp(altitude * 0.45, 0.03, 1);
+  controls.update();
+
+  // Re-pick only when the pointer or camera moved.
+  if (pointer !== lastPointer || !camera.position.equals(lastCamPos)) {
+    lastPointer = pointer;
+    lastCamPos.copy(camera.position);
+    updateHover();
+  }
+  updatePin();
+  renderer.render(scene, camera);
+}
+
+document.getElementById('loading').remove();
+animate();
+
+// Exposed for debugging in the browser console.
+window.__world = { countries, select, camera, controls };
