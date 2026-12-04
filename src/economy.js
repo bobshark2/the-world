@@ -111,6 +111,8 @@ export class Economy {
     this.groupApproval = Object.fromEntries(GROUP_KEYS.map((k) => [k, START_APPROVAL]));
     this.scandal = 0; // approval penalty that fades over time
     this.warMood = 0; // rallying round the flag (+) or war weariness (-), set by the game
+    this.draftMood = 0; // conscription and foreign bases (−), set by the game
+    this.conscripts = 0; // extra people in uniform, out of the labour force
     this.groupBoost = Object.fromEntries(GROUP_KEYS.map((k) => [k, 0])); // event mood swings, fade over time
     // Business cycle: confidence (x) swings around zero; credit builds up in good times.
     this.cycle = { on: true, x: 0, v: 0, credit: 0 };
@@ -334,7 +336,7 @@ export class Economy {
       -0.05, 0.05,
     );
     this.population *= 1 + popGrowth / 12;
-    this.laborForce = this.population * this.laborShareBase * (1 + 0.012 * (p.retirementAge - st.retirementAge));
+    this.laborForce = this.population * this.laborShareBase * (1 + 0.012 * (p.retirementAge - st.retirementAge)) - this.conscripts;
 
     this.gdpHistory.push(this.gdp);
     if (this.gdpHistory.length > 12) this.gdpHistory.shift();
@@ -372,6 +374,7 @@ export class Economy {
       - Math.min(15, Math.max(0, this.debtPct - Math.max(60, this.start.debtPct)) * 0.15)
       - this.scandal
       + this.warMood
+      + this.draftMood
       - (this.shutdown ? this.shutdown.penalty : 0);
     // Each income group adds its own view of its money and homes. Prices hurt the poor most.
     const pain = clamp(inflationPain, -8, 25);

@@ -2,7 +2,7 @@
 // you or between other countries, and what winning or losing means. Mixed into Game.
 import {
   Military, War, WAR_GOALS, COMMIT_LEVELS, COMMANDS, NUCLEAR, fightMonth, estimate, nationForces, makeGeneral,
-  projection, reach, traitMul, hasTrait, gstat,
+  projection, reach, traitMul, hasTrait, gstat, quality, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS, DEFAULT_SPLIT,
 } from './military.js';
 import { BLOCS } from './worldData.js';
 import { makeNameGenerator } from './names.js';
@@ -13,7 +13,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const rand = () => Math.random();
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 
-export const MIL_COSTS = { appoint: 5, dismiss: 10, war: 20, strike: 15, peace: 5, arms: 10, escalate: 10 };
+export const MIL_COSTS = { appoint: 5, dismiss: 10, war: 20, strike: 15, peace: 5, arms: 10, escalate: 10, draft: 15, split: 5, doctrine: 10, industry: 10, buy: 10, base: 20, closeBase: 10 };
 
 /** Defence blocs a foreign country belongs to (Realism only). */
 function defenceBlocsOf(d, iso) {
@@ -80,7 +80,7 @@ export const WarMethods = {
     const mil = this.military;
     if (iso === 'player') {
       const general = mil.general(w.commander) || mil.commands.chief;
-      return { power: mil.power(this.economy), troops: mil.troops, general, support: mil.commands, nuclear: mil.nuclear };
+      return { power: mil.power(this.economy), troops: mil.troops, general, support: mil.commands, nuclear: mil.nuclear, doctrine: mil.doctrine };
     }
     const n = this.diplomacy.nations[iso];
     return { power: n.forces.power, troops: n.forces.troops, general: s === 'attacker' ? w.foeGeneral : w.defGeneral, support: null, nuclear: n.forces.nuclear };
@@ -139,7 +139,7 @@ export const WarMethods = {
     const est = estimate(() => {
       const w = new War({ id: 0, attacker: 'player', defender: iso, goal, commit, month: 0, commander: commanderId });
       w.allies.defender = exp;
-      const a = { power: this.military.power(this.economy), troops: this.military.troops, general: this.military.general(commanderId), support: this.military.commands };
+      const a = { power: this.military.power(this.economy), troops: this.military.troops, general: this.military.general(commanderId), support: this.military.commands, doctrine: this.military.doctrine };
       const b = { power: n.forces.power, troops: n.forces.troops, general: null, support: null, nuclear: n.forces.nuclear };
       return { w, a, b, proj, limit: 48 };
     });
@@ -204,6 +204,15 @@ export const WarMethods = {
     } else if (w.defender === 'player') {
       const mine = d.blocs.filter((b) => b.benefits?.defence);
       const seen = new Set();
+      for (const iso of this.military.bases) {
+        const n = d.nations[iso];
+        if (!n || iso === w.attacker) continue;
+        seen.add(iso);
+        if (rand() < 0.85) {
+          w.allies.defender.push({ iso, power: n.forces.power * 0.6 });
+          this.log(`${n.name}, whose troops are based in your country, joined the fight.`, 'good');
+        }
+      }
       for (const b of mine) {
         for (const m of b.members) {
           const n = d.nations[m];
@@ -329,6 +338,7 @@ export const WarMethods = {
     const m = this.month;
     const mil = this.military;
     mil.step(e);
+    this.stepBuild();
     if (m % 12 === 0) {
       for (const { g, command } of mil.yearly()) {
         this.log(`${g.rank} ${g.name} retired from the ${COMMANDS[command].label}. Appoint a replacement in the Military tab.`);
@@ -577,11 +587,11 @@ export const WarMethods = {
     const d = this.diplomacy;
     const e = this.economy;
     const m = this.month;
-    const mine = this.military.power(e);
+    const mine = this.military.power(e) * this.military.doc.def + this.protectorPower() * 0.5;
     // Against you.
     if (m >= 6 && !this.activeWars.some((w) => w.defender === 'player')) {
       for (const n of Object.values(d.nations)) {
-        if (n.territory || n.puppet) continue;
+        if (n.territory || n.puppet || this.military.bases.includes(n.iso)) continue;
         const proj = projection(n.distance, n.neighbor, n.forces.reach);
         const ratio = (n.forces.power * proj) / (mine * 1.4);
         const angry = n.relation < -60 && ratio > 1.3;
@@ -630,6 +640,183 @@ export const WarMethods = {
     this.callAllies(w);
     this.log(`${n.name} attacked your country!`, 'bad');
     this.prompts.push({ type: 'info', title: `${n.name} has attacked!`, text: `${n.name} has launched ${goal === 'punitive' ? 'missile and air strikes against' : 'an invasion of'} your country. Its aim: ${{ punitive: 'to punish your government', trade: 'to force open your markets', territory: 'to seize a border region', regime: 'to overthrow your government', annex: 'to conquer and annex your whole country' }[goal]}. Your generals are organising the defence; check the Military tab to choose who leads it.${w.allies.defender.length ? ` ${w.allies.defender.map((x) => this.diplomacy.nations[x.iso]?.name).join(', ')} came to your aid.` : ''}` });
+  },
+  // ---------- Building your forces ----------
+  protectorPower() {
+    return this.military.bases.reduce((a, iso) => a + (this.diplomacy.nations[iso]?.forces.power ?? 0), 0);
+  },
+  draftLean(level) {
+    const up = DRAFT[level].size > DRAFT[this.military.draft].size;
+    const threat = this.activeWars.some((w) => w.defender === 'player') || Object.keys(this.tension).length ? 0.45 : 0;
+    const sign = up ? 1 : -1;
+    return { national: sign * 0.3 + threat, centre: sign * -0.05 + threat, liberty: sign * -0.35 + threat, workers: sign * -0.15 + threat, green: sign * -0.3 + threat };
+  },
+  draftVoteEstimate(level) {
+    const lean = this.draftLean(level);
+    return this.members.filter((m) => (lean[partyBase(m.party)] ?? 0) + 0.4 * m.relationship + (m.party === this.leaderParty ? 0.3 : 0) > 0).length;
+  },
+  setDraft(level) {
+    const mil = this.military;
+    if (!DRAFT[level] || level === mil.draft || this.capital < MIL_COSTS.draft) return null;
+    this.capital -= MIL_COSTS.draft;
+    const lean = this.draftLean(level);
+    const result = tally(this.members, (m) => (lean[partyBase(m.party)] ?? 0) + 0.4 * m.relationship + (m.party === this.leaderParty ? 0.3 : 0) + (rand() - 0.5) * 0.4);
+    const passed = result.yes > SEATS / 2;
+    this.prompts.push({ type: 'vote', title: passed ? 'Draft law passed' : 'Draft law failed', passed, result, lines: [`Military service: ${DRAFT[mil.draft].label} → ${DRAFT[level].label}`], needed: 51 });
+    if (!passed) { this.log(`The legislature rejected your draft law ${result.yes}–${result.no}.`, 'bad'); return null; }
+    const up = DRAFT[level].size > DRAFT[mil.draft].size;
+    mil.draft = level;
+    if (up) this.economy.addScandal(1.5);
+    const msg = `Military service is now: ${DRAFT[level].label.toLowerCase()}.`;
+    this.log(msg);
+    return msg;
+  },
+  setSplit(split) {
+    const total = split.personnel + split.equipment + split.training;
+    if (!(total > 0) || this.capital < MIL_COSTS.split) return null;
+    this.capital -= MIL_COSTS.split;
+    const mil = this.military;
+    mil.split = { personnel: split.personnel / total, equipment: split.equipment / total, training: split.training / total };
+    const msg = `New defence spending plan: ${Math.round(mil.split.personnel * 100)}% people, ${Math.round(mil.split.equipment * 100)}% equipment, ${Math.round(mil.split.training * 100)}% training.`;
+    this.log(msg);
+    return msg;
+  },
+  setDoctrine(key) {
+    const mil = this.military;
+    if (!DOCTRINES[key] || key === mil.doctrine || this.capital < MIL_COSTS.doctrine) return null;
+    this.capital -= MIL_COSTS.doctrine;
+    mil.doctrineChange = { to: key, at: this.month + 18 };
+    const msg = `Your forces begin retraining for ${DOCTRINES[key].label.toLowerCase()}. It takes 18 months.`;
+    this.log(msg);
+    return msg;
+  },
+  industryCost() { return 0.01 * this.economy.gdp; },
+  canBuildIndustry() {
+    const mil = this.military;
+    if (mil.industry >= 3) return { ok: false, why: 'Your arms industry is fully built.' };
+    if (mil.industryBuild) return { ok: false, why: 'Already building.' };
+    if (this.economy.gdp / this.economy.population < 4000) return { ok: false, why: 'Your economy is too poor to support an arms industry.' };
+    if (this.capital < MIL_COSTS.industry) return { ok: false, why: 'Not enough political capital.' };
+    return { ok: true };
+  },
+  buildIndustry() {
+    if (!this.canBuildIndustry().ok) return null;
+    this.capital -= MIL_COSTS.industry;
+    const mil = this.military;
+    mil.industryBuild = { level: mil.industry + 1, at: this.month + 24, perMonth: this.industryCost() / 24 };
+    const msg = `You launched a programme to build up the arms industry (level ${mil.industry + 1}): ${(this.industryCost() / 1e9).toFixed(1)} billion dollars over two years.`;
+    this.log(msg);
+    return msg;
+  },
+  /** Can you buy weapons from this country? { ok, why } */
+  sellerCheck(iso) {
+    const n = this.diplomacy.nations[iso];
+    const s = SELLERS[iso];
+    if (!n || !s) return { ok: false, why: 'Not an arms seller.' };
+    if (n.sanctioned || n.sanctionsUs) return { ok: false, why: 'Not while there are sanctions between you.' };
+    if (this.activeWars.some((w) => w.playerSide && (w.attacker === iso || w.defender === iso))) return { ok: false, why: 'You are at war with them.' };
+    if (n.relation < s.min) return { ok: false, why: `They only sell to friends (relations ${s.min}+).` };
+    return { ok: true };
+  },
+  buyArms(iso, key) {
+    const pkg = ARMS_PACKAGES.find((p) => p.key === key);
+    if (!pkg || !this.sellerCheck(iso).ok || this.capital < MIL_COSTS.buy) return null;
+    this.capital -= MIL_COSTS.buy;
+    const e = this.economy;
+    const d = this.diplomacy;
+    const cost = (pkg.pct / 100) * e.gdp;
+    e.debt += cost;
+    // Imported kit is worth more to a country whose own technology lags behind the seller's.
+    const edge = clamp(SELLERS[iso].quality / quality(e.gdp / e.population), 0.8, 2.5);
+    this.military.deliveries.push({ from: iso, perMonth: (cost * edge) / pkg.months, monthsLeft: pkg.months, cost });
+    d.nudge(iso, 4 + pkg.pct * 4);
+    for (const n of Object.values(d.nations)) if (n.iso !== iso && d.between(n.iso, iso) <= -40) d.nudge(n.iso, -3 - pkg.pct * 2);
+    const msg = `You ordered ${(cost / 1e9).toFixed(1)} billion dollars of weapons from ${d.nations[iso].name}. Deliveries over ${pkg.months} months.`;
+    this.log(msg);
+    return msg;
+  },
+  /** Will they station troops with you? { ok, why, chance } */
+  baseCheck(iso) {
+    const n = this.diplomacy.nations[iso];
+    if (!n || !PROTECTORS.includes(iso)) return { ok: false, why: 'Only great powers station troops abroad.' };
+    if (this.military.bases.includes(iso)) return { ok: false, why: 'Their troops are already here.' };
+    if (n.relation < 50) return { ok: false, why: 'Only close friends (relations 50+).' };
+    if (this.military.bases.some((b) => this.diplomacy.between(b, iso) <= -30)) return { ok: false, why: 'A rival of theirs already has troops here.' };
+    if (this.capital < MIL_COSTS.base) return { ok: false, why: 'Not enough political capital.' };
+    const shared = this.diplomacy.blocs.some((b) => b.benefits?.defence && b.members.includes(iso));
+    return { ok: true, chance: clamp(0.25 + (n.relation - 50) / 60 + (shared ? 0.2 : 0), 0.1, 0.9) };
+  },
+  inviteBase(iso) {
+    const c = this.baseCheck(iso);
+    if (!c.ok) return null;
+    this.capital -= MIL_COSTS.base;
+    const d = this.diplomacy;
+    const n = d.nations[iso];
+    if (rand() > c.chance) {
+      d.nudge(iso, 3);
+      const msg = `${n.name} declined to station troops in your country, for now.`;
+      this.log(msg, 'bad');
+      return msg;
+    }
+    this.military.bases.push(iso);
+    n.base0 += 15;
+    for (const x of Object.values(d.nations)) if (x.iso !== iso && d.between(x.iso, iso) <= -30) { d.nudge(x.iso, -20); x.base0 -= 8; }
+    d.refreshBases();
+    const msg = `${n.name} will base troops in your country. Its rivals are furious, and some of your people protest.`;
+    this.log(msg, 'good');
+    return msg;
+  },
+  closeBase(iso) {
+    const mil = this.military;
+    if (!mil.bases.includes(iso) || this.capital < MIL_COSTS.closeBase) return null;
+    this.capital -= MIL_COSTS.closeBase;
+    mil.bases = mil.bases.filter((b) => b !== iso);
+    const n = this.diplomacy.nations[iso];
+    if (n) { n.base0 -= 15; this.diplomacy.nudge(iso, -25); this.diplomacy.refreshBases(); }
+    const msg = `You told ${n?.name ?? iso} to withdraw its troops.`;
+    this.log(msg);
+    return msg;
+  },
+  /** Monthly upkeep of the force-building choices. */
+  stepBuild() {
+    const mil = this.military;
+    const e = this.economy;
+    const d = this.diplomacy;
+    // Being forced to serve is unpopular, less so in wartime; so are foreign troops.
+    const defending = this.activeWars.some((w) => w.defender === 'player');
+    const draft = Math.min(0, DRAFT[mil.draft].mood - DRAFT[mil.draft0].mood) * (defending ? 0.3 : 1);
+    e.draftMood = draft - 0.8 * mil.bases.length;
+    if (mil.doctrineChange && this.month >= mil.doctrineChange.at) {
+      mil.doctrine = mil.doctrineChange.to;
+      mil.doctrineChange = null;
+      this.log(`Your forces now follow a ${DOCTRINES[mil.doctrine].label.toLowerCase()} doctrine.`, 'good');
+    }
+    const b = mil.industryBuild;
+    if (b) {
+      e.debt += b.perMonth;
+      if (this.month >= b.at) {
+        mil.industry = b.level;
+        mil.industryBuild = null;
+        this.log(`Your arms industry has grown (level ${mil.industry}): equipment costs less, and you sell weapons abroad.`, 'good');
+      }
+    }
+    if (mil.industry) e.debt -= (mil.industry * 0.0006 * e.gdp) / 12; // arms exports
+    // Sellers who fall out with you stop delivering.
+    for (const del of mil.deliveries) {
+      const n = d.nations[del.from];
+      if (n && (n.relation < 0 || n.sanctioned || n.sanctionsUs)) {
+        del.monthsLeft = 0;
+        this.log(`${n.name} halted its weapons deliveries.`, 'bad');
+      }
+    }
+    mil.deliveries = mil.deliveries.filter((x) => x.monthsLeft > 0);
+    // Base hosts who become hostile pull out.
+    for (const iso of [...mil.bases]) {
+      if (!d.nations[iso] || d.nations[iso].relation < 10) {
+        mil.bases = mil.bases.filter((x) => x !== iso);
+        this.log(`${d.nations[iso]?.name ?? iso} withdrew its troops from your country.`, 'bad');
+      }
+    }
   },
   /** Weapons sent from an event (no political capital). */
   sendArmsFree(w, side) {

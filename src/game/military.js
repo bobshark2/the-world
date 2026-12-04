@@ -25,7 +25,7 @@ export function milData(stats) {
   const troops = d.troops ?? Math.round(stats.population * 0.003);
   return { spend, troops };
 }
-const quality = (gdpPerHead) => clamp((gdpPerHead / 50000) ** 0.3, 0.35, 1.3);
+export const quality = (gdpPerHead) => clamp((gdpPerHead / 50000) ** 0.3, 0.35, 1.3);
 /** Fighting power from equipment ($), troops and technology. */
 export function power(equipment, troops, gdpPerHead) {
   return Math.max(0.01, (Math.max(0, equipment) / 1e9) ** 0.6 * (Math.max(0, troops) / 1e4) ** 0.4 * quality(gdpPerHead));
@@ -106,6 +106,37 @@ export function gstat(g, key) {
 export const traitMul = (g, key) => (g ? g.traits.reduce((a, t) => a * (TRAITS[t][key] ?? 1), 1) : 1);
 export const hasTrait = (g, t) => !!g?.traits.includes(t);
 
+// ---------- Building your forces ----------
+/** Countries with conscription in 2026 (universal or selective). */
+const CONSCRIPTION = {
+  universal: ['PRK', 'KOR', 'ISR', 'TWN', 'SGP', 'FIN', 'EST', 'GRC', 'CYP', 'TUR', 'IRN', 'EGY', 'ERI', 'CUB', 'VNM', 'SYR', 'UKR', 'RUS', 'BLR', 'ARM', 'AZE', 'GEO', 'MNG', 'KAZ', 'UZB', 'TKM', 'TJK', 'KGZ', 'CHE', 'AUT', 'MMR', 'DZA', 'LAO', 'KHM', 'COL', 'VEN', 'BOL'],
+  selective: ['NOR', 'SWE', 'DNK', 'LTU', 'LVA', 'THA', 'BRA', 'MEX', 'MAR', 'TUN', 'CHN', 'IDN', 'AGO', 'MOZ', 'SDN', 'CHL', 'PRY', 'ECU', 'PER', 'GTM', 'HRV'],
+};
+export const DRAFT = {
+  none: { label: 'Volunteers only', size: 1, mood: 0, blurb: 'A professional force. Smaller, and nobody is forced to serve.' },
+  selective: { label: 'Selective service', size: 1.7, mood: -1, blurb: 'Some young people are called up each year. More troops, cheaply.' },
+  universal: { label: 'Universal service', size: 3, mood: -2.5, blurb: 'Everyone serves for a year or two. A huge army, taken out of the workforce. Unpopular unless people are used to it.' },
+};
+export const DOCTRINES = {
+  balanced: { label: 'Balanced', blurb: 'Ready for anything, special at nothing.', atk: 1, def: 1, reach: 1 },
+  territorial: { label: 'Territorial defence', blurb: 'Reserves, mines, fortified towns and guerrilla plans. Very hard to invade, and insurgents fight on if you lose. Weak at attacking, especially abroad.', atk: 0.75, def: 1.45, reach: 0.6 },
+  expeditionary: { label: 'Expeditionary', blurb: 'Ships, transport planes and marines. Strikes far from home, but home defence suffers.', atk: 1.15, def: 0.9, reach: 1.35 },
+};
+/** Arms sellers: how good their kit is, and how friendly you must be. */
+export const SELLERS = {
+  USA: { quality: 1.3, min: 40 }, FRA: { quality: 1.2, min: 30 }, GBR: { quality: 1.2, min: 35 }, DEU: { quality: 1.2, min: 40 },
+  ISR: { quality: 1.25, min: 40 }, KOR: { quality: 1.15, min: 25 }, RUS: { quality: 1, min: 20 }, CHN: { quality: 1, min: 20 },
+  TUR: { quality: 0.95, min: 15 }, IND: { quality: 0.9, min: 20 }, IRN: { quality: 0.8, min: 30 },
+};
+export const ARMS_PACKAGES = [
+  { key: 'small', label: 'Small order', pct: 0.25, months: 6 },
+  { key: 'medium', label: 'Major order', pct: 0.75, months: 12 },
+  { key: 'large', label: 'Huge order', pct: 2, months: 24 },
+];
+/** Countries that may station troops in yours. */
+export const PROTECTORS = ['USA', 'RUS', 'CHN', 'FRA', 'GBR', 'TUR', 'IND'];
+export const DEFAULT_SPLIT = { personnel: 0.45, equipment: 0.35, training: 0.2 };
+
 // ---------- Your armed forces ----------
 export class Military {
   constructor(stats, econ) {
@@ -127,6 +158,23 @@ export class Military {
     }
     this.pool = Array.from({ length: 5 }, () => makeGeneral(stats, this.nameGen));
     this.stats = stats;
+    this.draft0 = CONSCRIPTION.universal.includes(this.iso) ? 'universal' : CONSCRIPTION.selective.includes(this.iso) ? 'selective' : 'none';
+    this.draft = this.draft0;
+    this.split = { ...DEFAULT_SPLIT };
+    this.doctrine = 'balanced';
+    this.doctrineChange = null; // { to, at }: retraining takes time
+    this.industry = 0; // domestic arms industry, 0-3
+    this.industryBuild = null; // { level, at }
+    this.deliveries = []; // { from, perMonth, monthsLeft }
+    this.bases = []; // countries with troops based in yours
+  }
+  get doc() { return DOCTRINES[this.doctrine]; }
+  /** Training makes the same troops and kit worth more. */
+  get quality() { return 0.8 + this.split.training; }
+  /** Troops you'd have at today's spending and draft. */
+  troopTarget(econ) {
+    const money = Math.sqrt(Math.max(0.05, (econ.budget.defence / this.defence0) * (this.split.personnel / DEFAULT_SPLIT.personnel)));
+    return Math.min(econ.population * 0.06, this.troops0 * money * DRAFT[this.draft].size / DRAFT[this.draft0].size);
   }
   get generals() { return [...Object.values(this.commands).filter(Boolean), ...this.pool]; }
   general(id) { return this.generals.find((g) => g.id === id) || null; }
@@ -135,13 +183,19 @@ export class Military {
   /** Monthly: equipment builds up from the defence budget; troop numbers follow spending slowly. */
   step(econ) {
     const budget = (econ.budget.defence / 100) * econ.gdp;
-    this.equipment += budget / 12 - this.equipment * WEAR / 12;
-    const target = this.troops0 * Math.sqrt(Math.max(0.05, econ.budget.defence / this.defence0));
-    this.troops += (target - this.troops) * 0.01;
+    const buy = budget * (this.split.equipment / DEFAULT_SPLIT.equipment) * (1 + 0.12 * this.industry);
+    let arriving = 0;
+    for (const d of this.deliveries) { arriving += d.perMonth; d.monthsLeft--; }
+    this.deliveries = this.deliveries.filter((d) => d.monthsLeft > 0);
+    this.equipment += buy / 12 + arriving - this.equipment * WEAR / 12;
+    // Draft changes move troop numbers within a year or two; money moves them slowly.
+    const target = this.troopTarget(econ);
+    this.troops += (target - this.troops) * (this.draft !== this.draft0 ? 0.06 : 0.01);
+    econ.conscripts = Math.max(0, this.troops - this.troops0);
   }
   perHead(econ) { return econ.gdp / Math.max(1, econ.population); }
-  power(econ) { return power(this.equipment, this.troops, this.perHead(econ)); }
-  reach() { return reach(this.equipment, this.landlocked); }
+  power(econ) { return power(this.equipment, this.troops, this.perHead(econ)) * this.quality; }
+  reach() { return clamp(reach(this.equipment, this.landlocked) * this.doc.reach, 0, 1); }
 
   /** Yearly: generals age and retire; new officers come up. */
   yearly() {
@@ -213,6 +267,8 @@ export function fightMonth(w, a, b, proj) {
   let def = b.power * (w.goal === 'punitive' ? 0.35 : 1) * 1.4
     * (1 + skill(gb, 'defence') + skill(gb, 'leadership') + sup(b.support, ['army', 'air', 'chief']) * 0.7);
   if (b.nuclear && w.goal !== 'punitive') def *= 1.8; // nobody pushes a nuclear power too far
+  if (a.doctrine) atk *= DOCTRINES[a.doctrine].atk;
+  if (b.doctrine) def *= DOCTRINES[b.doctrine].def;
   def += w.aid.defender;
   for (const x of w.allies.attacker) atk += x.power * 0.5;
   for (const x of w.allies.defender) def += x.power * 0.5;

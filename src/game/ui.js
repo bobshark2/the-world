@@ -12,7 +12,7 @@ import { SECTORS } from './sectors.js';
 import { ANCHORS } from './currency.js';
 import { the, The } from './worldData.js';
 import { WAR_GOALS, COMMIT_LEVELS, COMMANDS, MIL_COSTS } from './warfare.js';
-import { TRAITS, gstat } from './military.js';
+import { TRAITS, gstat, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS } from './military.js';
 import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
 import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc, fxRate } from '../format.js';
@@ -1460,6 +1460,8 @@ function renderMilitary() {
     <div class="title">Armed forces</div>
     <div class="status">${mine.length ? `<span class="bad">At war</span>` : 'At peace'} · ranked #${militaryRank(g)} in the world by strength</div>
     ${row('Fighting strength', `${mil.power(e).toFixed(0)} <span class="muted small">(index)</span>`)}
+    ${mil.doctrine !== 'balanced' ? row('Strength at home / abroad', `${(mil.power(e) * mil.doc.def).toFixed(0)} / ${(mil.power(e) * mil.doc.atk).toFixed(0)}`) : ''}
+    ${mil.bases.length ? row('Foreign troops here', mil.bases.map((x) => esc(g.diplomacy.nations[x]?.name ?? x)).join(', ')) : ''}
     ${row('Active troops', num(mil.troops))}
     ${row('Defence spending', `${pct(e.budget.defence, 1)} of GDP · ${money((e.budget.defence / 100) * e.gdp)}/yr`)}
     ${row('Equipment', money(mil.equipment, 1))}
@@ -1467,6 +1469,7 @@ function renderMilitary() {
     ${row('Nuclear weapons', mil.nuclear ? 'Yes' : 'No')}
     <div class="muted small">Strength comes from equipment (built up from the defence budget over years), troops and technology. Change defence spending in the Budget tab.</div>
     <div class="btns"><button class="primary" data-mil="plan">⚔ Plan a campaign</button></div>
+    ${buildHtml(g)}
     ${mine.length ? `<div class="section">Your wars</div>${mine.map((w) => warHtml(g, w)).join('')}` : ''}
     <div class="section">Commands</div>
     <div class="muted small">Generals' skills count in every war: the commander most, the chiefs of the forces involved a little. Disloyal, popular generals are dangerous.</div>
@@ -1488,7 +1491,97 @@ function renderMilitary() {
     confirmDialog(`Dismiss ${gen.name}?`, `${gen.rank} ${gen.name} will leave the armed forces.${gen.popularity > 55 ? ' They are popular: voters will not like it.' : ''}`, 'Dismiss', true, () => g.dismissGeneral(gen.id));
   }));
   bindWars(body);
+  bindBuild(body);
   body.querySelectorAll('[data-iso]').forEach((el) => el.addEventListener('click', () => hooks.selectIso?.(el.dataset.iso)));
+}
+
+// ---- Building your forces ----
+function buildHtml(g) {
+  const mil = g.military;
+  const e = g.economy;
+  const d = g.diplomacy;
+  const sp = mil.split;
+  const ib = mil.industryBuild;
+  const ind = g.canBuildIndustry();
+  const sellers = Object.keys(SELLERS).filter((iso) => d.nations[iso]);
+  const okSellers = sellers.filter((iso) => g.sellerCheck(iso).ok);
+  const protectors = PROTECTORS.filter((iso) => d.nations[iso] && !mil.bases.includes(iso));
+  const arriving = mil.deliveries.reduce((a, x) => a + x.perMonth * x.monthsLeft, 0);
+  return `
+    <div class="section">Building your forces</div>
+    <div class="bloc"><div class="bloc-head"><b>Military service</b> <span class="muted small">Now: ${esc(DRAFT[mil.draft].label)}${mil.draft0 !== mil.draft ? ` (was ${esc(DRAFT[mil.draft0].label.toLowerCase())})` : ''}</span></div>
+      <div class="muted small">${esc(DRAFT[mil.draft].blurb)} Changing it needs a vote.</div>
+      <div class="btns">${Object.entries(DRAFT).map(([k, x]) => `<button class="${k === mil.draft ? 'primary' : 'secondary'}" data-build="draft" data-k="${k}" ${k === mil.draft || g.capital < MIL_COSTS.draft ? 'disabled' : ''} title="${esc(x.blurb)}">${esc(x.label)}</button>`).join('')}</div>
+      ${e.conscripts > 1000 ? `<div class="muted small">${num(e.conscripts)} more people in uniform than in 2026, out of the workforce.</div>` : ''}</div>
+    <div class="bloc"><div class="bloc-head"><b>Where the money goes</b> <span class="muted small">${pct(e.budget.defence, 1)} of GDP on defence</span></div>
+      ${row('People (pay, more troops)', pct(sp.personnel * 100, 0))}
+      ${row('Equipment (more and newer kit)', pct(sp.equipment * 100, 0))}
+      ${row('Training (better troops)', pct(sp.training * 100, 0))}
+      <div class="btns"><button class="secondary" data-build="split" ${g.capital >= MIL_COSTS.split ? '' : 'disabled'}>Change the plan (⚡${MIL_COSTS.split})</button></div></div>
+    <div class="bloc"><div class="bloc-head"><b>Doctrine</b> <span class="muted small">Now: ${esc(DOCTRINES[mil.doctrine].label)}</span></div>
+      <div class="muted small">${esc(DOCTRINES[mil.doctrine].blurb)}</div>
+      ${mil.doctrineChange ? `<div class="small warn">Retraining for ${esc(DOCTRINES[mil.doctrineChange.to].label.toLowerCase())}: ready ${fmtMonth(new Date(Date.UTC(2026, mil.doctrineChange.at, 1)))}.</div>` : ''}
+      <div class="btns">${Object.entries(DOCTRINES).map(([k, x]) => `<button class="${k === mil.doctrine ? 'primary' : 'secondary'}" data-build="doctrine" data-k="${k}" ${k === mil.doctrine || mil.doctrineChange || g.capital < MIL_COSTS.doctrine ? 'disabled' : ''} title="${esc(x.blurb)}">${esc(x.label)}</button>`).join('')}</div></div>
+    <div class="bloc"><div class="bloc-head"><b>Arms industry</b> <span class="muted small">Level ${mil.industry} of 3</span></div>
+      <div class="muted small">Home-made equipment costs less (each level adds 12% to what your equipment budget buys), and exports bring in money.</div>
+      ${ib ? `<div class="small warn">Building level ${ib.level}: ready ${fmtMonth(new Date(Date.UTC(2026, ib.at, 1)))}.</div>` : ''}
+      <div class="btns"><button class="secondary" data-build="industry" ${ind.ok ? '' : 'disabled'} title="${esc(ind.why || '')}">Expand it: ${money(g.industryCost())} over 2 years (⚡${MIL_COSTS.industry})</button></div>
+      ${!ind.ok && !ib && mil.industry < 3 ? `<div class="muted small">${esc(ind.why)}</div>` : ''}</div>
+    <div class="bloc"><div class="bloc-head"><b>Buy weapons abroad</b></div>
+      <div class="muted small">Fast, and modern kit from a richer country is worth more than its price. Sellers want good relations; their rivals take note.</div>
+      ${mil.deliveries.length ? `<div class="small">On order: ${mil.deliveries.map((x) => `${esc(d.nations[x.from]?.name ?? x.from)} (${x.monthsLeft} months left)`).join(', ')} · ${money(arriving)} of equipment to come</div>` : ''}
+      <div class="btns"><button class="secondary" data-build="buy" ${okSellers.length && g.capital >= MIL_COSTS.buy ? '' : 'disabled'}>Shop for weapons (⚡${MIL_COSTS.buy})</button></div>
+      ${okSellers.length ? '' : '<div class="muted small">No seller is friendly enough right now.</div>'}</div>
+    <div class="bloc"><div class="bloc-head"><b>Foreign troops</b></div>
+      <div class="muted small">A great power with troops in your country will almost surely fight for you, and attackers think twice. Its rivals will hate it, and some of your people will protest.</div>
+      ${mil.bases.length ? mil.bases.map((iso) => `<div class="row"><span>${esc(d.nations[iso]?.name ?? iso)} has troops here</span><span><button class="danger small-btn" data-build="close" data-k="${iso}" ${g.capital >= MIL_COSTS.closeBase ? '' : 'disabled'}>Ask them to leave (⚡${MIL_COSTS.closeBase})</button></span></div>`).join('') : ''}
+      <div class="btns">${protectors.map((iso) => { const c = g.baseCheck(iso); return `<button class="secondary" data-build="base" data-k="${iso}" ${c.ok ? '' : 'disabled'} title="${esc(c.why || `About ${Math.round(c.chance * 100)}% chance they agree`)}">Invite ${esc(d.nations[iso].name)}${c.ok ? ` (${Math.round(c.chance * 100)}%)` : ''}</button>`; }).join('')}</div>
+      <div class="muted small">Inviting costs ⚡${MIL_COSTS.base}. Only close friends (relations 50+) say yes.</div></div>`;
+}
+function bindBuild(root) {
+  const g = game;
+  root.querySelectorAll('[data-build]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.k;
+    switch (b.dataset.build) {
+      case 'draft': return confirmDialog(`Change military service to: ${DRAFT[k].label.toLowerCase()}?`, `${DRAFT[k].blurb} The legislature votes on it now: about ${g.draftVoteEstimate(k)} of ${SEATS} likely in favour. Costs ⚡${MIL_COSTS.draft}.`, 'Call the vote', false, () => g.setDraft(k));
+      case 'doctrine': return confirmDialog(`Adopt a ${DOCTRINES[k].label.toLowerCase()} doctrine?`, `${DOCTRINES[k].blurb} Retraining takes 18 months. Costs ⚡${MIL_COSTS.doctrine}.`, 'Start retraining', false, () => g.setDoctrine(k));
+      case 'industry': return confirmDialog('Expand the arms industry?', `Costs ${money(g.industryCost())}, paid over two years. When it's done, your equipment budget buys more and exports bring in money. Costs ⚡${MIL_COSTS.industry}.`, 'Start building', false, () => g.buildIndustry());
+      case 'base': { const c = g.baseCheck(k); return confirmDialog(`Invite ${g.diplomacy.nations[k].name} to base troops here?`, `About ${Math.round(c.chance * 100)}% chance they agree. Their rivals will turn hostile, and some voters will protest. Costs ⚡${MIL_COSTS.base}.`, 'Ask them', false, () => g.inviteBase(k)); }
+      case 'close': return confirmDialog(`Ask ${g.diplomacy.nations[k].name} to withdraw?`, `They will be offended. Costs ⚡${MIL_COSTS.closeBase}.`, 'Ask them to leave', true, () => g.closeBase(k));
+      case 'split': return splitDialog();
+      case 'buy': return armsDialog();
+    }
+  }));
+}
+function splitDialog() {
+  const g = game;
+  const prev = speed;
+  setSpeed(0);
+  const st = { personnel: Math.round(g.military.split.personnel * 100), equipment: Math.round(g.military.split.equipment * 100), training: Math.round(g.military.split.training * 100) };
+  const labels = { personnel: 'People: pay and more troops', equipment: 'Equipment: more and newer kit', training: 'Training: better troops' };
+  const m = modal(`<h2>Defence spending plan</h2>
+    <p class="muted small">How the defence budget is split. More on people keeps more troops; more on equipment builds up kit (and reach); more on training makes every soldier and tank count for more. Costs ⚡${MIL_COSTS.split}.</p>
+    ${Object.keys(st).map((k) => `<div class="bud-row"><div class="policy-head"><span>${labels[k]}</span><span class="policy-val" id="sp-${k}"></span></div><input type="range" data-sp="${k}" min="5" max="80" step="1" value="${st[k]}"></div>`).join('')}
+    <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button><button class="primary" data-act="yes">Adopt the plan</button></div>`);
+  const refresh = () => { const t = st.personnel + st.equipment + st.training; for (const k of Object.keys(st)) $(`sp-${k}`).textContent = `${Math.round((st[k] / t) * 100)}%`; };
+  m.querySelectorAll('[data-sp]').forEach((el) => el.addEventListener('input', () => { st[el.dataset.sp] = +el.value; refresh(); }));
+  m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+  m.querySelector('[data-act="yes"]').addEventListener('click', () => { closeModal(); const msg = g.setSplit(st); if (msg) toast(msg); setSpeed(prev); render(); });
+  refresh();
+}
+function armsDialog() {
+  const g = game;
+  const d = g.diplomacy;
+  const prev = speed;
+  setSpeed(0);
+  const sellers = Object.keys(SELLERS).filter((iso) => d.nations[iso]).sort((a, b) => d.nations[b].relation - d.nations[a].relation);
+  const m = modal(`<h2>Buy weapons abroad</h2>
+    <p class="muted small">Paid up front from borrowing; delivered over months. A seller who falls out with you stops delivering. Costs ⚡${MIL_COSTS.buy}.</p>
+    ${sellers.map((iso) => { const c = g.sellerCheck(iso); const n = d.nations[iso]; return `<div class="bloc pick"><div><b>${esc(n.name)}</b> <span class="muted small">quality ${(() => { const q = SELLERS[iso].quality; const n = q >= 1.25 ? 5 : q >= 1.15 ? 4 : q >= 1 ? 3 : q >= 0.9 ? 2 : 1; return '★'.repeat(n) + '☆'.repeat(5 - n); })()} · ${relSpan(n.relation)}</span></div>
+      ${c.ok ? `<div class="btns">${ARMS_PACKAGES.map((p) => `<button class="secondary" data-buy="${iso}" data-p="${p.key}">${esc(p.label)}: ${money((p.pct / 100) * g.economy.gdp)}</button>`).join('')}</div>` : `<div class="muted small">${esc(c.why)}</div>`}</div>`; }).join('')}
+    <div class="modal-actions"><button class="secondary" data-act="no">Close</button></div>`, { wide: true });
+  m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+  m.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => { closeModal(); const msg = g.buyArms(b.dataset.buy, b.dataset.p); if (msg) toast(msg); setSpeed(prev); render(); }));
 }
 
 function warResult(g, w) {

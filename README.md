@@ -23,6 +23,12 @@ You lead a country, but a 100-seat legislature keeps your power in check.
      **Meet** them (learn what they want, improve relations), **offer policy** (promise their pet change
      within a year; break it and they turn on you), or **bribe** them (works on the corruptible; the honest
      ones may go to the press, and bribes can leak).
+   - **Your Chief of Staff** (called the **Chief Whip** where the leader is a prime minister or chancellor) works the
+     legislature for you, but only when ordered: win votes for your bill, negotiate your budget (the band of what the
+     legislature accepts widens), fight a no-confidence motion, or spend six months building goodwill. Choose how:
+     **persuade** (safe), **cut deals** (promises made in your name, due within a year) or **twist arms** (fast, but
+     resented, and it can leak). Their persuasion, connections, discretion, loyalty and traits decide how well it
+     goes. You can replace them with new candidates who come forward each year; a disloyal one may quit and talk.
    - **The legislature acts too:** parties pass their own bills, which land on your desk to sign or veto.
      A veto can be overridden with 67 votes.
    - **Income groups:** the country is split into low earners (bottom 40%), middle (next 30%), upper-middle
@@ -111,6 +117,14 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 You don't fight battles: you choose the generals and decide what a war is for.
 
 - **Strength** comes from equipment (built up from the defence budget over years, and wearing out), troop numbers and technology (income per person). Each country starts with its real defence spending and troops. **Reach** depends on equipment: small forces can only fight next door, big ones anywhere, but distance always weakens an attack.
+- **Building your forces** (Military tab):
+  - **Military service:** volunteers only, selective or universal. Each step up roughly doubles the army over a year or two, but takes people out of the workforce and is unpopular (less so in wartime, and not at all if the country already had it). Needs a vote.
+  - **Where the money goes:** split the defence budget between people (more troops), equipment (more kit and reach) and training (every soldier and tank counts for more).
+  - **Doctrine:** balanced, territorial defence (much harder to invade, weak abroad) or expeditionary (better far from home, weaker at home). Retraining takes 18 months.
+  - **Arms industry:** three levels, each costing 1% of GDP over two years; equipment money buys more, and exports bring money in.
+  - **Buying weapons abroad** from the US, France, Britain, Germany, Israel, South Korea, Russia, China, Turkey, India or Iran, if relations are good enough. Fast, and kit from a more advanced country is worth more than its price. A seller who falls out with you stops delivering.
+  - **Foreign troops:** invite a great power (relations 50+) to base troops in your country. It will very likely fight for you and deters attackers, but its rivals turn hostile and some voters protest.
+  - Small, poor countries can't spend their way to being great powers; their real tools are doctrine, allies and foreign protection.
 - **Generals** have attack, defence, logistics and leadership (1–10), loyalty to you, popularity and traits (aggressive, cautious, logistician, brutal, media darling, counter-insurgency expert, reckless...). Appoint them to the Chief of Defence and the army, navy (not for landlocked countries), air force and special forces commands from the Military tab. They age and retire; new officers come up each year. A popular general with little loyalty, under a leader with low approval, may plot a coup.
 - **Campaigns:** pick a target and a war goal: punitive strikes, forcing open their markets, taking a border region, changing their government, or annexing a small country. Pick a commitment (limited, major, all-out) and a commander. The planner shows your generals' forecast: the chance of success, how long it takes, soldiers and civilians likely to be killed (as real numbers), the monthly cost, which of their allies may join in, and how the legislature is likely to vote. Every goal except strikes needs a war vote. Countries with nuclear weapons can't be invaded to change their government or be annexed.
 - **During a war** a front moves month by month toward whoever is stronger, adjusted for distance, the generals and luck. Losses come out of your population, the cost adds to your debt, and defenders' economies suffer most at first. Voters rally at first (much more when you are attacked), then tire as losses and months mount. You can change the commander or the commitment, or offer peace; the other side's answer depends on how the war is going.
