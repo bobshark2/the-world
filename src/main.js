@@ -7,9 +7,11 @@ import { describe } from './countryInfo.js';
 import STATS from './data/countryStats.json';
 import { snapshot, TAXES } from './economy.js';
 import * as GameUI from './game/ui.js';
-import { relationColor } from './game/diplomacy.js';
 import { initMobile, isPhone, TOUCH } from './mobile.js';
 import { createWarFx } from './warfx.js';
+import { createGlobeFx } from './globefx.js';
+import { MAP_MODES, MAP_MODE, mapValues, legendHtml } from './game/mapData.js';
+import { visuals, onVisualsChange } from './visuals.js';
 
 initMobile();
 import { compact, money, pct, row } from './format.js';
@@ -173,24 +175,13 @@ mapCanvas.height = TEX_H;
 const mapCtx = mapCanvas.getContext('2d');
 const mapPath = geoPath(projection, mapCtx);
 
-let mapMode = 'normal'; // 'normal' | 'relations'
+let mapMode = 'normal'; // 'normal' or one of MAP_MODES (drawn as an overlay above the map)
+let lastMode = 'relations';
 let mapMonth = -1;
 
 function redrawMap(player, selected) {
   mapCtx.drawImage(baseCanvas, 0, 0);
   const game = GameUI.getGame();
-  if (mapMode === 'relations' && game) {
-    const nations = game.diplomacy.nations;
-    for (const c of countries) {
-      const n = nations[c.stats?.iso3];
-      if (!n || c === player) continue;
-      mapCtx.beginPath();
-      mapPath(c.feature);
-      mapCtx.fillStyle = relationColor(n.relation);
-      mapCtx.fill();
-    }
-    mapMonth = game.month;
-  }
   const fill = (c, color) => {
     if (!c) return;
     mapCtx.beginPath();
@@ -352,11 +343,10 @@ function drawWarLayer(game, player) {
   for (const ch of game.mapChanges) {
     if (ch.type === 'split') {
       const c = born.get(ch.newIso);
-      const n = game.diplomacy.nations[ch.newIso];
       if (!c) continue;
       mapCtx.beginPath();
       mapPath(c.feature);
-      mapCtx.fillStyle = mapMode === 'relations' && n ? relationColor(n.relation) : c.color;
+      mapCtx.fillStyle = c.color;
       mapCtx.fill();
       continue;
     }
@@ -421,11 +411,158 @@ mapTexture.colorSpace = THREE.SRGBColorSpace;
 mapTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 redrawMap(null, null);
 
-const earth = new THREE.Mesh(
-  new THREE.SphereGeometry(1, 192, 128),
-  new THREE.MeshLambertMaterial({ map: mapTexture }),
-);
+// ---------- The globe's surface: one shader for the map and the map-mode overlays ----------
+// Lit like before (soft ambient plus a light from the camera) on the day side; with day and night on,
+// the side facing away from the sun goes dark. `dayNight` fades the night side in and out.
+const globeUniforms = {
+  sunDir: { value: new THREE.Vector3(1, 0, 0) },
+  camLight: { value: new THREE.Vector3(0, 0, 1) },
+  dayNight: { value: visuals.dayNight ? 1 : 0 },
+};
+function globeMaterial(map, overlay = false) {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: map }, opacity: { value: overlay ? 0 : 1 }, ...globeUniforms },
+    transparent: overlay,
+    depthWrite: !overlay,
+    polygonOffset: overlay,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalW;
+      void main() {
+        vUv = uv;
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map;
+      uniform float opacity;
+      uniform vec3 sunDir;
+      uniform vec3 camLight;
+      uniform float dayNight;
+      varying vec2 vUv;
+      varying vec3 vNormalW;
+      void main() {
+        vec4 tex = texture2D(map, vUv);
+        vec3 n = normalize(vNormalW);
+        float lit = 0.51 + 0.45 * max(0.0, dot(n, camLight));
+        float sun = dot(n, sunDir);
+        float day = smoothstep(-0.08, 0.1, sun);
+        float night = 0.14 + 0.08 * max(0.0, dot(n, camLight));
+        vec3 col = tex.rgb * mix(lit, mix(night, lit, day), dayNight);
+        col += dayNight * (1.0 - day) * vec3(0.012, 0.02, 0.05); // a blue night sky glow
+        // A warm band along the terminator.
+        col += dayNight * tex.rgb * vec3(0.25, 0.1, 0.0) * smoothstep(0.1, 0.0, abs(sun - 0.01));
+        gl_FragColor = vec4(col, tex.a * opacity);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+const earthGeo = new THREE.SphereGeometry(1, 192, 128);
+const earth = new THREE.Mesh(earthGeo, globeMaterial(mapTexture));
 scene.add(earth);
+
+// ---------- Map modes: two overlay layers that cross-fade ----------
+const OV_W = Math.min(2048, TEX_W);
+const OV_H = OV_W / 2;
+const ovProjection = geoEquirectangular().scale(OV_W / (2 * Math.PI)).translate([OV_W / 2, OV_H / 2]).precision(0.3);
+const OV_OPACITY = 0.9;
+const overlays = [0, 1].map(() => {
+  const canvas = document.createElement('canvas');
+  canvas.width = OV_W;
+  canvas.height = OV_H;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const mesh = new THREE.Mesh(earthGeo, globeMaterial(tex, true));
+  mesh.renderOrder = 1;
+  mesh.visible = false;
+  scene.add(mesh);
+  return { canvas, ctx: canvas.getContext('2d'), tex, mesh, target: 0 };
+});
+let activeOverlay = 0;
+let overlayKey = '';
+
+/** Draw a mode into one overlay canvas: each country in its colour, yours outlined in gold. */
+function drawOverlay(o, mode, game) {
+  const m = MAP_MODE[mode];
+  const vals = mapValues(game);
+  const ctx = o.ctx;
+  const path = geoPath(ovProjection, ctx);
+  ctx.clearRect(0, 0, OV_W, OV_H);
+  const me = player?.stats.iso3;
+  const all = [...countries, ...born.values()];
+  for (const c of all) {
+    const iso = c.stats?.iso3;
+    if (!iso || c.name === 'Antarctica' || game.annexed?.[iso]) continue;
+    if (c.born ? false : born.has(iso)) continue;
+    const v = vals[iso];
+    const color = v ? m.color(m.value(v)) : null;
+    ctx.beginPath();
+    path(c.feature);
+    ctx.fillStyle = color || 'rgba(70, 76, 88, 0.85)'; // no data
+    ctx.fill();
+  }
+  // Your country: its value, with a bright double outline so it stands out in every mode.
+  if (player) {
+    ctx.beginPath();
+    path(player.feature);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(11, 21, 32, 0.9)';
+    ctx.lineWidth = Math.max(4, OV_W / 420);
+    ctx.stroke();
+    ctx.strokeStyle = PLAYER_FILL;
+    ctx.lineWidth = Math.max(2, OV_W / 900);
+    ctx.stroke();
+  }
+  o.tex.needsUpdate = true;
+  mapMonth = game.month;
+}
+
+/** Show a mode (or 'normal'), fading from what was there. */
+function showMode(mode, instant = false) {
+  const game = GameUI.getGame();
+  const key = `${mode}|${game?.month}`;
+  if (mode === 'normal' || !game) {
+    for (const o of overlays) o.target = 0;
+    overlayKey = '';
+  } else if (key !== overlayKey) {
+    const next = overlays[1 - activeOverlay];
+    drawOverlay(next, mode, game);
+    next.target = OV_OPACITY;
+    overlays[activeOverlay].target = 0;
+    // The new layer goes on top, so fading it in reads as a smooth change.
+    next.mesh.renderOrder = 2;
+    overlays[activeOverlay].mesh.renderOrder = 1;
+    activeOverlay = 1 - activeOverlay;
+    overlayKey = key;
+  }
+  if (instant || visuals.reducedMotion) for (const o of overlays) o.mesh.material.uniforms.opacity.value = o.target;
+  updateLegend();
+}
+function fadeOverlays(dt) {
+  for (const o of overlays) {
+    const u = o.mesh.material.uniforms.opacity;
+    if (u.value !== o.target) {
+      const step = dt / 0.45;
+      u.value = o.target > u.value ? Math.min(o.target, u.value + step) : Math.max(o.target, u.value - step);
+    }
+    o.mesh.visible = u.value > 0.001;
+  }
+}
+
+function setMapMode(m) {
+  if (m !== 'normal') lastMode = m;
+  mapMode = m;
+  showMode(m);
+  $('hud-map')?.classList.toggle('active', m !== 'normal');
+}
+function cycleMapMode(dir = 1) {
+  const keys = ['normal', ...MAP_MODES.map((x) => x.key)];
+  const i = keys.indexOf(mapMode);
+  setMapMode(keys[(i + dir + keys.length) % keys.length]);
+}
 
 // ---------- Vector borders (crisp at any zoom) ----------
 function meshToPaths(m) {
@@ -661,10 +798,11 @@ function beginGame(c, party, loaded = null) {
     onUpdate: ({ monthly } = {}) => {
       if (selected && (selected === player || monthly)) renderInfo();
       const g = GameUI.getGame();
-      if ((mapMode === 'relations' && g?.month !== mapMonth) || (g && warSignature(g) !== warSig)) redrawMap(player, selected === player ? null : selected);
+      if (g && warSignature(g) !== warSig) redrawMap(player, selected === player ? null : selected);
+      if (mapMode !== 'normal' && g && g.month !== mapMonth) showMode(mapMode); // this month's numbers, cross-faded in
     },
     getMapMode: () => mapMode,
-    setMapMode: (m) => { mapMode = m; $('map-legend').hidden = m !== 'relations'; redrawMap(player, selected === player ? null : selected); },
+    setMapMode: (m) => setMapMode(m === 'toggle' ? (mapMode === 'normal' ? lastMode : 'normal') : m),
     selectIso: (iso) => { const c = byIso.get(iso) || countries.find((x) => x.stats?.iso3 === iso); if (c) { select(c); flyTo(c, camera.position.length()); } },
   }, loaded);
 }
@@ -674,8 +812,7 @@ GameUI.setLoader((game) => {
   const iso = game.country.stats.iso3;
   const c = countries.find((x) => x.stats?.iso3 === iso && x.playable);
   if (!c) throw new Error('That country is not on this map.');
-  mapMode = 'normal';
-  $('map-legend').hidden = true;
+  setMapMode('normal');
   beginGame(c, game.leaderParty, game);
 });
 // The start screen offers to carry on where you left off.
@@ -695,6 +832,27 @@ showStartSaves();
 GameUI.bindHud();
 $('hud-home').addEventListener('click', () => player && flyTo(player, camera.position.length()));
 $('hud-map').addEventListener('click', () => GameUI.toggleMap());
+
+// ---- Map modes: a row of buttons under the HUD, a legend, and the M key ----
+const modeRow = document.createElement('div');
+modeRow.id = 'map-modes';
+modeRow.hidden = true;
+modeRow.innerHTML = MAP_MODES.map((m) => `<button data-mode="${m.key}" title="${m.label}: ${m.hint} (M cycles)"><span class="ico">${m.icon}</span><span class="lbl">${m.label}</span></button>`).join('')
+  + '<button data-mode="normal" title="Back to the plain map (M)" class="off">✕</button>';
+$('map-legend').before(modeRow);
+modeRow.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) { setMapMode(b.dataset.mode); GameUI.refresh?.(); } });
+function updateLegend() {
+  const on = mapMode !== 'normal' && phase === 'play';
+  modeRow.hidden = !on;
+  for (const b of modeRow.querySelectorAll('[data-mode]')) b.classList.toggle('active', b.dataset.mode === mapMode);
+  const legend = $('map-legend');
+  legend.hidden = !on;
+  if (on) legend.innerHTML = legendHtml(mapMode);
+}
+window.addEventListener('keydown', (e) => {
+  if (phase !== 'play' || e.metaKey || e.ctrlKey || e.altKey || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  if (e.key === 'm' || e.key === 'M') { e.preventDefault(); cycleMapMode(e.shiftKey ? -1 : 1); GameUI.refresh?.(); }
+});
 
 // ---- Pointer handling ----
 // Click vs drag: only treat it as a click if the pointer barely moved.
@@ -766,6 +924,14 @@ const warFx = createWarFx({
   speed: GameUI.getSpeed,
   lite: TOUCH || isPhone(),
 });
+const globeFx = createGlobeFx({
+  scene, camera, renderer, lonLatToVec3, byIso, globeUniforms,
+  getGame: () => (phase === 'play' ? GameUI.getGame() : null),
+  playerIso: () => player?.stats.iso3,
+  running: GameUI.isRunning,
+  speed: GameUI.getSpeed,
+  lite: TOUCH || isPhone(),
+});
 
 const clock = new THREE.Clock();
 let lastPointer = null;
@@ -783,7 +949,11 @@ function animate() {
   }
 
   GameUI.tick(dt);
+  globeFx.update(dt); // first: it reads the ripples in game.fx, which warFx then clears
   warFx.update(dt);
+  fadeOverlays(dt);
+  // The camera's light, in world space (it sits up and to the left of the camera).
+  globeUniforms.camLight.value.set(-1, 1, 2).normalize().applyQuaternion(camera.quaternion);
 
   // Slower rotation when zoomed in, so the globe stays controllable up close.
   const altitude = camera.position.length() - 1;
@@ -797,11 +967,14 @@ function animate() {
     updateHover();
   }
   updatePin();
+  const shake = globeFx.shake();
+  camera.position.add(shake);
   renderer.render(scene, camera);
+  camera.position.sub(shake);
 }
 
 $('loading').remove();
 animate();
 
 // Exposed for debugging in the browser console.
-window.__world = { countries, select, flyTo, beginGame, camera, controls, warFx, get game() { return GameUI.getGame(); } };
+window.__world = { countries, select, flyTo, beginGame, camera, controls, warFx, globeFx, get game() { return GameUI.getGame(); } };

@@ -118,11 +118,38 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 - **Old saves** from before these policies load and are converted.
 - **Settings:** how often events happen (Calm, Normal, Chaotic), and whether booms and busts are on.
 
+## Seeing cause and effect
+
+- **A year on.** When a law passes (your bill, one you sign, an executive order or an overridden veto), its forecast
+  is kept. Twelve months later a card compares what was predicted with what happened, and the **Forecast record**
+  under the bill box in the Policy tab lists every law with predicted and actual figures side by side.
+- **Chart markers.** Every chart marks the month each law passed (📜) and each major event (crashes, oil shocks,
+  disasters, wars, rating changes). Hover or tap a marker for what happened and how growth, inflation,
+  unemployment, debt and approval moved over the next six months; click it to highlight that month on every chart.
+  Busy stretches are grouped, with the most important shown first.
+- **Map modes.** The 🗺 button (or **M**; **Shift+M** goes back) colours the globe by relations, growth, inflation,
+  jobs, debt, credit rating, wealth or your trade, each with a legend; modes fade into each other and your country
+  keeps a gold outline. Your figures are live. Other countries show their 2026 figures moved by what the game knows
+  about them: world slowdowns, oil and food prices, wars, unrest and sanctions.
+- **Trade lanes.** Glowing lanes run to your biggest trade partners (up to 12; 8 on a phone). Wider lanes with more
+  ships carry more trade, and green lanes are trade deals or blocs. Tariffs thin a lane and turn it amber, a trade war
+  turns it red and slows it, and sanctions or a war between you break it in the middle.
+- **Day and night.** The sun crosses the globe as time passes, with the seasons. On the night side cities glow,
+  brighter in richer countries. Lights dim in a recession and come back in a boom, and they flicker in energy
+  shocks (dear oil for importers, sabotaged power stations) and in countries at war.
+- **Event ripples.** Big events send a ring across the globe from where they start, coloured by kind (red for crashes
+  and wars, amber for oil and trade, green for good news) and bigger for bigger events. As it passes, the countries
+  most exposed (your biggest trade partners, the origin's blocs) light up. The biggest ones nudge the camera.
+- **Settings (⚙) → Globe effects:** turn day and night, trade lanes or ripples off, or choose **Reduced motion** (no
+  camera moves, spreading rings or moving ships; it is on by default if your system asks for less motion). These are
+  kept in your browser, not in saves.
+
 ## Economic realism
 
 - **Bill forecasts.** While you draft a bill, the Policy tab shows where deficit, debt, inflation, unemployment and
   approval are likely to be in 12 months, as a range across a few possible futures, and the change against doing
   nothing. Your economic advisor adds a one-line opinion. The forecast runs on a copy, so it never changes your game.
+  Each figure has a small chart of the year ahead: the likely range, the middle path and the path without the bill.
 - **Taxing the top.** A high top-earner surcharge or wealth tax raises less than it looks: the rich move income,
   hide it, or leave, and investment slows. Cutting corporate tax helps investment over a few years, but costs revenue
   and looks like a giveaway to most voters.

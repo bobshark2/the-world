@@ -738,7 +738,7 @@ const WORLD_EVENTS = {
       H.sector(g, 'manufacturing', -3, 12);
       const locked = !!d.tradeLocked;
       return {
-        icon: '📦', title: `${Who(g, n.iso)} slaps tariffs on your goods`,
+        origin: n.iso, icon: '📦', title: `${Who(g, n.iso)} slaps tariffs on your goods`,
         text: `${Who(g, n.iso)} has put 25% tariffs on imports from your country, saying your trade is unfair. About ${Math.round(share * 100)}% of your trade is with them. Exporters are alarmed.`,
         choices: [
           locked
@@ -763,7 +763,7 @@ const WORLD_EVENTS = {
       H.sector(g, /farm|seafood|wine/.test(good) ? 'agriculture' : 'manufacturing', -5, 12);
       const friends = Object.values(d.nations).filter((x) => x.relation > 40 && x.gdp > 0.2 * g.economy.gdp).length;
       return {
-        icon: '🚫', title: `${n.name} bans your ${good}`,
+        origin: n.iso, icon: '🚫', title: `${n.name} bans your ${good}`,
         text: `Relations with ${n.name} are poor, and it has blocked imports of your ${good}, putting 50% tariffs on almost everything else. It says it is about "safety standards".`,
         choices: [
           { label: 'Rally your allies', run: () => { if (rand() < 0.25 + 0.05 * friends) { d.nations[n.iso].pending = { kind: 'untariff', at: g.month + 2 }; d.nudge(n.iso, 10); return `Your allies lean on ${n.name}. It signals it may back down.`; } return 'Your allies offer sympathy but little else.'; } },
@@ -784,7 +784,7 @@ const WORLD_EVENTS = {
       const cause = pickOne(['a civil war', 'a famine', 'political violence', 'a devastating earthquake']);
       const size = Math.round((5 + rand() * 40) * Math.max(1, g.country.stats.population / 2e7)) * 1000;
       return {
-        icon: '🧳', title: 'Refugees at the border',
+        origin: n.iso, icon: '🧳', title: 'Refugees at the border',
         text: `${cause[0].toUpperCase()}${cause.slice(1)} in ${n.name} has driven people from their homes. About ${size.toLocaleString('en-US')} refugees want to come to your country.`,
         choices: [
           { label: 'Take them in', run: () => { H.spend(g, 0.06); d.nudge(n.iso, 12); for (const f of d.friendsOf(n.iso, 30)) d.nudge(f.iso, 2); H.relate(g, ['green', 'workers', 'liberty'], 0.1); H.relate(g, ['national'], -0.25); H.mood(g, { low: -1 }); return 'Camps and housing are set up. Your standing abroad rises; some at home are uneasy.'; } },
@@ -983,7 +983,7 @@ const WORLD_EVENTS = {
       const n = pickOne(others);
       const cost = Math.min(0.002 * g.economy.gdp, 0.05 * n.gdp);
       return {
-        icon: '🆘', title: `${n.name} asks ${the(b)} for help`,
+        origin: n.iso, icon: '🆘', title: `${n.name} asks ${the(b)} for help`,
         text: `${n.name} is in a financial crisis and asks its partners in ${the(b, 'name')} for an emergency loan. You are expected to put up most of it: ${money(cost)}.`,
         choices: [
           { label: 'Lend the money', run: () => { g.economy.debt += cost * 0.5; d.nudge(n.iso, 15); for (const o of others) d.nudge(o.iso, 3); return `${n.name} is grateful. Some of the money may never come back.`; } },
@@ -1002,7 +1002,7 @@ const WORLD_EVENTS = {
       if (!n || g.tension[iso] === undefined) return null;
       const friends = d.blocs.filter((b) => b.benefits?.defence).flatMap((b) => b.members).filter((m) => d.nations[m] && m !== iso);
       return {
-        icon: '🪖', title: `${n.name} is massing troops`,
+        origin: n.iso, icon: '🪖', title: `${n.name} is massing troops`,
         text: `Satellite images show ${n.name} moving tanks, artillery and tens of thousands of soldiers toward your country. Its leaders accuse your government of threatening them. Your generals warn that an attack could come within months.`,
         choices: [
           { label: 'Mobilise the reserves', run: () => { g.military.troops *= 1.15; g.economy.debt += 0.002 * g.economy.gdp; H.growth(g, -0.5, 3); d.nudge(iso, -5); if (rand() < 0.35) { delete g.tension[iso]; return `Seeing your forces ready, ${n.name} pulls its troops back.`; } return 'Reservists report for duty. The standoff continues.'; } },
@@ -1027,7 +1027,7 @@ const WORLD_EVENTS = {
       const sanction = { label: `Condemn ${a.name} and impose sanctions`, run: () => { a.sanctioned = true; a.deal = false; a.pending = { kind: 'sanction', at: g.month + 1 }; d.nudge(a.iso, -40); d.nudge(b.iso, 10); return `You sanction ${a.name}.`; } };
       if (pact) {
         return {
-          icon: '⚔️', title: `${a.name} attacked your ally`,
+          origin: b.iso, icon: '⚔️', title: `${a.name} attacked your ally`,
           text: `${a.name} has invaded ${b.name}, your partner in ${the(pact, 'name')}. ${b.name} invokes the alliance and asks for help.`,
           choices: [
             { label: 'Honour the alliance: send forces', run: () => { w.allies.defender.push({ iso: 'player', power: g.military.power(g.economy) * 0.4 }); w.allyPlayer = true; g.economy.debt += 0.003 * g.economy.gdp; d.nudge(a.iso, -50); d.nudge(b.iso, 25); for (const m of pact.members) d.nudge(m, 5); return `Your forces join the defence of ${b.name}.`; } },

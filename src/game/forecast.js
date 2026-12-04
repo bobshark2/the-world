@@ -33,8 +33,13 @@ function runFuture(game, changes, seed) {
   );
   if (changes) e.setPolicy(changes);
   const old = useStream({ seed, state: seed });
+  const snap = () => ({
+    balance: (e.balance / e.gdp) * 100, debtPct: e.debtPct, inflation: e.inflation, unemployment: e.unemployment,
+    approval: e.approval, crime: e.crime, growth: e.gdpGrowth,
+  });
   try {
     const startDebt = e.debt;
+    const path = [snap()];
     let month = game.month;
     for (let i = 0; i < MONTHS; i++) {
       const cur = e.currency;
@@ -49,8 +54,10 @@ function runFuture(game, changes, seed) {
       world.step?.();
       e.debtPremium += (PREMIUM[e.rating] - e.debtPremium) / 12;
       month++;
+      path.push(snap());
     }
     return {
+      path,
       balance: (e.balance / e.gdp) * 100, debtPct: e.debtPct, debtAdded: (e.debt - startDebt) / e.gdp * 100,
       inflation: e.inflation, unemployment: e.unemployment, approval: e.approval, crime: e.crime, growth: e.gdpGrowth,
     };
@@ -73,11 +80,18 @@ export function forecastBill(game, changes) {
     without.push(runFuture(game, null, seed));
   }
   const out = {};
+  const stat = (a) => ({ lo: Math.min(...a), hi: Math.max(...a), mid: a.reduce((x, y) => x + y, 0) / a.length });
   for (const k of KEYS) {
     const vals = withBill.map((r) => r[k]);
     const diffs = withBill.map((r, i) => r[k] - without[i][k]);
-    const stat = (a) => ({ lo: Math.min(...a), hi: Math.max(...a), mid: a.reduce((x, y) => x + y, 0) / a.length });
-    out[k] = { ...stat(vals), change: stat(diffs) };
+    // Month by month, for the sparklines: the range with the bill, and the middle path without it.
+    const path = { lo: [], hi: [], mid: [], base: [] };
+    for (let m = 0; m <= MONTHS; m++) {
+      const w = stat(withBill.map((r) => r.path[m][k]));
+      path.lo.push(w.lo); path.hi.push(w.hi); path.mid.push(w.mid);
+      path.base.push(stat(without.map((r) => r.path[m][k])).mid);
+    }
+    out[k] = { ...stat(vals), change: stat(diffs), now: withBill[0].path[0][k], path };
   }
   return out;
 }

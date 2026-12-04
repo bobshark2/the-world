@@ -20,6 +20,8 @@ import { IntelMethods } from './intel.js';
 import { InsurgencyMethods } from './insurgency.js';
 import { ResistanceMethods } from './resistance.js';
 import { billName } from './billNames.js';
+import { forecastBill } from './forecast.js';
+import { markEvent, markLaw, markOther } from './timeline.js';
 import {
   SEATS, createLegislator, billSupport, makeNoise, tally, whipCount,
   allocateSeats, startingPopularity, electionResult, reseat, petPolicy,
@@ -36,6 +38,9 @@ export const SHUTDOWN_ACTIONS = {
 };
 export const DECREE_LIMIT = 2; // max tax change by executive order, in points
 export const DEBATE_MONTHS = 2;
+export const FORECAST_KEYS = ['balance', 'debtPct', 'inflation', 'unemployment', 'crime', 'approval'];
+/** How far outside the forecast range an outcome can land and still count as right. */
+export const FORECAST_TOL = { balance: 0.5, debtPct: 2, inflation: 0.5, unemployment: 0.3, crime: 2, approval: 2 };
 const ABYSMAL_APPROVAL = 30;
 const PROMISE_MONTHS = 12;
 
@@ -143,6 +148,9 @@ export class Game {
     this.initStaff();
     this.initIntel();
     this.history = [];
+    this.timeline = []; // laws passed and major events, for the chart markers
+    this.forecasts = []; // forecasts made when laws passed, checked a year later
+    this.seenWarIds = (this.wars || []).map((w) => w.id); // wars going on at the start aren't news
     this.record();
     this.log(`You took office as leader of ${country.name} for ${the(PARTY[leaderParty], 'name')}.`);
     this.prompts.push({ type: 'budget' }); // it's January: set this year's budget
@@ -210,8 +218,8 @@ export class Game {
     const result = tally(this.members, (m) => this.support(m, b.changes, true, b.noise));
     const passed = result.yes > SEATS / 2;
     const lines = describeChanges(b.changes, this.policy);
-    if (passed) this.economy.setPolicy(b.changes);
     const name = b.name || 'Your bill';
+    if (passed) { this.lawPassed(name, b.changes, 'bill'); this.economy.setPolicy(b.changes); }
     this.log(`The ${name} ${passed ? 'passed' : 'failed'} ${result.yes}–${result.no}.`, passed ? 'good' : 'bad');
     this.prompts.push({ type: 'vote', title: passed ? 'Your bill passed' : 'Your bill failed', name, passed, result, lines, needed: 51 });
   }
@@ -228,6 +236,7 @@ export class Game {
     if (!this.canDecree(changes)) return false;
     const line = describeChanges(changes, this.policy)[0];
     this.capital -= COSTS.decree;
+    this.lawPassed(`Executive order: ${line}`, changes, 'decree');
     this.economy.setPolicy(changes);
     for (const m of this.members) m.relationship = Math.max(-1, m.relationship - 0.03);
     this.economy.addScandal(1.5);
@@ -331,6 +340,7 @@ export class Game {
   }
 
   sign(prompt) {
+    this.lawPassed(prompt.name, prompt.changes, 'signed');
     this.economy.setPolicy(prompt.changes);
     this.log(prompt.name ? `You signed the ${prompt.name} into law.` : `You signed ${the(PARTY[prompt.sponsor])} bill into law.`);
   }
@@ -348,6 +358,7 @@ export class Game {
     });
     const overridden = result.yes >= 67;
     if (overridden) {
+      this.lawPassed(prompt.name, prompt.changes, 'override');
       this.economy.setPolicy(prompt.changes);
       this.capital = Math.max(0, this.capital - 10);
       this.economy.addScandal(3);
@@ -427,13 +438,66 @@ export class Game {
     }
   }
 
+  // ---------- Timeline and forecast checks ----------
+  /**
+   * A law is about to change: note it on the timeline and keep a forecast of the year ahead, to check later.
+   * The forecast runs on copies with its own random numbers, so it changes nothing in the game.
+   */
+  lawPassed(name, changes, how) {
+    markLaw(this, name, changes, how);
+    let fc = null;
+    try { fc = forecastBill(this, changes); } catch { fc = null; }
+    if (!fc) return;
+    const keep = {};
+    for (const k of FORECAST_KEYS) keep[k] = { lo: fc[k].lo, hi: fc[k].hi, mid: fc[k].mid, now: fc[k].now };
+    this.forecasts ??= [];
+    this.forecasts.push({ name: name || 'New law', how, month: this.month, due: this.month + 12, predicted: keep, actual: null });
+    if (this.forecasts.length > 24) this.forecasts.splice(0, this.forecasts.length - 24);
+  }
+
+  /** Major events and crises that appeared this month, and wars that started. */
+  markNew() {
+    for (const p of this.prompts) {
+      if (p.marked || (p.type !== 'event' && p.type !== 'debtCrisis')) continue;
+      p.marked = true;
+      markEvent(this, p);
+    }
+    this.seenWarIds ??= [];
+    for (const w of this.activeWars) {
+      if (this.seenWarIds.includes(w.id)) continue;
+      this.seenWarIds.push(w.id);
+      const me = this.country.stats.iso3;
+      const iso = w.defender === 'player' ? me : w.defender;
+      const mine = w.attacker === 'player' || w.defender === 'player';
+      markOther(this, { kind: 'event', id: 'war', icon: '⚔️', title: this.warName ? this.warName(w) : 'War', imp: mine ? 3 : 2, iso });
+      this.fx.push({ type: 'ripple', iso, kind: 'war', imp: mine ? 3 : 2, contagion: mine, color: '#ff2e2e' });
+    }
+  }
+
+  /** A year after a law passed, compare what was forecast with what happened. */
+  checkForecasts() {
+    const e = this.economy;
+    const now = { balance: (e.balance / e.gdp) * 100, debtPct: e.debtPct, inflation: e.inflation, unemployment: e.unemployment, crime: e.crime, approval: e.approval };
+    for (const f of this.forecasts || []) {
+      if (f.actual || this.month < f.due) continue;
+      f.actual = { ...now };
+      // A hit: the outcome landed in the forecast range, give or take a little.
+      const tol = FORECAST_TOL;
+      f.hits = FORECAST_KEYS.filter((k) => now[k] >= f.predicted[k].lo - tol[k] && now[k] <= f.predicted[k].hi + tol[k]).length;
+      const worst = FORECAST_KEYS.filter((k) => k !== 'crime').map((k) => ({ k, miss: Math.abs(now[k] - f.predicted[k].mid) / (tol[k] * 2) })).sort((a, b) => b.miss - a.miss)[0];
+      const label = { balance: 'the budget balance', debtPct: 'debt', inflation: 'inflation', unemployment: 'unemployment', approval: 'approval' }[worst.k];
+      this.prompts.push({ type: 'info', title: `A year on: ${f.name}`, forecastCheck: f,
+        text: `The forecast got ${f.hits} of ${FORECAST_KEYS.length} measures right. ${worst.miss > 1 ? `It missed most on ${label}.` : 'Close on everything.'} See the Policy tab for predicted vs actual.` });
+    }
+  }
+
   // ---------- Charts ----------
   record() {
     const e = this.economy;
     const soc = e.society;
     this.history.push({
       month: this.month, inflation: e.inflation, rate: this.bank.rate, unemployment: e.unemployment,
-      growth: e.gdpGrowth, debtPct: e.debtPct, approval: e.approval,
+      growth: e.gdpGrowth, debtPct: e.debtPct, approval: e.approval, balance: (e.balance / e.gdp) * 100, crime: e.crime,
       ...Object.fromEntries(GROUP_KEYS.flatMap((k) => [
         [`inc_${k}`, (100 * soc.takeHome(k, e)) / soc.takeHome0[k]],
         [`appr_${k}`, e.groupApproval[k]],
@@ -757,6 +821,7 @@ export class Game {
       return;
     }
     const r = review(e.rating, risk);
+    if (r.rating !== e.rating) markOther(this, { kind: 'rating', icon: r.rating > e.rating ? '🔻' : '🔺', title: `${r.rating > e.rating ? 'Downgraded' : 'Upgraded'} to ${RATINGS[r.rating]}`, imp: r.rating > e.rating ? 2 : 1 });
     if (r.rating > e.rating) {
       this.log(`Downgrade! Ratings agencies cut your debt to ${RATINGS[r.rating]}. Borrowing gets more expensive.`, 'bad');
       e.addScandal(2);
@@ -1481,6 +1546,8 @@ export class Game {
     this.stepCurrency();
     this.stepCycle();
     this.stepEvents();
+    this.markNew();
+    this.checkForecasts();
     if (this.shutdown) this.updateShutdown();
     // Lenders' extra charge follows the rating; a default's stain fades.
     e.debtPremium += (PREMIUM[e.rating] - e.debtPremium) / 12;

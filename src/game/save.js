@@ -16,7 +16,7 @@ import { bumpLegislatorIds } from './legislature.js';
 import { bumpAideIds } from './staff.js';
 import { bumpSpyIds } from './intel.js';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 const CLASSES = { Game, Economy, Bank, World, Currency, Diplomacy, Military, War, Sectors, Society };
 const NAME_OF = new Map(Object.entries(CLASSES).map(([k, c]) => [c.prototype, k]));
 const SKIP = new Set(['nameGen']); // rebuilt on load
@@ -139,6 +139,10 @@ function migrateV2(game) {
 /** New fields every older save needs. Kept in one place so each addition has a default. */
 export function fillDefaults(game) {
   const e = game.economy;
+  // Version 4: the timeline (chart markers) and law forecasts. Wars already going on aren't news.
+  game.timeline ??= [];
+  game.forecasts ??= [];
+  game.seenWarIds ??= (game.wars || []).map((w) => w.id);
   // Policies added since the save was made: start them at the country's usual level everywhere.
   const missing = POLICIES.filter((p) => e.policy[p.key] === undefined || e.start.policy[p.key] === undefined);
   if (missing.length) {

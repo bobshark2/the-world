@@ -1,10 +1,10 @@
 // Game interface: top bar, dashboard tabs (Country / Policy / Legislature), pop-ups.
 import { billName } from './billNames.js';
-import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, SHUTDOWN_ACTIONS, describeChanges } from './game.js';
+import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, SHUTDOWN_ACTIONS, describeChanges, FORECAST_TOL } from './game.js';
 import { RATINGS, RATING_NOTES, PREMIUM } from './credit.js';
 import { PARTIES, PARTY, POLICIES, POLICY, POLICY_GROUPS, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy, setPartySystem, partySystem, seatOrder } from './policies.js';
 import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
-import { lineChart } from './charts.js';
+import { lineChart, setChartContext, bindChartMarkers, clearChartHighlight } from './charts.js';
 import { expandSheet } from '../mobile.js';
 import { SEATS } from './legislature.js';
 import { GROUPS } from './society.js';
@@ -25,6 +25,7 @@ import { forecastBill } from './forecast.js';
 import { COMMODITY_KEYS, COMMODITY_LABELS, change12 } from './commodities.js';
 import { BALANCE, TRADE } from './econConfig.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
+import { visuals, setVisual, VISUAL_OPTIONS } from '../visuals.js';
 
 const $ = (id) => document.getElementById(id);
 const SECONDS_PER_MONTH = 10; // at normal speed; fast is 3x, fastest 8x
@@ -229,6 +230,15 @@ function bindOusterSetting(root) {
   }));
 }
 
+// The globe's effects: kept in this browser, not in saves.
+function visualSetting() {
+  return `<div class="setting">
+      <div class="setting-label">Globe effects <span class="muted small">(saved in this browser; turn heavy ones off if the globe runs slowly)</span></div>
+      ${VISUAL_OPTIONS.map(([k, label, blurb]) => `
+        <label class="radio"><input type="checkbox" data-visual="${k}" ${visuals[k] ? 'checked' : ''}/> <b>${label}</b> <span class="muted small">${blurb}</span></label>`).join('')}
+    </div>`;
+}
+
 function showSettings() {
   const prev = speed;
   setSpeed(0);
@@ -241,8 +251,10 @@ function showSettings() {
     ${eventSetting()}
     ${newsSetting()}
     ${ousterSetting()}
+    ${visualSetting()}
     <div class="modal-actions"><button class="primary" data-act="close">Done</button></div>`);
   bindOusterSetting(root);
+  root.querySelectorAll('input[data-visual]').forEach((b) => b.addEventListener('change', () => setVisual(b.dataset.visual, b.checked)));
   bindEventSetting(root);
   bindNewsSetting(root);
   root.querySelector('[data-act="close"]').addEventListener('click', () => { closeModal(); setSpeed(prev || 1); });
@@ -380,6 +392,7 @@ function confirmSave(title, text, yes, run, back, danger = false) {
 // ---------- Start ----------
 /** Start a new game, or carry on with a loaded one. */
 export function startGame(country, party, h, loaded = null) {
+  clearChartHighlight();
   hooks = h;
   monthClock = 0;
   $('news-cards')?.replaceChildren();
@@ -407,10 +420,15 @@ export function getSpeed() { return speed; }
 /** True while months are ticking by (not paused, no dialog open). */
 export function isRunning() { return !!game && speed > 0 && !game.over && !game.prompts.length && $('modal').hidden; }
 export function toggleMap() {
-  hooks.setMapMode?.(hooks.getMapMode?.() === 'relations' ? 'normal' : 'relations');
-  $('hud-map').classList.toggle('active', hooks.getMapMode?.() === 'relations');
+  hooks.setMapMode?.('toggle');
   render();
 }
+/** Show the relations map (World tab button), or go back to the plain map. */
+export function toggleRelationsMap() {
+  hooks.setMapMode?.(hooks.getMapMode?.() === 'relations' ? 'normal' : 'relations');
+  render();
+}
+export function refresh() { render(); }
 
 // ---------- Clock ----------
 export function tick(dt) {
@@ -496,6 +514,7 @@ function setSpeed(s) {
 export function bindHud() {
   for (const b of document.querySelectorAll('#hud [data-speed]')) b.addEventListener('click', () => setSpeed(+b.dataset.speed));
   $('hud-settings').addEventListener('click', showSettings);
+  bindChartMarkers(document);
   $('hud-save').addEventListener('click', showSaves);
   window.addEventListener('keydown', (e) => {
     if (!game || ['INPUT', 'SELECT'].includes(e.target.tagName)) return;
@@ -512,6 +531,7 @@ function buildTabs() {
 
 function render({ monthly = false } = {}) {
   if (!game) return;
+  setChartContext(game.timeline, game.history, rerenderCharts);
   renderHud();
   for (const b of document.querySelectorAll('#dash-tabs [data-tab]')) b.classList.toggle('active', b.dataset.tab === tab);
   const legTab = document.querySelector('#dash-tabs [data-tab="legislature"]');
@@ -525,6 +545,13 @@ function render({ monthly = false } = {}) {
   if (tab === 'military') renderMilitary();
   if (tab === 'intel') renderIntel();
   hooks.onUpdate?.({ monthly });
+}
+/** Redraw after a chart marker was clicked, keeping the scroll position. */
+function rerenderCharts() {
+  const body = $('dash-body');
+  const top = body.scrollTop;
+  render();
+  body.scrollTop = top;
 }
 
 function renderHud() {
@@ -588,6 +615,9 @@ function renderCountry() {
     ${row('Interest rate', `${game.bank.rate.toFixed(2)}%`)}
     ${e.currency.isAnchor ? '' : row('GDP at today\'s exchange rate', money(e.gdp * e.currency.q, 2))}
     <div class="muted small">Money is shown in 2026 US dollars, at January 2026 exchange rates.</div>
+    <div class="section">Approval and crime</div>
+    ${lineChart(game.history, [{ key: 'approval', label: 'Approval', color: '#ffd166' }, { key: 'crime', label: 'Crime (2026 = 100)', color: '#e5989b' }], { unit: '' })}
+    <div class="muted small">Markers show laws passed (gold) and major events (red, or green for good news). Hover or tap one to see what changed; click to highlight that month on every chart.</div>
     <div class="section">News</div>
     <div class="news">${game.news.slice(0, 12).map((n) => `<div class="news-item ${n.tone}"><span>${fmtMonth(new Date(Date.UTC(2026, n.month, 1)))}</span> ${esc(n.text)}</div>`).join('')}</div>`;
 }
@@ -845,7 +875,7 @@ function renderWorld() {
     <div class="muted small">Trade (2026 = 100)</div>
     ${lineChart(g.history, [{ key: 'trade', label: 'Trade', color: '#8ecae6' }], { unit: '' })}`;
   const body = $('dash-body');
-  body.querySelector('[data-act="map"]').addEventListener('click', toggleMap);
+  body.querySelector('[data-act="map"]').addEventListener('click', toggleRelationsMap);
   body.querySelector('[data-act="summit"]').addEventListener('click', () => { const msg = g.hostSummit(); if (msg) toast(msg); render(); });
   body.querySelectorAll('[data-iso]').forEach((el) => el.addEventListener('click', () => hooks.selectIso?.(el.dataset.iso)));
   bindBlocs(body);
@@ -1148,6 +1178,9 @@ function renderBudget() {
       <div class="rating-scale">${RATINGS.map((x, i) => `<span class="${i === r ? 'on' : ''} r${i}">${x}</span>`).join('')}</div>
       <div class="muted small">Agencies look at debt for a country of your income, the deficit, inflation and growth. Downgrades raise borrowing costs; below B, a debt crisis can strike.</div>
     </div>
+    <div class="section">Borrowing</div>
+    ${lineChart(g.history, [{ key: 'balance', label: 'Budget balance, % of GDP', color: '#7bd88f' }])}
+    ${lineChart(g.history, [{ key: 'debtPct', label: 'Debt, % of GDP', color: '#c9a7ff' }])}
     ${debtBox(g)}
     <div class="section">Spending</div>
     ${BUDGET.map((b) => row(b.label, `${pct(e.budget[b.key], 2)} · ${money((e.gdp * e.budget[b.key]) / 100)}/yr`)).join('')}
@@ -1344,6 +1377,7 @@ function renderPolicy(monthly) {
     <div class="title">Policy</div>
     <div class="muted small">Draft changes in any of the sections below, then put them all to the legislature as one bill, or use an executive order for a small tax change.</div>
     <div id="bill-box"></div>
+    <div id="fc-record">${forecastRecord(game)}</div>
     <div class="subtabs" role="tablist">${Object.entries(POLICY_GROUPS).map(([k, x]) => {
       const n = POLICIES.filter((p) => p.group === k && p.key in drafted).length;
       return `<button class="${k === grp ? 'active' : ''}" data-pgroup="${k}" role="tab" aria-selected="${k === grp}"><span class="ico">${x.icon}</span>${esc(x.label)}${n ? `<i class="badge-n">${n}</i>` : ''}</button>`;
@@ -1404,6 +1438,9 @@ function renderPolicySummary() {
   } else {
     billBox.innerHTML = '';
   }
+  const rec = $('fc-record');
+  if (rec && !rec.querySelector('.fc-rec[open]')) rec.innerHTML = forecastRecord(g);
+  rec?.querySelector('.fc-box')?.addEventListener('toggle', (ev) => { fcRecordOpen = ev.target.open; });
 
   const changes = draftChanges();
   const n = Object.keys(changes).length;
@@ -1457,22 +1494,90 @@ function forecastHtml(g, changes) {
   const fc = forecastCache.fc;
   const sgn = (v, d = 1) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(d)}`;
   const tone = (v, goodUp) => (Math.abs(v) < 0.05 ? '' : (v > 0) === goodUp ? 'good' : 'bad');
-  const rng = (x, d = 1, unit = '') => (x.lo.toFixed(d) === x.hi.toFixed(d) ? `${x.mid.toFixed(d)}${unit}` : `${x.lo.toFixed(d)}–${x.hi.toFixed(d)}${unit}`);
-  const item = (label, x, goodUp, unit, d = 1) => `<div class="fc-item"><span class="muted">${label}</span> <b>${rng(x, d, unit)}</b> <span class="${tone(x.change.mid, goodUp)}">(${sgn(x.change.mid, d)})</span></div>`;
+  const rng = fmtRange;
+  const card = (label, x, goodUp, unit, d = 1, flip = 1) => {
+    const t = tone(x.change.mid * flip, goodUp);
+    return `<div class="fc-item">
+      <div><span class="muted">${label}</span> <b>${rng(x, d, unit)}</b> <span class="${t}">(${sgn(x.change.mid * flip, d)})</span></div>
+      ${sparkline(x.path, t, flip)}
+    </div>`;
+  };
   const bal = fc.balance;
+  const deficit = bal.mid < 0;
+  // Show a deficit as a positive number (and its path flipped), so "up" always means "more".
+  const balView = deficit ? { ...bal, lo: -bal.hi, hi: -bal.lo, mid: -bal.mid, change: bal.change, path: bal.path } : bal;
   const crimeMatters = Math.abs(fc.crime.change.mid) >= 0.5;
   return `<div class="forecast">
-    <div class="fc-title">In 12 months <span class="muted">(change vs no bill)</span></div>
+    <div class="fc-title">In 12 months <span class="muted">(range across possible futures · change vs no bill)</span></div>
     <div class="fc-grid">
-      ${item(bal.mid < 0 ? 'Deficit' : 'Surplus', { ...bal, lo: Math.abs(bal.hi), hi: Math.abs(bal.lo), mid: Math.abs(bal.mid), change: { mid: bal.change.mid * (bal.mid < 0 ? -1 : 1) } }, bal.mid >= 0, '% GDP')}
-      ${item('Debt', fc.debtPct, false, '% GDP', 0)}
-      ${item('Inflation', fc.inflation, false, '%')}
-      ${item('Unemployment', fc.unemployment, false, '%')}
-      ${item('Approval', fc.approval, true, '%', 0)}
-      ${crimeMatters ? item('Crime', fc.crime, false, '', 0) : ''}
+      ${card(deficit ? 'Deficit' : 'Surplus', balView, !deficit, '% GDP', 1, deficit ? -1 : 1)}
+      ${card('Debt', fc.debtPct, false, '% GDP', 0)}
+      ${card('Inflation', fc.inflation, false, '%')}
+      ${card('Unemployment', fc.unemployment, false, '%')}
+      ${card('Approval', fc.approval, true, '%', 0)}
+      ${crimeMatters ? card('Crime', fc.crime, false, '', 0) : ''}
     </div>
+    <div class="muted small fc-key"><i class="fc-band"></i> with the bill <i class="fc-base"></i> without it</div>
     <div class="muted small fc-advisor">🧐 ${esc(g.advisorTake(fc, changes))}</div>
   </div>`;
+}
+
+/** A tiny chart of the next 12 months: the range with the bill (band), its middle path, and the path without it (dashed). */
+function sparkline(path, tone, flip = 1) {
+  if (!path) return '';
+  const W = 120;
+  const H = 26;
+  const f = (v) => v * flip;
+  const all = [...path.lo, ...path.hi, ...path.base].map(f);
+  let lo = Math.min(...all);
+  let hi = Math.max(...all);
+  if (hi - lo < 1e-6) { lo -= 0.5; hi += 0.5; }
+  const n = path.mid.length - 1;
+  const x = (i) => ((i / n) * (W - 2) + 1).toFixed(1);
+  const y = (v) => (H - 2 - ((f(v) - lo) / (hi - lo)) * (H - 4)).toFixed(1);
+  const line = (a) => a.map((v, i) => `${i ? 'L' : 'M'}${x(i)},${y(v)}`).join('');
+  const top = flip > 0 ? path.hi : path.lo;
+  const bottom = flip > 0 ? path.lo : path.hi;
+  const band = `${top.map((v, i) => `${i ? 'L' : 'M'}${x(i)},${y(v)}`).join('')}${bottom.map((v, i) => `L${x(n - i)},${y(bottom[n - i])}`).join('')}Z`;
+  const color = tone === 'good' ? '#7bd88f' : tone === 'bad' ? '#ff7b7b' : '#9fb3c8';
+  return `<svg class="fc-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <path d="${band}" fill="${color}" opacity="0.22"/>
+    <path d="${line(path.base)}" fill="none" stroke="#9fb3c8" stroke-width="1" stroke-dasharray="3 2" opacity="0.8"/>
+    <path d="${line(path.mid)}" fill="none" stroke="${color}" stroke-width="1.6"/>
+  </svg>`;
+}
+
+/** Past laws: what the forecast said a year ahead, and what happened. */
+const FC_LABELS = { balance: ['Budget balance', '% GDP', 1], debtPct: ['Debt', '% GDP', 0], inflation: ['Inflation', '%', 1], unemployment: ['Unemployment', '%', 1], crime: ['Crime', '', 0], approval: ['Approval', '%', 0] };
+let fcRecordOpen = false;
+const sNum = (v, d) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}`;
+/** A forecast range: "2.1–2.8%", or "−6.9 to −5.3% GDP" when negative. */
+function fmtRange(x, d = 1, unit = '') {
+  if (x.lo.toFixed(d) === x.hi.toFixed(d)) return `${sNum(x.mid, d)}${unit}`;
+  return x.lo < 0 ? `${sNum(x.lo, d)} to ${sNum(x.hi, d)}${unit}` : `${sNum(x.lo, d)}–${sNum(x.hi, d)}${unit}`;
+}
+function forecastRecord(g) {
+  const list = (g.forecasts || []).slice(-6).reverse();
+  if (!list.length) return '';
+  const checked = (g.forecasts || []).filter((f) => f.actual);
+  const hits = checked.reduce((a, f) => a + f.hits, 0);
+  const total = checked.length * Object.keys(FC_LABELS).length;
+  const rows = list.map((f) => {
+    if (!f.actual) return `<div class="fc-rec"><div><b>${esc(f.name)}</b> <span class="muted small">· checked in ${f.due - g.month} month${f.due - g.month === 1 ? '' : 's'}</span></div></div>`;
+    const cells = Object.entries(FC_LABELS).map(([k, [label, unit, d]]) => {
+      const p = f.predicted[k];
+      const a = f.actual[k];
+      const inRange = a >= p.lo - FORECAST_TOL[k] && a <= p.hi + FORECAST_TOL[k];
+      return `<tr><td>${label}</td><td>${fmtRange(p, d, unit)}</td><td><b>${sNum(a, d)}${unit}</b></td><td class="${inRange ? 'good' : 'bad'}">${inRange ? '✓' : '✗'}</td></tr>`;
+    }).join('');
+    return `<details class="fc-rec"><summary><b>${esc(f.name)}</b> <span class="muted small">· ${fmtMonth(new Date(Date.UTC(2026, f.month, 1)))} · ${f.hits}/${Object.keys(FC_LABELS).length} right</span></summary>
+      <table class="fc-table"><tr><th></th><th>Predicted</th><th>Actual</th><th></th></tr>${cells}</table></details>`;
+  }).join('');
+  return `<details class="box fc-box" ${fcRecordOpen ? 'open' : ''}>
+    <summary class="box-title">🔮 Forecast track record${total ? ` · <span class="${hits / total >= 0.6 ? 'good' : 'warn'}">${Math.round((100 * hits) / total)}%</span> of measures landed in range` : ` · ${list.length} waiting`}</summary>
+    ${rows}
+    <div class="muted small">When a law passes, your economists forecast the year ahead. A year later you see how close they came. Events they couldn't see coming (disasters, crashes, oil shocks) are the usual reason they miss.</div>
+  </details>`;
 }
 
 // ---- Legislature tab ----
