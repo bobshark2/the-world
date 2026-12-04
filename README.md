@@ -15,13 +15,32 @@ You lead a country, but a 100-seat legislature keeps your power in check.
    - **Votes needed to remove you:** a simple majority (51) or a supermajority (67).
 3. **Govern.** Time runs day by day, about 10 seconds a month at normal speed (3× and 8× for fast and fastest; pause with Space or the buttons at the top right). The game only stops for decisions: budgets, bills on your desk, events and crises. Vote results, election results and reports slide in as cards at the bottom left (top on a phone) while time keeps going; click one to read it in full. In the setup screen or Settings (⚙) you can choose which kinds of news pause the game instead: vote results, election results, war news, intelligence reports, other news, or all of it.
    - **Decisions cost real money.** When an event response spends money (emergency hospital funding, disaster relief, aid to another country...), it is added to the national debt straight away; the outcome says how much, and the Budget tab shows this year's total.
-   - **Policy tab:** policies are grouped into submenus: 💰 **Taxes** (income, corporate, sales/VAT, payroll, a
-     surcharge on top earners), 👷 **Work & welfare** (minimum wage, retirement age, healthcare), 🏠 **Housing**
-     (building rules, property tax, a first-time buyer subsidy, rent control), 🏭 **Business** (farm subsidies,
-     industrial policy, bank rules), 🌿 **Energy & climate** (carbon tax; oil, gas and mining) and 🌐 **Trade & borders**
-     (tariffs, capital controls, immigration). Draft changes in any of them; a red number on each submenu shows how
-     many of its policies you've changed, and the draft bill lists every change (tap one to jump to it). Then
-     introduce them all as one bill.
+   - **Policy tab:** 50 policies in eight submenus. Most have five to seven settings (not just low/medium/high);
+     rates, the minimum wage, carbon tax, tariffs, research and basic income are sliders.
+     - 💰 **Taxes:** income, corporate, sales/VAT, payroll, a surcharge on top earners, capital gains, a wealth tax
+       and inheritance tax.
+     - 👷 **Work & welfare:** minimum wage (as a share of the typical wage), retirement age, healthcare,
+       unemployment benefits, child benefit, a **basic income** of $0–5,000 a month per adult, a limit on the
+       working week, and union rights.
+     - 🏠 **Housing:** building rules, property tax, first-time buyer help, rent control, public housing,
+       mortgage rules and foreign buyers.
+     - 🏭 **Business:** farm subsidies, industrial policy, bank rules, competition (monopoly) rules, state
+       ownership and public research.
+     - 🌿 **Energy & climate:** carbon tax ($/tonne); oil, gas and mining; renewable subsidies; nuclear power;
+       fuel subsidies.
+     - 🌐 **Trade & borders:** tariffs, capital controls, foreign investment screening, immigration, skilled
+       visas and refugees.
+     - ⚖️ **Crime & justice:** police force size, how heavily armed police are, surveillance cameras, mandatory
+       minimum sentences, oversight of lenient judges (removes judges soft on criminals: lowers crime, angers
+       liberals), oversight of harsh judges (the reverse), profiling, and drug laws.
+     - 🎓 **Education & media:** university tuition and press rules.
+     Draft changes in any of them; a red number on each submenu shows how many of its policies you've
+     changed, and the draft bill lists every change (tap one to jump to it). Then introduce them all as one bill.
+   - **Bill names.** Every bill is named for what it mainly does and which way, with the year: cutting income tax
+     gives a "Tax Relief Act of 2026", a higher minimum wage a "Living Wage Act of 2027", closing the borders a
+     "Secure Borders Act of 2028", more police and tougher sentences a "Law and Order Act". A bill spanning two
+     areas is named for both ("Build More Homes and Energy Act"), and one across three or more is an omnibus
+     ("Economic Renewal Act"). The opposition's bills on your desk are named the same way.
      The whip count shows how the vote is likely to go. Bills are debated for 2 months, then need 51 votes.
      A small tax change (up to 2 points) can be made by **executive order** instead, but legislators dislike it.
    - **Legislature tab:** every one of the 100 legislators has a name, party, views and a relationship with you.
@@ -88,6 +107,15 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 - **Bubbles and crashes.** In good times, borrowing builds up. The more overheated things get (easy credit, home prices far ahead of incomes, frothy shares), the likelier a crash: a stock market crash, a housing bust, or a banking crisis where you must bail out, let fail, or nationalize the banks.
 - **Your economic advisor** sometimes notices warning signs and tells you. They are not always right.
 - **Random events** ask for a decision: earthquakes, storms, floods, wildfires, droughts and heatwaves (only where they really happen, with local names like typhoon or cyclone), harsh flu seasons, oil price swings (which help oil producers and hurt everyone else), strikes, protests over new laws or housing costs, crime waves, minister scandals, defections, rival party leaders, critical media reports (respond with a statement, ignore, attack, or admit it), and some good news too. Choices don't say what they'll do: you find out afterwards, and some come back to haunt you.
+- **Crime.** A crime index (2026 = 100, on the Country tab) moves slowly with unemployment and poverty, police
+  numbers, arms and cameras, sentencing, judges, drug laws and benefits. Very open borders nudge it up a little and
+  very closed ones nudge it down a little, but immigration is a small force either way. High crime costs approval,
+  scares off tourists and makes crime waves likelier. Armed police and profiling raise the chance of a police
+  shooting or profiling scandal; nuclear power carries a tiny risk of an incident; strong unions strike more; and
+  years of renewable subsidies soften oil price shocks.
+- **Costs of the newer policies** show in the Budget tab as the change since 2026 (what your country already did
+  is part of its starting budget). A basic income is very expensive: $1,000 a month in the US costs about a tenth of GDP.
+- **Old saves** from before these policies load and are converted.
 - **Settings:** how often events happen (Calm, Normal, Chaotic), and whether booms and busts are on.
 
 ## Industries

@@ -212,7 +212,8 @@ button.link:hover { color: #fff; }
 .policy-val { font-variant-numeric: tabular-nums; }
 .policy-val s { color: #7d8fa3; }
 .policy input[type="range"] { width: 100%; margin: 6px 0 0; accent-color: #ffbe0b; }
-.seg { display: flex; gap: 3px; margin-top: 6px; }
+.seg { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+.seg button { min-width: 64px; }
 .subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
 .subtabs button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.05); color: #dbe5f0; font-size: 13px; cursor: pointer; }
 .subtabs button:hover { background: rgba(255, 255, 255, 0.12); }
@@ -577,3 +578,5 @@ body.mobile .news-card .nc-x { width: 32px; height: 32px; }
 .ins-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; margin: 6px 0 4px; }
 .ins-bar i { display: block; height: 100%; }
 .ins-bar i.bad { background: #ff5d5d; } .ins-bar i.warn { background: #ffb347; } .ins-bar i.good { background: #3ddc84; }
+.bill-name { font-weight: 700; font-style: italic; }
+p.bill-name { margin: -4px 0 6px; font-size: 1.05em; }

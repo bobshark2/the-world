@@ -1,4 +1,5 @@
 // Game interface: top bar, dashboard tabs (Country / Policy / Legislature), pop-ups.
+import { billName } from './billNames.js';
 import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, SHUTDOWN_ACTIONS, describeChanges } from './game.js';
 import { RATINGS, RATING_NOTES, PREMIUM } from './credit.js';
 import { PARTIES, PARTY, POLICIES, POLICY, POLICY_GROUPS, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy, setPartySystem, partySystem, seatOrder } from './policies.js';
@@ -19,6 +20,7 @@ import { AID_LEVELS, RESIST_COSTS } from './resistance.js';
 import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
 import { serialize, deserialize, hasOpenDecision } from './save.js';
+import { programCosts, PROGRAM_LABELS, REVENUE_LABELS } from './programs.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -452,7 +454,7 @@ function isPassive(p) {
 const GOOD_NEWS = /Victory|succeeded|survived|Yes wins|Ready to join|confirmed|authorised/;
 const BAD_NEWS = /Defeat|exposed|Scandal|No wins|rejected/;
 function newsSummary(p) {
-  if (p.type === 'vote') return { tone: p.passed ? 'good' : 'bad', icon: '🗳', title: p.title, text: `${p.result.yes}–${p.result.no}${p.lines?.[0] ? ` · ${p.lines[0]}` : ''}` };
+  if (p.type === 'vote') return { tone: p.passed ? 'good' : 'bad', icon: '🗳', title: p.name ? `${p.title}: ${p.name}` : p.title, text: `${p.result.yes}–${p.result.no}${p.lines?.[0] ? ` · ${p.lines[0]}` : ''}` };
   if (p.type === 'election') {
     const mine = p.seats[game.leaderParty];
     const diff = mine - p.before[game.leaderParty];
@@ -576,6 +578,7 @@ function renderCountry() {
     ${row('Budget balance', `<span class="${balance >= 0 ? 'good' : 'bad'}">${money(balance, 2)}/yr</span>`)}
     ${row('Government debt', `${money(e.debt, 2)} (${pct(e.debtPct, 0)} of GDP)`)}
     ${row('Inflation', pct(e.inflation))}
+    ${row('Crime <span class="muted">(2026 = 100)</span>', `<span class="${e.crime > 105 ? 'bad' : e.crime < 95 ? 'good' : ''}">${Math.round(e.crime)}</span>`)}
     ${row('Interest rate', `${game.bank.rate.toFixed(2)}%`)}
     ${e.currency.isAnchor ? '' : row('GDP at today\'s exchange rate', money(e.gdp * e.currency.q, 2))}
     <div class="muted small">Money is shown in 2026 US dollars, at January 2026 exchange rates.</div>
@@ -808,7 +811,7 @@ function renderWorld() {
     <div class="section">Standing</div>
     ${row('Standing in the world', relSpan(d.standing))}
     ${row('Trade, compared with 2026', pct(d.tradeVolume(p) * 100, 0))}
-    ${row('Tariffs on imports', `${d.customsUnion ? `${d.customsUnion.short} common tariff: ` : ''}${TARIFF_RATES[p.tariffs ?? 0]}%`)}
+    ${row('Tariffs on imports', `${d.customsUnion ? `${d.customsUnion.short} common tariff: ` : ''}${p.tariffs ?? 0}%`)}
     ${row('Tariff income', `${money(rev)}/yr (${pct((rev / e.gdp) * 100, 2)} of GDP)`)}
     ${row('Share of imports paying tariffs', pct(d.tariffBase(p) * 100, 0))}
     <div class="muted small">Trade deals and blocs remove tariffs between members. More trade lifts output a little; tariffs protect factories and farms but make imports dearer.</div>
@@ -1139,6 +1142,7 @@ function renderBudget() {
     ${e.subsidyCost ? row('First-time buyer subsidy', `${money(e.subsidyCost)}/yr`) : ''}
     ${e.industryCost ? row('Farm subsidies & industrial policy', `${money(e.industryCost)}/yr`) : ''}
     ${e.blocDues ? row('Net payments to shared bloc budgets', `${money(e.blocDues)}/yr`) : ''}
+    ${Object.entries(programCosts(e)).map(([k, v]) => row(`${PROGRAM_LABELS[k]} <span class="muted">(change since 2026)</span>`, `${v < 0 ? '−' : '+'}${money(Math.abs(v))}/yr`)).join('')}
     ${row('Intelligence agency', `${money(e.agencyCost)}/yr`)}
     ${e.basesCost ? row('New bases abroad', `${money(e.basesCost)}/yr`) : ''}
     ${g.eventSpend?.year === year && g.eventSpend.total ? row('One-off spending from your decisions this year', `${g.eventSpend.total < 0 ? '−' : ''}${money(Math.abs(g.eventSpend.total))} <span class="muted">(on the debt)</span>`) : ''}
@@ -1151,6 +1155,7 @@ function renderBudget() {
     ${row(`Property tax (${e.policy.propertyTax.toFixed(1)}%)`, `${money(inc.byTax.propertyTax || 0)}/yr`)}
     ${inc.byTax.carbonTax ? row('Carbon tax', `${money(inc.byTax.carbonTax)}/yr`) : ''}
     ${inc.byTax.tariffs ? row('Tariffs', `${money(inc.byTax.tariffs)}/yr`) : ''}
+    ${Object.entries(inc.newTaxes || {}).map(([k, v]) => row(`${REVENUE_LABELS[k]} <span class="muted">(change since 2026)</span>`, `${v < 0 ? '−' : '+'}${money(Math.abs(v))}/yr`)).join('')}
     ${inc.byTax.blocFunds ? row('Money from shared bloc budgets', `${money(inc.byTax.blocFunds)}/yr`) : ''}
     ${row('<b>Tax income</b>', `<b>${money(inc.total, 2)}/yr</b>`)}
     <div class="section">Balance</div>
@@ -1300,7 +1305,7 @@ function renderPolicySummary() {
     const months = bill.voteAt - g.month;
     billBox.innerHTML = `
       <div class="box">
-        <div class="box-title">Your bill is being debated · vote in ${months} month${months === 1 ? '' : 's'}</div>
+        <div class="box-title">${bill.name ? `<span class="bill-name">${esc(bill.name)}</span> · ` : 'Your bill is being debated · '}vote in ${months} month${months === 1 ? '' : 's'}</div>
         <ul>${describeChanges(bill.changes, g.policy).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
         ${whipBar(w)}
         ${g.staff.task?.kind === 'bill' ? taskStatus(g) : '<div class="muted small">Lobby legislators in the Legislature tab to win votes.</div>'}
@@ -1330,7 +1335,7 @@ function renderPolicySummary() {
   const canDecree = g.canDecree(changes);
   const decreeable = n === 1 && TAX_KEYS.includes(Object.keys(changes)[0]);
   box.innerHTML = `
-    <div class="box-title">Draft bill: ${n} change${n === 1 ? '' : 's'}</div>
+    <div class="box-title">Draft: <span class="bill-name">${esc(billName(changes, g.policy, g.date.getUTCFullYear()))}</span> · ${n} change${n === 1 ? '' : 's'}</div>
     <ul class="draft-list">${Object.entries(changes).map(([k, v]) => `<li><button class="link" data-pgroup-go="${POLICY[k].group}">${POLICY_GROUPS[POLICY[k].group].icon} ${esc(POLICY[k].label)}</button>: ${esc(formatPolicy(k, g.policy[k]))} → <b>${esc(formatPolicy(k, v))}</b> <button class="link" data-reset="${k}" title="Undo this change">↺</button></li>`).join('')}</ul>
     ${whipBar(w)}
     <div class="btns">
@@ -1513,6 +1518,7 @@ function showPrompt(p) {
 
   if (p.type === 'vote') {
     html = `<h2 class="${p.passed ? 'good' : 'bad'}">${p.title}</h2>
+      ${p.name ? `<p class="bill-name">${esc(p.name)}</p>` : ''}
       <ul>${p.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
       <div class="big-vote"><span class="good">${p.result.yes} yes</span> – <span class="bad">${p.result.no} no</span> <span class="muted">(${p.needed} needed${p.override ? ' to override' : ''})</span></div>
       ${partyBreakdown(p.result)}
@@ -1520,7 +1526,8 @@ function showPrompt(p) {
   } else if (p.type === 'desk') {
     const sp = PARTY[p.sponsor];
     html = `<h2>A bill is on your desk</h2>
-      <p>The legislature passed a bill from the <b style="color:${sp.color}">${sp.name}</b>, ${p.result.yes}–${p.result.no}:</p>
+      ${p.name ? `<p class="bill-name">${esc(p.name)}</p>` : ''}
+      <p>The legislature passed ${p.name ? 'it' : 'a bill'} from the <b style="color:${sp.color}">${sp.name}</b>, ${p.result.yes}–${p.result.no}:</p>
       <ul><li>${esc(p.line)}</li></ul>
       ${partyBreakdown(p.result)}
       <p class="muted small">Sign it into law, or veto it. A veto can be overridden with 67 votes, and ${the(sp)} won't like it.</p>

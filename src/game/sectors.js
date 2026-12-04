@@ -17,6 +17,8 @@ export const SECTORS = [
   { key: 'services', label: 'Other services', icon: '🛒', color: '#b0b8c8', drift: 0.1, beta: 0.7, jobWeight: 1.1, note: 'Shops, transport, health, education, government and more.' },
 ];
 export const SECTOR = Object.fromEntries(SECTORS.map((s) => [s.key, s]));
+import { modelPolicy } from './policies.js';
+
 const KEYS = SECTORS.map((s) => s.key);
 // Rough figures for places missing from the World Bank data.
 const EXTRA = {
@@ -98,14 +100,15 @@ export class Sectors {
       construction: 0.3 * d('immigration') + 0.8 * d('zoning'),
     };
     // Tariffs shelter farms and factories from foreign competition (in % points of tariff).
-    const shelter = [0, 3, 8, 20][p.tariffs ?? 1] - [0, 3, 8, 20][st.tariffs ?? 1];
+    const shelter = (p.tariffRate ?? 3) - (st.tariffRate ?? 3);
     mix.manufacturing += 0.05 * shelter;
     mix.agriculture += 0.04 * shelter;
     const real = {
       agriculture: 0.7 * d('farmSubsidy'),
       manufacturing: 0.6 * d('industrialPolicy'),
-      tech: 0.5 * d('industrialPolicy'),
-      finance: -0.6 * d('bankRules') - 1.5 * d('capitalControls'), // controls scare off investors
+      finance: -0.6 * d('bankRules') - 1.5 * d('capitalControls') - 0.2 * d('foreignBuyers') - 0.5 * d('foreignInvestment'), // controls scare off investors
+      tech: 0.5 * d('industrialPolicy') + 0.3 * d('skilledVisas'),
+      tourism: -0.02 * ((p.crime ?? 100) - 100),
       energy: (d('drilling') > 0 ? 1.5 : 2) * this.fossilShare * d('drilling'),
     };
     return { mix, real };
@@ -115,7 +118,7 @@ export class Sectors {
    * One month. Returns { realGrowth: extra yearly growth of total output (fraction), displaced: % of workers }.
    */
   step(econ, fx = { exporters: 0 }) {
-    const { mix, real } = this.policyEffects(econ.policy, econ.start.policy);
+    const { mix, real } = this.policyEffects({ ...modelPolicy(econ.policy), tariffRate: econ.policy.tariffs, crime: econ.crime }, { ...modelPolicy(econ.start.policy), tariffRate: econ.start.policy.tariffs });
     // A cheap currency helps the industries that sell abroad (and a dear one hurts them).
     const ex = clamp(fx.exporters, -40, 60);
     mix.manufacturing += 0.15 * ex;

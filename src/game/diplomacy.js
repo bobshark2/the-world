@@ -176,7 +176,7 @@ export class Diplomacy {
   /** Your trade policy is set by a customs union you don't run. */
   get tradeLocked() { const cu = this.customsUnion; return cu && !cu.custom ? cu : null; }
   /** The tariff level a customs union sets for you, or null. */
-  get lockedTariff() { const cu = this.tradeLocked; return cu ? UNION_TARIFF[cu.id] ?? 1 : null; }
+  get lockedTariff() { const cu = this.tradeLocked; return cu ? TARIFF_RATES[UNION_TARIFF[cu.id] ?? 1] : null; } // a rate, %
   /** Customs union a foreign country belongs to (it negotiates trade as one). */
   unionOf(iso) { return BLOCS.find((b) => blocKinds(b).includes('customs') && b.members.includes(iso)) || null; }
   /** Free trade with this country (bloc or deal)? */
@@ -195,7 +195,7 @@ export class Diplomacy {
     let w = n.gdp ** 0.8 / (n.distance / 1000 + 0.6) ** 1.1;
     if (this.sharesBloc(n.iso, ['customs'])) w *= 2.1;
     else if (this.freeTrade(n)) w *= 1.6;
-    else w *= 1 - 0.015 * TARIFF_RATES[policy?.tariffs ?? 1];
+    else w *= 1 - 0.015 * (policy?.tariffs ?? 3);
     if (n.neighbor) w *= 1.3;
     w *= 1 - 0.012 * Math.max(TARGETED_RATES[n.tariff], TARGETED_RATES[n.theirTariff]);
     if (this.sharesBloc(n.iso, ['currency'])) w *= 1.25;
@@ -235,7 +235,7 @@ export class Diplomacy {
   tariffRevenue(econ) {
     const p = econ.policy;
     const imports = econ.gdp * (econ.currency?.imports ?? 0.3);
-    let rev = imports * this.tariffBase(p) * (TARIFF_RATES[p.tariffs ?? 0] / 100);
+    let rev = imports * this.tariffBase(p) * ((p.tariffs ?? 0) / 100);
     let all = 0;
     let targeted = 0;
     for (const n of Object.values(this.nations)) {
@@ -257,7 +257,7 @@ export class Diplomacy {
       let target = n.base + (n.deal ? 10 : 0) - (n.sanctioned ? 40 : 0) - (n.sanctionsUs ? 15 : 0)
         - 8 * n.tariff - 4 * n.theirTariff - (month < n.expelledUntil ? 20 : 0);
       if (shortfall && allies.has(n.iso)) target -= Math.min(10, 6 * shortfall);
-      if (n.tariff === 0 && !this.freeTrade(n) && (p.tariffs ?? 1) >= 3) target -= 4; // high general tariffs annoy partners
+      if (n.tariff === 0 && !this.freeTrade(n) && (p.tariffs ?? 3) >= 15) target -= 4; // high general tariffs annoy partners
       n.relation = clamp(n.relation + (target - n.relation) * 0.02 + (rand() - 0.5) * 0.6, -100, 100);
       // Replies to your moves, a month or two later.
       if (n.pending && month >= n.pending.at) this.resolvePending(n, month);

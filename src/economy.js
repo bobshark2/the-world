@@ -5,13 +5,13 @@
 // Starting tax rates are "effective" rates calibrated so that the model's tax income matches
 // that real figure. Money is shown in constant 2026 dollars. From there it's a game, not a forecast.
 import MILITARY from './data/military.json' with { type: 'json' };
-import { startingLaws, PUBLIC_PARTY, partyIdeals, policyScale, startingBudget, BUDGET_KEYS } from './game/policies.js';
+import { startingLaws, PUBLIC_PARTY, partyIdeals, policyScale, startingBudget, BUDGET_KEYS, modelPolicy, POLICY } from './game/policies.js';
+import { programTotal, policyRevenue, policyEffects, stepStocks, stepCrime, hoursOf } from './game/programs.js';
 import { NEUTRAL_REAL_RATE, TARGET_INFLATION } from './game/bank.js';
 import { Society, GROUPS, GROUP_KEYS } from './game/society.js';
 import { creditRisk, ratingFor, PREMIUM } from './game/credit.js';
 import { Sectors } from './game/sectors.js';
 import { Currency } from './game/currency.js';
-import { TARIFF_RATES } from './game/diplomacy.js';
 
 export const TAXES = [
   // base: share of GDP the tax is levied on.
@@ -129,6 +129,9 @@ export class Economy {
     this.currency = currency || new Currency(stats);
     this.diplomacy = diplomacy; // trade with the rest of the world (optional, for tests)
     if (diplomacy?.lockedTariff != null) this.policy.tariffs = diplomacy.lockedTariff;
+    this.crime = 100; // crime rate, 2026 = 100
+    this.policyStocks = { rd: 0, edu: 0, green: 0 }; // slow results of research, universities, renewables
+    this.hoursFx = 1; // output lost (or gained) to a shorter working week
     const propertyPct = (this.society.propertyRevenue(this.policy.propertyTax) / s.gdp) * 100
       + (diplomacy ? (diplomacy.tariffRevenue(this) / s.gdp) * 100 : 0);
     const otherPct = Math.max(stats.taxRevenuePct * 0.4, stats.taxRevenuePct - propertyPct);
@@ -155,8 +158,10 @@ export class Economy {
   get effectiveRate() { return this.effectiveReal + this.expectedInflation; }
   get employed() { return this.laborForce * (1 - this.unemployment / 100); }
   get employmentRate() { return 100 - this.unemployment; }
+  /** The policy set on the scale the formulas use (see policies.js). */
+  get mp() { return modelPolicy(this.policy); }
   get income() {
-    const inc = taxIncome(this.gdp, this.policy);
+    const inc = taxIncome(this.gdp, this.mp);
     const soc = this.society;
     if (soc) {
       inc.byTax.propertyTax = soc.propertyRevenue(this.policy.propertyTax);
@@ -169,10 +174,16 @@ export class Economy {
       const net = this.diplomacy.blocBudget(this);
       if (net > 0) { inc.byTax.blocFunds = net; inc.total += net; }
     }
+    if (this.start) {
+      inc.newTaxes = policyRevenue(this); // newer taxes, change since 2026
+      for (const v of Object.values(inc.newTaxes)) inc.total += v;
+    }
     return inc;
   }
   /** Yearly cost of the first-time buyer subsidy. */
-  get subsidyCost() { return this.gdp * SUBSIDY_COST * (this.policy.buyerSubsidy || 0); }
+  get subsidyCost() { return this.gdp * SUBSIDY_COST * (this.mp.buyerSubsidy || 0); }
+  /** Newer programmes (benefits, police, research...): yearly cost compared with 2026. */
+  get programCost() { return this.start ? programTotal(this) : 0; }
   get programSpending() {
     const full = (this.gdp * BUDGET_KEYS.reduce((a, k) => a + this.budget[k], 0)) / 100;
     return full * (this.shutdown ? this.shutdown.factor : 1);
@@ -184,7 +195,7 @@ export class Economy {
   }
   /** Yearly cost of farm subsidies and industrial policy. */
   get industryCost() {
-    const p = this.policy;
+    const p = this.mp;
     const farmShare = this.sectors ? this.sectors.share.agriculture : 2;
     return this.gdp * ((p.farmSubsidy || 0) * clamp(0.0012 * farmShare, 0.0003, 0.005) + (p.industrialPolicy || 0) * 0.003);
   }
@@ -192,7 +203,7 @@ export class Economy {
   get blocDues() { return this.diplomacy ? Math.max(0, -this.diplomacy.blocBudget(this)) : 0; }
   get agencyCost() { return (this.gdp * (this.agencyPct || 0)) / 100; }
   get basesCost() { return (this.gdp * (this.basesPct || 0)) / 100; }
-  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.interest + this.blocDues + this.agencyCost + this.basesCost; }
+  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.programCost + this.interest + this.blocDues + this.agencyCost + this.basesCost; }
   get balance() { return this.income.total - this.spending; }
   get debtPct() { return (this.debt / this.gdp) * 100; }
   get treasury() { return -this.debt; }
@@ -203,18 +214,31 @@ export class Economy {
     return n >= 3 ? ((this.gdp / this.gdpHistory[0]) ** (12 / n) - 1) * 100 : NORMAL_GDP_GROWTH * 100;
   }
   /** Healthcare spending the current healthcare system needs. */
-  get healthNeed() { return this.start.budget.health * (1 + 0.35 * (this.policy.healthcare - this.start.policy.healthcare)); }
+  get healthNeed() { return this.start.budget.health * (1 + 0.35 * (this.mp.healthcare - modelPolicy(this.start.policy).healthcare)); }
 
   setPolicy(changes) {
     const p = this.policy;
-    // Some changes push prices up for a year.
+    const before = this.mp;
+    const after = modelPolicy({ ...p, ...changes });
+    const d = (k) => (changes[k] !== undefined ? after[k] - before[k] : 0);
+    // Some changes push prices up (or down) for a year.
     if (changes.sales !== undefined) this.shocks.push({ size: (changes.sales - p.sales) * 0.4, monthsLeft: 12 });
-    if (changes.minimumWage !== undefined) this.shocks.push({ size: (changes.minimumWage - p.minimumWage) * 0.5, monthsLeft: 12 });
-    if (changes.carbonTax !== undefined) this.shocks.push({ size: (changes.carbonTax - p.carbonTax) * 0.3, monthsLeft: 12 });
+    if (changes.minimumWage !== undefined) this.shocks.push({ size: d('minimumWage') * 0.5, monthsLeft: 12 });
+    if (changes.carbonTax !== undefined) this.shocks.push({ size: d('carbonTax') * 0.3, monthsLeft: 12 });
+    if (changes.fuelSubsidies !== undefined) this.shocks.push({ size: -d('fuelSubsidies') * 0.25, monthsLeft: 12 });
     if (changes.tariffs !== undefined && p.tariffs !== undefined) {
       // Dearer imports: a one-off rise in prices.
-      const d = (TARIFF_RATES[changes.tariffs] - TARIFF_RATES[p.tariffs]) * (this.currency?.imports ?? 0.3) * (this.diplomacy ? this.diplomacy.tariffBase(p) : 0.6);
-      this.shocks.push({ size: d * 0.6, monthsLeft: 12 });
+      const t = (changes.tariffs - p.tariffs) * (this.currency?.imports ?? 0.3) * (this.diplomacy ? this.diplomacy.tariffBase(p) : 0.6);
+      this.shocks.push({ size: t * 0.6, monthsLeft: 12 });
+    }
+    if (changes.basicIncome !== undefined) {
+      // A flood of new spending money: prices jump when it starts.
+      const share = ((changes.basicIncome - (p.basicIncome || 0)) * 12 * this.population * 0.75) / this.gdp;
+      this.shocks.push({ size: clamp(share * 100 * 0.25, -4, 12), monthsLeft: 12 });
+    }
+    if (changes.stateOwnership !== undefined) {
+      // Selling state companies raises money once; buying them costs it.
+      this.debt += this.gdp * 0.03 * (changes.stateOwnership - (p.stateOwnership ?? 2));
     }
     Object.assign(p, changes);
   }
@@ -227,7 +251,7 @@ export class Economy {
     if (this.society) this.society.homes += (population / Math.max(1, this.population - population)) * this.society.homes;
     this.laborForce = this.population * this.laborShareBase;
     this.gdp = before + gdp * (1 - damage);
-    this.productivity = this.gdp / Math.max(1, this.employed);
+    this.productivity = this.gdp / Math.max(1, this.employed * (this.hoursFx || 1));
     this.gdpHistory = this.gdpHistory.map((v) => v * (this.gdp / before)); // growth isn't counted as a boom
   }
   /** Lose a share of the country (land taken by an enemy). */
@@ -255,7 +279,8 @@ export class Economy {
     const n = (Math.random() + Math.random() + Math.random() - 1.5) * 2;
     c.v += -w * w * c.x - 2 * 0.12 * w * c.v + 0.006 * n - 0.0015 * realGap;
     c.x = clamp(c.x + c.v, -1.5, 1.5);
-    const lending = [1.35, 1, 0.65][this.policy.bankRules ?? 1]; // light rules let credit run
+    const bank = this.mp.bankRules ?? 1;
+    const lending = (bank <= 0 ? 1.35 - 0.4 * bank : bank <= 1 ? 1.35 - 0.35 * bank : 1 - 0.35 * (bank - 1)) * (1 - 0.12 * ((this.policy.mortgageRules ?? 1) - (this.start?.policy.mortgageRules ?? 1))); // light rules let credit run
     c.credit += 0.02 * lending * c.x - 0.012 * c.credit - 0.002 * realGap;
   }
 
@@ -275,8 +300,10 @@ export class Economy {
 
   /** Advance the simulation by one month, given the bank's policy rate and credibility. */
   step(policyRate, credibility) {
-    const p = this.policy;
-    const st = this.start.policy;
+    const p = this.mp;
+    const st = modelPolicy(this.start.policy);
+    stepStocks(this);
+    const fx2 = policyEffects(this, POLICY); // newer policies
     const b = this.budget;
     const sb = this.start.budget;
     const d = {};
@@ -301,7 +328,7 @@ export class Economy {
     // The "natural" level is set by policy; tight or loose money pushes actual unemployment around it.
     this.naturalUnemployment = clamp(
       this.start.unemployment + sum((t) => t.jobs) + 0.8 * (p.minimumWage - st.minimumWage)
-        + 0.15 * (b.welfare - sb.welfare) - 0.2 * (b.infrastructure - sb.infrastructure),
+        + 0.15 * (b.welfare - sb.welfare) - 0.2 * (b.infrastructure - sb.infrastructure) + fx2.unemployment,
       0.5, 45,
     ) + 0.6 * sec.displaced; // people who lost jobs in shrinking industries take time to find new ones
     const uTarget = clamp(this.naturalUnemployment + 0.35 * realGap - 1.0 * cx, 0.3, 50);
@@ -314,7 +341,7 @@ export class Economy {
     let shock = 0;
     for (const s of this.shocks) { shock += s.size; s.monthsLeft--; }
     this.shocks = this.shocks.filter((s) => s.monthsLeft > 0);
-    const inflTarget = this.expectedInflation + 0.5 * (this.naturalUnemployment - this.unemployment) + 0.08 * deficitPct + shock + 0.8 * cx + fx.inflation;
+    const inflTarget = this.expectedInflation + 0.5 * (this.naturalUnemployment - this.unemployment) + 0.08 * deficitPct + shock + 0.8 * cx + fx.inflation + fx2.inflation;
     this.inflation = clamp(this.inflation + (inflTarget - this.inflation) * 0.2 + noise() * 0.08, -5, 200);
     this.inflationHistory.push(this.inflation);
     if (this.inflationHistory.length > 12) this.inflationHistory.shift();
@@ -328,7 +355,7 @@ export class Economy {
     if (this.debtPct > 120) growth -= 0.005;
     for (const g of this.growthShocks) { growth += g.size; g.monthsLeft--; }
     this.growthShocks = this.growthShocks.filter((g) => g.monthsLeft > 0);
-    growth += sec.realGrowth + fx.growth;
+    growth += sec.realGrowth + fx.growth + fx2.growth;
     if (this.shutdown) growth -= 0.015; // closed offices, unpaid workers, delayed contracts
     // Very high inflation hurts growth (relative to where the country started, so bringing it down pays off).
     growth -= 0.0005 * (Math.max(15, this.inflation) - Math.max(15, this.start.inflation));
@@ -336,21 +363,25 @@ export class Economy {
 
     // ---- People ----
     const popGrowth = clamp(
-      BASE_POP_GROWTH + 0.0015 * (p.immigration - st.immigration) + (this.diplomacy?.migration ?? 0) - sum((t) => t.mood) * 0.0003 - (this.unemployment - this.start.unemployment) * 0.0006,
+      BASE_POP_GROWTH + 0.0015 * (p.immigration - st.immigration) + fx2.pop + (this.diplomacy?.migration ?? 0) - sum((t) => t.mood) * 0.0003 - (this.unemployment - this.start.unemployment) * 0.0006,
       -0.05, 0.05,
     );
     this.population *= 1 + popGrowth / 12;
-    this.laborForce = this.population * this.laborShareBase * (1 + 0.012 * (p.retirementAge - st.retirementAge)) - this.conscripts;
+    this.laborForce = this.population * this.laborShareBase * (1 + 0.012 * (p.retirementAge - st.retirementAge)) * fx2.labour - this.conscripts;
 
     this.gdpHistory.push(this.gdp);
     if (this.gdpHistory.length > 12) this.gdpHistory.shift();
-    this.gdp = this.productivity * this.employed;
+    // A shorter working week: each hour is a bit more productive, but fewer hours are worked.
+    const hoursTarget = (hoursOf(this.policy, POLICY) / hoursOf(this.start.policy, POLICY)) ** 0.45;
+    this.hoursFx += (hoursTarget - this.hoursFx) * 0.08;
+    this.gdp = this.productivity * this.employed * this.hoursFx;
 
     // ---- Budget: deficits add to debt; inflation erodes its real value ----
     this.debt -= this.balance / 12;
     this.debt /= 1 + (this.inflation - this.expectedInflation) / 100 / 12;
 
-    this.society.step(this);
+    this.society.step(this, fx2.terms);
+    stepCrime(this);
 
     // ---- Stock market: follows the economy's output per worker and confidence ----
     this.stockShock += (1 - this.stockShock) * 0.04;
@@ -361,7 +392,9 @@ export class Economy {
     let lawPenalty = 0;
     for (const key of ['minimumWage', 'retirementAge', 'immigration', 'carbonTax', 'healthcare']) {
       const ideal = this.publicIdeals[key];
-      lawPenalty += (Math.abs(p[key] - ideal) - Math.abs(st[key] - ideal)) / policyScale(key, st);
+      const now = this.policy[key];
+      const then = this.start.policy[key];
+      lawPenalty += (Math.abs(now - ideal) - Math.abs(then - ideal)) / policyScale(key, this.start.policy);
     }
     const healthGap = Math.max(0, (this.healthNeed - b.health) / Math.max(0.1, this.healthNeed));
     // Inflation above where it started hurts a lot; bringing it down from a high start earns some credit.
@@ -373,7 +406,8 @@ export class Economy {
       + 0.6 * (b.education - sb.education) + 0.4 * (b.health - sb.health)
       - 12 * healthGap
       - 4 * lawPenalty
-      - (this.unemployment - this.start.unemployment) * 2.5
+      - (this.unemployment - this.start.unemployment) * 2.5 * clamp(1 - 0.1 * ((this.policy.unemploymentBenefits ?? 2) - (this.start.policy.unemploymentBenefits ?? 2)), 0.6, 1.3)
+      + fx2.common
       + (this.gdpGrowth / 100 - NORMAL_GDP_GROWTH) * 150
       - Math.min(15, Math.max(0, this.debtPct - Math.max(60, this.start.debtPct)) * 0.15)
       - this.scandal

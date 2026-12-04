@@ -17,6 +17,7 @@ import { StaffMethods } from './staff.js';
 import { IntelMethods } from './intel.js';
 import { InsurgencyMethods } from './insurgency.js';
 import { ResistanceMethods } from './resistance.js';
+import { billName } from './billNames.js';
 import {
   SEATS, createLegislator, billSupport, makeNoise, tally, whipCount,
   allocateSeats, startingPopularity, electionResult, reseat, petPolicy,
@@ -184,14 +185,15 @@ export class Game {
   introduceBill(changes) {
     if (this.bill || !Object.keys(changes).length) return false;
     if (Object.keys(changes).some((k) => this.lockedPolicy(k))) return false;
-    this.bill = { changes, introduced: this.month, voteAt: this.month + DEBATE_MONTHS, noise: makeNoise(this.members) };
-    this.log(`You introduced a bill: ${describeChanges(changes, this.policy).join('; ')}.`);
+    const name = billName(changes, this.policy, this.date.getUTCFullYear());
+    this.bill = { name, changes, introduced: this.month, voteAt: this.month + DEBATE_MONTHS, noise: makeNoise(this.members) };
+    this.log(`You introduced the ${name}: ${describeChanges(changes, this.policy).join('; ')}.`);
     return true;
   }
 
   withdrawBill() {
     if (!this.bill) return;
-    this.log('You withdrew your bill.');
+    this.log(`You withdrew the ${this.bill.name || 'bill'}.`);
     this.bill = null;
   }
 
@@ -203,8 +205,9 @@ export class Game {
     const passed = result.yes > SEATS / 2;
     const lines = describeChanges(b.changes, this.policy);
     if (passed) this.economy.setPolicy(b.changes);
-    this.log(`Your bill ${passed ? 'passed' : 'failed'} ${result.yes}–${result.no}.`, passed ? 'good' : 'bad');
-    this.prompts.push({ type: 'vote', title: passed ? 'Your bill passed' : 'Your bill failed', passed, result, lines, needed: 51 });
+    const name = b.name || 'Your bill';
+    this.log(`The ${name} ${passed ? 'passed' : 'failed'} ${result.yes}–${result.no}.`, passed ? 'good' : 'bad');
+    this.prompts.push({ type: 'vote', title: passed ? 'Your bill passed' : 'Your bill failed', name, passed, result, lines, needed: 51 });
   }
 
   // ---------- Executive powers ----------
@@ -312,17 +315,18 @@ export class Game {
     const noise = makeNoise(this.members);
     const result = tally(this.members, (m) => this.support(m, changes, false, noise));
     const line = describeChanges(changes, this.policy)[0];
+    const name = billName(changes, this.policy, this.date.getUTCFullYear());
     if (result.yes > SEATS / 2) {
-      this.log(`The legislature passed a ${sponsor.short} bill (${line}). It's on your desk.`);
-      this.prompts.push({ type: 'desk', sponsor: sponsor.id, changes, result, line });
+      this.log(`The legislature passed the ${name} (${sponsor.short}: ${line}). It's on your desk.`);
+      this.prompts.push({ type: 'desk', sponsor: sponsor.id, changes, result, line, name });
     } else {
-      this.log(`A ${sponsor.short} bill (${line}) failed in the legislature ${result.yes}–${result.no}.`);
+      this.log(`The ${name} (${sponsor.short}: ${line}) failed in the legislature ${result.yes}–${result.no}.`);
     }
   }
 
   sign(prompt) {
     this.economy.setPolicy(prompt.changes);
-    this.log(`You signed ${the(PARTY[prompt.sponsor])} bill into law.`);
+    this.log(prompt.name ? `You signed the ${prompt.name} into law.` : `You signed ${the(PARTY[prompt.sponsor])} bill into law.`);
   }
 
   veto(prompt) {
@@ -341,11 +345,11 @@ export class Game {
       this.economy.setPolicy(prompt.changes);
       this.capital = Math.max(0, this.capital - 10);
       this.economy.addScandal(3);
-      this.log(`The legislature overrode your veto ${result.yes}–${result.no}.`, 'bad');
+      this.log(`The legislature overrode your veto ${result.yes}–${result.no}${prompt.name ? `: the ${prompt.name} is law` : ''}.`, 'bad');
     } else {
-      this.log(`Your veto held: override failed ${result.yes}–${result.no}.`, 'good');
+      this.log(`Your veto held: override failed ${result.yes}–${result.no}${prompt.name ? `. The ${prompt.name} is dead` : ''}.`, 'good');
     }
-    this.prompts.push({ type: 'vote', title: overridden ? 'Veto overridden' : 'Veto sustained', passed: !overridden, result, lines: [prompt.line], needed: 67, override: true });
+    this.prompts.push({ type: 'vote', title: overridden ? 'Veto overridden' : 'Veto sustained', name: prompt.name, passed: !overridden, result, lines: [prompt.line], needed: 67, override: true });
   }
 
   // ---------- No confidence ----------
@@ -860,7 +864,8 @@ export class Game {
     // Crashes: rare when calm, likelier as booms overheat.
     if (m >= this.crashCalmUntil && rand() < 0.0015 + 0.02 * e.heat ** 2) {
       let kind = 'stock';
-      const bankRisk = [0.7, 0.5, 0.25][this.policy.bankRules ?? 1]; // stricter rules, safer banks
+      const br = this.economy.mp.bankRules ?? 1;
+      const bankRisk = clamp(0.5 - 0.22 * (br - 1), 0.15, 0.85) * (1 - 0.1 * ((this.policy.mortgageRules ?? 1) - (this.start.mortgageRules ?? 1))); // stricter rules, safer banks
       if (homes > 1.2 || (e.cycle.credit > 0.4 && rand() < 0.5)) kind = e.cycle.credit > 0.5 && rand() < bankRisk ? 'banking' : 'housing';
       e.crash(kind);
       this.crashCalmUntil = m + 24;

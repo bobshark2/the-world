@@ -154,8 +154,10 @@ export const EVENTS = {
           ],
         };
       }
-      H.prices(g, 2.5, 9);
-      H.mood(g, { low: -2, middle: -1 });
+      // Years of renewable subsidies (and fuel subsidies, for drivers) soften the blow.
+      const cushion = Math.max(0.4, 1 - 0.2 * Math.max(0, g.economy.policyStocks?.green ?? 0));
+      H.prices(g, 2.5 * cushion, 9);
+      H.mood(g, { low: -2 * cushion, middle: -1 * cushion });
       H.sector(g, 'manufacturing', -2, 9);
       H.sector(g, 'tourism', -2, 9);
       return {
@@ -350,7 +352,7 @@ export const EVENTS = {
   },
   bankFailure: {
     cooldown: 36,
-    weight: (g) => (g.policy.bankRules === 0 && g.economy.cycle.credit > 0.2 ? 0.4 : g.economy.cycle.credit > 0.5 ? 0.1 : 0),
+    weight: (g) => (g.economy.mp.bankRules <= 0 && g.economy.cycle.credit > 0.2 ? 0.4 : g.economy.cycle.credit > 0.5 ? 0.1 : 0),
     make(g) {
       return {
         icon: '🏦', title: 'A bank collapses',
@@ -390,7 +392,8 @@ export const EVENTS = {
     weight: (g) => {
       const e = g.economy;
       const real = e.society.takeHome('low', e) / e.society.takeHome0.low;
-      return 0.15 + (real < 1 ? 0.8 : 0) + (e.inflation > e.start.inflation + 2 ? 0.4 : 0);
+      const unions = 1 + 0.3 * ((g.policy.unionRights ?? 2) - (g.start.unionRights ?? 2)); // stronger unions strike more
+      return Math.max(0.05, (0.15 + (real < 1 ? 0.8 : 0) + (e.inflation > e.start.inflation + 2 ? 0.4 : 0)) * unions);
     },
     make(g) { return strikeEvent(g, false); },
   },
@@ -448,7 +451,7 @@ export const EVENTS = {
   },
   crime: {
     cooldown: 18,
-    weight: (g) => 0.2 + (g.economy.unemployment > g.economy.start.unemployment + 1.5 ? 0.6 : 0),
+    weight: (g) => 0.15 + (g.economy.unemployment > g.economy.start.unemployment + 1.5 ? 0.5 : 0) + Math.max(0, (g.economy.crime - 100) / 40),
     make(g) {
       return {
         icon: '🚨', title: 'Crime wave',
@@ -457,6 +460,40 @@ export const EVENTS = {
           { label: 'Fund more police', run: () => { H.spend(g, 0.1); H.relate(g, ['national', 'liberty'], 0.1); H.mood(g, { upper: 2, rich: 2, middle: 1 }); return 'More officers are hired and put on the streets.'; } },
           { label: 'Fund youth and job programs', run: () => { H.spend(g, 0.1); H.relate(g, ['workers', 'green'], 0.1); H.mood(g, { low: 2 }); return 'New programs aim at the causes of crime.'; } },
           { label: 'Promise to get tough', run: () => { H.mood(g, { upper: 1, rich: 1, low: -1 }); return 'You promise tougher sentences. Not everyone is reassured.'; } },
+        ],
+      };
+    },
+  },
+
+  policeScandal: {
+    cooldown: 24,
+    // Heavily armed police and profiling make a shooting or an abuse scandal likelier.
+    weight: (g) => 0.03 + 0.06 * Math.max(0, (g.policy.policeArms ?? 2) - 1) + 0.07 * Math.max(0, (g.policy.profiling ?? 1) - 1),
+    make(g) {
+      const shooting = (g.policy.policeArms ?? 2) >= (g.policy.profiling ?? 1) + 1 || rand() < 0.5;
+      return {
+        icon: '🚔', title: shooting ? 'Police shooting' : 'Profiling scandal',
+        text: shooting
+          ? 'Police shot dead an unarmed man during a routine stop. Video of it is everywhere and protests are spreading.'
+          : 'Leaked records show police stopping and searching people from one community at many times the rate of everyone else.',
+        choices: [
+          { label: 'Back the police', run: () => { H.relate(g, ['national'], 0.1); H.relate(g, ['workers', 'green'], -0.1); H.mood(g, { low: -3, rich: 1 }); return 'You stand by the officers. Protests grow angrier.'; } },
+          { label: 'Order an independent inquiry', run: () => { H.spend(g, 0.01); H.relate(g, ['workers', 'green', 'centre'], 0.05); H.relate(g, ['national'], -0.05); return 'An inquiry will report within a year. Tempers cool a little.'; } },
+          { label: 'Promise sweeping police reform', run: () => { H.relate(g, ['workers', 'green'], 0.12); H.relate(g, ['national', 'liberty'], -0.1); H.mood(g, { low: 2, upper: -1 }); return 'Reformers cheer; police unions are furious.'; } },
+        ],
+      };
+    },
+  },
+  nuclearIncident: {
+    cooldown: 120,
+    weight: (g) => [0, 0.01, 0.025][g.policy.nuclear ?? 1] ?? 0,
+    make(g) {
+      return {
+        icon: '☢️', title: 'Nuclear plant incident',
+        text: 'A cooling failure at a nuclear power station released a small amount of radiation. Nobody was hurt, but people nearby are frightened.',
+        choices: [
+          { label: 'Shut the plant for checks', run: () => { H.sector(g, 'energy', -6, 12, true); H.prices(g, 0.3, 6); H.relate(g, ['green'], 0.1); return 'The plant goes offline. Power bills rise for a while.'; } },
+          { label: 'Reassure the public', run: () => { H.scandal(g, 2); H.relate(g, ['green'], -0.15); return 'Experts back you, but many people do not believe it.'; } },
         ],
       };
     },

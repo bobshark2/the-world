@@ -8,14 +8,14 @@ import { Diplomacy, registerCountry } from './diplomacy.js';
 import { Military, War, bumpGeneralIds } from './military.js';
 import { Sectors } from './sectors.js';
 import { Society } from './society.js';
-import { setPartySystem } from './policies.js';
+import { setPartySystem, POLICIES, PARTIES, PUBLIC_PARTY, partyIdeals, startingLaws, fromModel, clampPolicy, policyScale } from './policies.js';
 import { makeNameGenerator } from './names.js';
 import { BLOCS } from './worldData.js';
 import { bumpLegislatorIds } from './legislature.js';
 import { bumpAideIds } from './staff.js';
 import { bumpSpyIds } from './intel.js';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 const CLASSES = { Game, Economy, Bank, World, Currency, Diplomacy, Military, War, Sectors, Society };
 const NAME_OF = new Map(Object.entries(CLASSES).map(([k, c]) => [c.prototype, k]));
 const SKIP = new Set(['nameGen']); // rebuilt on load
@@ -98,13 +98,47 @@ export function serialize(game, meta = {}) {
   try { return JSON.stringify({ v: SAVE_VERSION, meta, nodes: encode(game) }); } finally { game.country = country; }
 }
 
+/**
+ * Version 1 saves kept older policies on the economy's internal scale and lacked the newer policies.
+ * Convert every stored policy set to the new units and fill in the missing laws and ideals.
+ */
+function migrateV1(game) {
+  const e = game.economy;
+  const keyed = POLICIES.filter((p) => p.model || p.pts).map((p) => p.key);
+  const conv = (obj) => { if (obj) for (const k of keyed) if (obj[k] !== undefined) obj[k] = clampPolicy(k, fromModel(k, obj[k])); };
+  const seen = new Set();
+  const once = (obj) => { if (obj && !seen.has(obj)) { seen.add(obj); conv(obj); } };
+  once(e.policy); once(e.start.policy); once(e.start.rates); once(game.start);
+  const laws = startingLaws(e.start.gdp / Math.max(1, e.start.population));
+  for (const obj of new Set([e.policy, e.start.policy, e.start.rates, game.start].filter(Boolean))) {
+    for (const p of POLICIES) if (obj[p.key] === undefined) obj[p.key] = clampPolicy(p.key, laws[p.key] ?? 0);
+  }
+  // Ideals are rebuilt from the converted laws; members keep their own lean on policies they already had.
+  e.publicIdeals = partyIdeals(PUBLIC_PARTY, e.start.policy);
+  game.partyIdeals = Object.fromEntries(PARTIES.map((p) => [p.id, partyIdeals(p, game.start)]));
+  for (const m of game.members || []) {
+    once(m.ideals);
+    const base = game.partyIdeals[m.party] || {};
+    for (const p of POLICIES) {
+      if (m.ideals[p.key] === undefined) m.ideals[p.key] = clampPolicy(p.key, (base[p.key] ?? 0) + (Math.random() - 0.5) * 0.8 * policyScale(p.key, game.start));
+    }
+    if (m.promise && keyed.includes(m.promise.key)) m.promise.from = clampPolicy(m.promise.key, fromModel(m.promise.key, m.promise.from));
+  }
+  if (game.bill) once(game.bill.changes);
+  for (const pr of game.prompts || []) if (pr.changes) once(pr.changes);
+  e.crime ??= 100;
+  e.policyStocks ??= { rd: 0, edu: 0, green: 0 };
+  e.hoursFx ??= 1;
+}
+
 /** Rebuild a game from serialize()'s output, restoring the module state it depends on. */
 export function deserialize(text) {
   const data = JSON.parse(text);
-  if (data.v !== SAVE_VERSION) throw new Error('This save is from an incompatible version of the game.');
+  if (data.v !== SAVE_VERSION && data.v !== 1) throw new Error('This save is from an incompatible version of the game.');
   const game = decode(data.nodes);
   if (!(game instanceof Game)) throw new Error('Not a saved game.');
   setPartySystem(game.country.stats.iso3);
+  if (data.v === 1) migrateV1(game);
   game.nameGen = makeNameGenerator(game.country.stats);
   if (game.military) game.military.nameGen = makeNameGenerator(game.country.stats);
   // Bloc rules hold functions: take them from the bloc tables again.

@@ -35,6 +35,9 @@ const OWNERSHIP = {
   KOR: 57, TWN: 84, SGP: 89, IDN: 84, PHL: 60, THA: 75, VNM: 90, MYS: 77, AUS: 66, NZL: 65, LTU: 89, LVA: 82, EST: 82,
 };
 
+import { modelPolicy } from './policies.js';
+import { basicIncomePerWorker } from './programs.js';
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /** Inverse of the standard normal CDF (Acklam's approximation). */
@@ -122,16 +125,20 @@ export class Society {
 
   benefit(key, econ) {
     const g = GROUPS.find((x) => x.key === key);
-    return ((econ.budget.welfare / 100) * econ.gdp * WELFARE_SHARE[key]) / Math.max(1, econ.employed * g.pop);
+    const ubi = econ.start ? basicIncomePerWorker(econ) : 0; // the same for everyone
+    return ((econ.budget.welfare / 100) * econ.gdp * WELFARE_SHARE[key]) / Math.max(1, econ.employed * g.pop) + ubi;
   }
 
-  takeHome(key, econ) { return this.pre[key] * (1 - this.burden(key, econ.policy)) + this.benefit(key, econ); }
+  takeHome(key, econ) { return this.pre[key] * (1 - this.burden(key, econ.mp)) + this.benefit(key, econ); }
 
   /** Monthly update. Returns nothing; read approvalTerms for each group's mood about money and homes. */
-  step(econ) {
+  step(econ, extraTerms = {}) {
     this.econ = econ;
-    const p = econ.policy;
-    const st = econ.start.policy;
+    const p = econ.mp;
+    const st = modelPolicy(econ.start.policy);
+    const raw = econ.policy;
+    const raw0 = econ.start.policy;
+    const dn = (k) => (raw[k] ?? 0) - (raw0[k] ?? 0); // newer policies, in their own units
     const du = econ.unemployment - econ.start.unemployment;
     const prod = econ.productivity / this.productivity0;
 
@@ -142,8 +149,8 @@ export class Society {
       this.lag[k] += (1 - this.lag[k]) * 0.03; // wages catch up over time
     }
     const adj = {
-      low: (1 + 0.04 * (p.minimumWage - st.minimumWage)) * (1 - 0.015 * du),
-      middle: 1 - 0.008 * du,
+      low: (1 + 0.04 * (p.minimumWage - st.minimumWage)) * (1 - 0.015 * du) * (1 + 0.02 * dn('unionRights')),
+      middle: (1 - 0.008 * du) * (1 + 0.01 * dn('unionRights')),
       upper: 1,
       rich: 1 + 0.01 * (econ.effectiveReal - this.rate0), // savers gain from higher real rates
     };
@@ -156,18 +163,23 @@ export class Society {
     const households = econ.population / HOUSEHOLD_SIZE;
     const tightness = households / this.homes;
     // Immigration only moves housing demand at the extremes.
-    const migration = p.immigration === 0 ? 0.96 : p.immigration === 4 ? 1.04 : 1;
+    const migration = p.immigration < 1 ? 0.96 + 0.04 * p.immigration : p.immigration > 3 ? 1 + 0.04 * (p.immigration - 3) : 1;
+    const foreign = 0.03 * dn('foreignBuyers') * clamp(this.priceToIncome0 / 6, 0.6, 1.5); // matters most where homes are dear
     const priceTarget = this.price0 * incomeRatio * rateEffect * tightness ** 3 * migration
       * (1 + 0.02 * p.buyerSubsidy) * (1 - 0.08 * (p.propertyTax - st.propertyTax))
+      * (1 - 0.05 * dn('mortgageRules')) * (1 - foreign)
       * (1 + 0.12 * econ.cycle.x + 0.25 * Math.max(0, econ.cycle.credit)); // booms and easy credit
     this.price += (priceTarget - this.price) * 0.02;
-    const rentTarget = this.rent0 * incomeRatio * tightness ** 2.5 * (1 - 0.1 * p.rentControl);
+    const rentTarget = this.rent0 * incomeRatio * tightness ** 2.5 * (1 - 0.1 * p.rentControl) * (1 - 0.03 * dn('publicHousing'));
     this.rent += (rentTarget - this.rent) * 0.03;
 
-    const zoning = [0.6, 1, 1.6][p.zoning];
+    const z = p.zoning;
+    const zoning = z <= 0 ? 0.6 + 0.3 * z : z <= 1 ? 0.6 + 0.4 * z : 1 + 0.6 * (z - 1); // building rules: the old 0.6 / 1 / 1.6
+    const PUBLIC = [0, 0.001, 0.0025, 0.005, 0.009];
+    const publicBuild = PUBLIC[raw.publicHousing ?? 0] - PUBLIC[raw0.publicHousing ?? 0];
     const profit = clamp(this.price / (this.price0 * incomeRatio), 0.5, 1.8);
     const buildRate = 0.01 * zoning * (1 - 0.15 * p.rentControl) * profit * Math.sqrt(rateEffect);
-    const added = this.homes * buildRate / 12;
+    const added = this.homes * Math.max(0, buildRate + publicBuild) / 12;
     this.homes += added - this.homes * 0.001 / 12; // a few old homes are demolished
     this.builtLog.push(added);
     if (this.builtLog.length > 12) this.builtLog.shift();
@@ -175,7 +187,7 @@ export class Society {
 
     const afford = this.pre.middle / (this.price * real);
     const afford0 = this.pre0.middle / (this.price0 * this.realMortgage0);
-    const ownTarget = clamp(this.ownership0 + 25 * Math.log(afford / afford0) + 1.5 * p.buyerSubsidy - 1.5 * p.rentControl, 10, 97);
+    const ownTarget = clamp(this.ownership0 + 25 * Math.log(afford / afford0) + 1.5 * p.buyerSubsidy - 1.5 * p.rentControl - 1.5 * dn('mortgageRules'), 10, 97);
     this.ownership += (ownTarget - this.ownership) * 0.015;
 
     // ---- How each group feels about its money and homes (approval points) ----
@@ -197,7 +209,7 @@ export class Society {
       if (k === 'middle') term += d('healthcare') + 1.5 * d('buyerSubsidy');
       if (k === 'upper') term += -d('minimumWage') - d('rentControl');
       if (k === 'rich') term += -1.5 * d('minimumWage') - 1.5 * d('rentControl');
-      this.approvalTerms[k] = term;
+      this.approvalTerms[k] = term + (extraTerms[k] || 0);
     }
   }
 

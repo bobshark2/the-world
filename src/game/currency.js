@@ -158,8 +158,8 @@ export class Currency {
     const anchorInfl = TARGET_INFLATION;
     this.prices *= 1 + econ.inflation / 1200;
     this.anchorPrices *= 1 + anchorInfl / 1200;
-    const controls = econ.policy.capitalControls ?? 0;
-    const calm = [1, 0.65, 0.35][controls];
+    const controls = econ.mp?.capitalControls ?? 0; // 0 none, 1 some, 2 strict (2.7 closed)
+    const calm = controls <= 1 ? 1 - 0.35 * controls : Math.max(0.15, 0.65 - 0.3 * (controls - 1));
     const target = this.fundamental(econ, world, rating, crisis);
     const qPrev = this.q;
 
