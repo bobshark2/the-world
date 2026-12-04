@@ -15,6 +15,7 @@ import { the, The } from './worldData.js';
 import { WAR_GOALS, COMMIT_LEVELS, COMMANDS, MIL_COSTS, TERRITORY_SIZES } from './warfare.js';
 import { TRAITS, gstat, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS } from './military.js';
 import { FUNDING, FOCUS, OPS, SPY_TRAITS, SPY_COSTS, sstat } from './intel.js';
+import { HOME_OPS, RIVAL_ROLES } from './domestic.js';
 import { COIN, COIN_ACTIONS, COIN_COSTS, COIN_ENDS } from './insurgency.js';
 import { AID_LEVELS, RESIST_COSTS } from './resistance.js';
 import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
@@ -161,7 +162,7 @@ function newsKind(p) {
   if (p.kind === 'insurgency') return 'insurgency';
   if (p.type === 'vote') return 'votes';
   if (p.type === 'election' || p.type === 'leaderElection') return 'elections';
-  if (/^Operation /.test(p.title || '')) return 'intel';
+  if (/^(Operation |A death in politics|The attempt failed)/.test(p.title || '')) return 'intel';
   if (/^(Victory|Defeat|Ceasefire|Peace)$/.test(p.title || '')) return 'war';
   return 'other';
 }
@@ -2696,7 +2697,7 @@ function renderIntel() {
   const nets = Object.values(d.nations).filter((n) => n.intel >= 10).sort((a, b) => b.intel - a.intel).slice(0, 10);
   body.innerHTML = `
     <div class="title">Intelligence</div>
-    <div class="status">${ops.length} of ${g.spySlots} operation${g.spySlots === 1 ? '' : 's'} running · ${I.caught} foreign spy ring${I.caught === 1 ? '' : 's'} caught</div>
+    <div class="status">${g.busySlots} of ${g.spySlots} operation${g.spySlots === 1 ? '' : 's'} running · ${I.caught} foreign spy ring${I.caught === 1 ? '' : 's'} caught</div>
     <div class="bloc"><div class="bloc-head"><b>Spy chief</b> <span class="muted small">Tradecraft makes operations work, analysis builds networks, discretion keeps them secret.</span></div>
       ${s ? `<div><b>${esc(s.name)}</b> <span class="muted small">age ${s.age}</span></div>${spyStats(s)}` : '<div class="muted">Vacant: deputies keep things running, badly.</div>'}
       <div class="btns"><button class="secondary" data-spy="replace" ${g.capital >= SPY_COSTS.appoint ? '' : 'disabled'}>${s ? 'Replace' : 'Appoint'} (⚡${SPY_COSTS.appoint})</button>${s ? `<button class="danger" data-spy="dismiss" ${g.capital >= SPY_COSTS.dismiss ? '' : 'disabled'}>Fire (⚡${SPY_COSTS.dismiss})</button>` : ''}</div></div>
@@ -2708,12 +2709,13 @@ function renderIntel() {
     <div class="btns">${Object.entries(FOCUS).map(([k, f]) => `<button class="${k === I.focus ? 'primary' : 'secondary'}" data-spy="focus" data-k="${k}" ${k === I.focus || g.capital < SPY_COSTS.focus ? 'disabled' : ''}>${esc(f.label)}</button>`).join('')}</div>
     <div class="muted small">Chance of catching foreign spies each month they operate: about ${Math.round(g.counterStrength() * 22)}%.</div>
     <div class="section">Operations</div>
-    <div class="btns"><button class="primary" data-spy="plan" ${ops.length < g.spySlots ? '' : 'disabled'}>🕵️ Plan an operation</button></div>
+    <div class="btns"><button class="primary" data-spy="plan" ${g.busySlots < g.spySlots ? '' : 'disabled'}>🕵️ Plan an operation</button></div>
     ${ops.length ? ops.map((o) => { const n = d.nations[o.iso]; const odds = g.opOdds(o.kind, o.iso); return `<div class="bloc"><div class="bloc-head"><b>${esc(OPS[o.kind].label)}</b> · <a class="link" data-iso="${o.iso}">${esc(n?.name ?? o.iso)}</a></div>
       <div class="progress"><i style="width:${Math.min(100, ((g.month - o.start) / Math.max(1, o.end - o.start)) * 100)}%"></i></div>
       <div class="small">${Math.max(0, o.end - g.month)} months left · success about ${Math.round(odds.chance * 100)}% · risk of exposure ${Math.round(odds.risk * 100)}% a month</div>
       <div class="btns"><button class="secondary" data-spy="abort" data-k="${o.id}">Call it off</button></div></div>`; }).join('') : '<div class="muted small">No operations running.</div>'}
     ${past.length ? `<div class="section">Recent operations</div>${past.map((o) => `<div class="small">${esc(OPS[o.kind].label)} in ${esc(d.nations[o.iso]?.name ?? o.iso)}: <span class="${o.result === 'success' ? 'good' : o.result === 'exposed' ? 'bad' : 'muted'}">${{ success: 'succeeded', failed: 'failed', exposed: 'exposed', aborted: 'called off' }[o.result]}</span></div>`).join('')}` : ''}
+    ${homeIntelHtml(g)}
     <div class="section">Resistance movements</div>
     ${g.foreignOccupations().length ? resistanceHtml([...g.foreignOccupations()].sort((a, b) => (b.kind === 'yours') - (a.kind === 'yours') || (b.aid || 0) - (a.aid || 0) || b.unrest - a.unrest)) : '<div class="muted small">None. When a country seizes land, from others or from you, its people may resist. You can arm them in secret here.</div>'}
     <div class="section">Spy networks</div>
@@ -2721,6 +2723,7 @@ function renderIntel() {
     <div class="muted small">Networks fade slowly unless you keep building them. A strong network shows what a country is planning, makes your war forecasts more accurate, and warns you before an attack.</div>`;
   body.querySelectorAll('[data-iso]').forEach((el) => el.addEventListener('click', () => hooks.selectIso?.(el.dataset.iso)));
   bindResistance(body, render);
+  bindHomeIntel(body);
   body.querySelectorAll('[data-spy]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.k;
     switch (b.dataset.spy) {
@@ -2732,6 +2735,72 @@ function renderIntel() {
       case 'plan': return opPlanner(null);
     }
   }));
+}
+// ---------- Spying at home ----------
+const pressStance = (v) => (v <= -0.5 ? '<span class="bad">Hostile</span>' : v <= -0.15 ? '<span class="warn">Critical</span>' : v < 0.15 ? 'Even-handed' : v < 0.5 ? '<span class="good">Friendly</span>' : '<span class="good">Loyal</span>');
+const dirtLabel = (v) => (v >= 60 ? '<span class="good">Serious dirt</span>' : v >= 30 ? 'Some dirt' : v > 0 ? '<span class="muted">Little dirt</span>' : '');
+function homeIntelHtml(g) {
+  const H = g.home;
+  if (!H) return '';
+  const free = ['a free press', 'a partly free press', 'a controlled press', 'state-run media'][g.pressLevel];
+  const btn = (k, t, label) => { const c = g.homeCheck(k, t); const op = HOME_OPS[k]; return `<button class="${k === 'kill' ? 'danger' : 'secondary'}" data-home="${k}" data-t="${t ?? ''}" ${c.ok ? '' : `disabled title="${esc(c.why)}"`}>${op.icon} ${esc(label || op.label)} (⚡${op.cost})</button>`; };
+  const running = g.homeOps;
+  const secrets = H.past.filter((p) => !p.leaked && p.weight > 0.3);
+  const fallen = H.rivals.filter((r) => r.status !== 'active').slice(-4).reverse();
+  return `<div class="section">At home</div>
+    <div class="muted small">Your agency can also turn on your own country: the press, your rivals, even your own party. These share the agency's operation slots. Anything it does can be caught while it runs, and stays a secret that can leak for years afterwards; getting caught spying on your own people costs approval, capital, legislators' trust and the press, and worse for worse deeds. With ${free}, ${g.pressLevel >= 2 ? 'stories are easier to bury' : 'journalists dig hard'}.</div>
+    ${running.length ? running.map((o) => { const odds = g.homeOdds(o.kind, o.target); return `<div class="bloc"><div class="bloc-head"><b>${HOME_OPS[o.kind].icon} ${esc(HOME_OPS[o.kind].label)}</b> · ${esc(g.homeTargetName(o))}</div>
+      <div class="progress"><i style="width:${Math.min(100, ((g.month - o.start) / Math.max(1, o.end - o.start)) * 100)}%"></i></div>
+      <div class="small">${Math.max(0, o.end - g.month)} months left · success about ${Math.round(odds.chance * 100)}% · risk of exposure ${Math.round(odds.risk * 100)}% a month</div>
+      <div class="btns"><button class="secondary" data-home-abort="${o.id}">Call it off</button></div></div>`; }).join('') : ''}
+    <div class="bloc-head" style="margin-top:8px"><b>Political rivals</b></div>
+    ${g.rivals.map((r) => `<div class="bloc rival">
+      <div><b>${esc(r.name)}</b> <span class="muted small">${esc(RIVAL_ROLES[r.role].label)} · ${esc(g.partyName(r.party))}</span> ${dirtLabel(r.dirt)}</div>
+      <div class="row"><span class="small">Clout</span><span style="flex:1;margin-left:10px"><div class="progress"><i style="width:${r.clout}%"></i></div></span><span class="small" style="margin-left:8px">${Math.round(r.clout)}</span></div>
+      <div class="muted small">${esc(RIVAL_ROLES[r.role].blurb)}</div>
+      <div class="btns">${btn('digDirt', r.id)}${btn('smear', r.id, r.dirt >= 30 ? 'Leak the dirt' : 'Plant a story')}${btn('kill', r.id)}</div></div>`).join('')}
+    ${fallen.length ? `<div class="muted small">${fallen.map((r) => `${esc(r.name)} ${esc(r.fate || 'left politics')}`).join(' · ')}</div>` : ''}
+    <div class="bloc-head" style="margin-top:8px"><b>The press</b> <span class="muted small">Its mood moves your approval by ${g.economy.pressMood >= 0 ? '+' : ''}${(g.economy.pressMood || 0).toFixed(1)}</span></div>
+    ${H.outlets.map((o) => `<div class="bloc outlet"><div><b>${esc(o.name)}</b> <span class="muted small">${esc(o.kind)}</span> · ${pressStance(o.stance)}${g.month < o.watchedUntil ? ` · <span class="small">🎧 Phones tapped until ${esc(g.monthLabel(o.watchedUntil))}</span>` : ''}</div>
+      <div class="btns">${g.month < o.watchedUntil ? '' : btn('tapPress', o.id, 'Tap their phones')}${o.leverage ? `<button class="secondary" data-lean="${o.id}" ${g.capital >= 10 ? '' : 'disabled'} title="Use what your taps found on the editor">🤫 Lean on the editor (⚡10)</button>` : ''}</div></div>`).join('')}
+    ${g.month < H.forewarnedUntil ? '<div class="small good">You hear stories before they run: scandals hurt less.</div>' : ''}
+    <div class="btns">${btn('puff', null)}</div>
+    ${secrets.length || H.suspicion > 10 ? `<div class="note ${secrets.some((p) => p.kind === 'kill') ? 'bad' : 'warn'}">${secrets.length ? `${secrets.length} secret${secrets.length === 1 ? '' : 's'} that could still come out${secrets.some((p) => p.kind === 'kill') ? ', including a killing' : ''}. Disloyal or file-keeping spy chiefs, a free press and fired chiefs make leaks likelier; tapping the press can warn you first.` : ''}${H.suspicion > 10 ? ` Public suspicion: ${Math.round(H.suspicion)}%.` : ''}</div>` : ''}`;
+}
+function bindHomeIntel(body) {
+  body.querySelectorAll('[data-home]').forEach((b) => b.addEventListener('click', () => homeOpDialog(b.dataset.home, b.dataset.t === '' ? null : +b.dataset.t)));
+  body.querySelectorAll('[data-home-abort]').forEach((b) => b.addEventListener('click', () => { const msg = game.abortHomeOp(+b.dataset.homeAbort); if (msg) toast(msg); render(); }));
+  body.querySelectorAll('[data-lean]').forEach((b) => b.addEventListener('click', () => { const msg = game.leanOnOutlet(+b.dataset.lean); if (msg) toast(msg); render(); }));
+}
+const HOME_FALLOUT = {
+  tapPress: 'a spying scandal; the whole press turns on you, that outlet most of all',
+  digDirt: 'a "Watergate": a big scandal, and sympathy for your target',
+  smear: 'a scandal, and your target gains from being wronged',
+  puff: 'an embarrassing scandal about paid-for praise',
+  kill: 'the biggest scandal in your country\'s history: a crash in approval, legislators turning on you, an immediate vote of no confidence, and the free world shunning you',
+};
+function homeOpDialog(kind, target) {
+  const g = game;
+  const op = HOME_OPS[kind];
+  const prev = speed;
+  setSpeed(0);
+  const odds = g.homeOdds(kind, target);
+  const chk = g.homeCheck(kind, target);
+  const r = op.target === 'rival' ? g.rivalById(target) : null;
+  const name = op.target === 'rival' ? r?.name : op.target === 'outlet' ? g.home.outlets.find((x) => x.id === target)?.name : null;
+  const fake = kind === 'smear' && (r?.dirt || 0) < 30;
+  const m = modal(`<h2>${op.icon} ${esc(op.label)}${name ? `: ${esc(name)}` : ''}</h2>
+    <p>${esc(op.blurb)}</p>
+    ${kind === 'smear' ? `<p class="small ${fake ? 'warn' : 'good'}">${fake ? 'You have no real dirt on them, so the story will be made up: weaker, and riskier.' : 'You have real dirt on them: the story will hit hard and is harder to trace back to you.'}${!fake && r.dirt >= 60 ? ' It could force them out.' : ''}</p>` : ''}
+    ${r ? row('Their clout', Math.round(r.clout)) : ''}
+    ${row('Chance of success', `<b>${Math.round(odds.chance * 100)}%</b>`)}
+    ${row('Time', `about ${odds.months} month${odds.months === 1 ? '' : 's'}`)}
+    ${row('Chance of being caught while it runs', `<span class="${odds.exposure > 0.25 ? 'bad' : odds.exposure > 0.1 ? 'warn' : ''}">${Math.round(odds.exposure * 100)}%</span>`)}
+    <div class="note ${kind === 'kill' ? 'bad' : 'warn'}">If it comes out, now or years from now: ${HOME_FALLOUT[kind]}.</div>
+    ${chk.ok ? '' : `<div class="note bad">${esc(chk.why)}</div>`}
+    <div class="modal-actions"><button class="secondary" data-act="no">Cancel</button><button class="${kind === 'kill' ? 'danger' : 'primary'}" data-act="go" ${chk.ok ? '' : 'disabled'}>${kind === 'kill' ? 'Give the order' : 'Go ahead'} (⚡${op.cost})</button></div>`);
+  m.querySelector('[data-act="no"]').addEventListener('click', () => { closeModal(); setSpeed(prev); });
+  m.querySelector('[data-act="go"]').addEventListener('click', () => { closeModal(); const msg = g.startHomeOp(kind, target); if (msg) toast(msg); setSpeed(prev); render(); });
 }
 function spyPicker() {
   const g = game;

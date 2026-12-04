@@ -118,6 +118,7 @@ export class Economy {
     this.warMood = 0; // rallying round the flag (+) or war weariness (-), set by the game
     this.agencyPct = 0.08; // intelligence agency, % of GDP (set by the game)
     this.spyMood = 0; // home effects of foreign meddling (set by the game)
+    this.pressMood = 0; // how the press covers the government (set by the game)
     this.draftMood = 0; // conscription and foreign bases (−), set by the game
     this.conscripts = 0; // extra people in uniform, out of the labour force
     this.groupBoost = Object.fromEntries(GROUP_KEYS.map((k) => [k, 0])); // event mood swings, fade over time
@@ -512,6 +513,7 @@ export class Economy {
       + this.warMood
       + this.draftMood
       + this.spyMood
+      + (this.pressMood || 0)
       - (this.shutdown ? this.shutdown.penalty : 0)
       - worry;
     // Each income group adds its own view of its money and homes. Prices hurt the poor most.

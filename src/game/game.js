@@ -17,6 +17,7 @@ import { BLOC, the, The } from './worldData.js';
 import { WarMethods } from './warfare.js';
 import { StaffMethods } from './staff.js';
 import { IntelMethods } from './intel.js';
+import { HomeIntelMethods } from './domestic.js';
 import { InsurgencyMethods } from './insurgency.js';
 import { ResistanceMethods } from './resistance.js';
 import { billName } from './billNames.js';
@@ -147,6 +148,7 @@ export class Game {
     this.initMilitary();
     this.initStaff();
     this.initIntel();
+    this.initHome();
     this.history = [];
     this.timeline = []; // laws passed and major events, for the chart markers
     this.forecasts = []; // forecasts made when laws passed, checked a year later
@@ -302,6 +304,8 @@ export class Game {
   }
 
   scandal(text, points) {
+    // Tapping the press warns you of stories before they break: you can get ahead of them.
+    if (this.home && this.month < this.home.forewarnedUntil) points *= 0.7;
     this.economy.addScandal(points);
     for (const m of this.members) if (m.party !== this.leaderParty) m.relationship = Math.max(-1, m.relationship - 0.05);
     this.log(text, 'bad');
@@ -380,6 +384,8 @@ export class Game {
     return s + (noise?.[m.id] ?? 0);
   }
 
+  noConfidenceNoise() { return makeNoise(this.members, 0.25); }
+
   noConfidenceWhip() {
     const noise = this.noConfidence?.noise;
     let remove = 0;
@@ -407,7 +413,10 @@ export class Game {
   // ---------- Elections ----------
   election() {
     const before = this.seats;
-    const shares = electionResult(this.basePopularity, this.leaderParty, this.economy.groupApproval, this.campaign);
+    // Strong opposition figures lift their parties; fallen ones leave them adrift.
+    const pop = { ...this.basePopularity };
+    for (const r of this.rivals || []) if (r.role !== 'insider' && pop[r.party] != null) pop[r.party] *= 1 + (r.clout - 50) / 250;
+    const shares = electionResult(pop, this.leaderParty, this.economy.groupApproval, this.campaign);
     // Some countries require a minimum share of the vote to win any seats.
     const qualified = Object.fromEntries(Object.entries(shares).map(([id, v]) => [id, v * 100 >= this.threshold ? v : 0]));
     const seats = allocateSeats(qualified);
@@ -426,9 +435,11 @@ export class Game {
 
   /** Term mode: the leader faces the voters. Returns your vote share. */
   leaderElection() {
-    const opp = PARTIES.filter((p) => p.id !== this.leaderParty).sort((a, b) => this.seats[b.id] - this.seats[a.id])[0];
-    const opponent = { name: this.nameGen(), party: opp.id };
-    const share = Math.max(5, Math.min(95, 50 + (this.approval - 50) * 0.7 + this.campaign * 150 + (rand() - 0.5) * 8));
+    let opp = PARTIES.filter((p) => p.id !== this.leaderParty).sort((a, b) => this.seats[b.id] - this.seats[a.id])[0];
+    const rival = (this.rivals || []).find((r) => r.role === 'challenger');
+    const opponent = rival ? { name: rival.name, party: rival.party } : { name: this.nameGen(), party: opp.id };
+    if (rival) opp = PARTIES.find((p) => p.id === rival.party) || opp;
+    const share = Math.max(5, Math.min(95, 50 + (this.approval - 50) * 0.7 + this.campaign * 150 - (rival ? (rival.clout - 50) * 0.12 : 0) + (rand() - 0.5) * 8));
     const won = share > 50;
     this.nextLeaderElection += LEADER_TERM;
     if (won) {
@@ -1657,6 +1668,7 @@ export class Game {
     if (this.over) return;
     this.stepStaff();
     this.stepIntel();
+    this.stepHome();
     this.stepCurrency();
     this.stepCycle();
     this.stepEvents();
@@ -1732,5 +1744,6 @@ export class Game {
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(WarMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(StaffMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(IntelMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(HomeIntelMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(InsurgencyMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(ResistanceMethods));

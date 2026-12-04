@@ -271,6 +271,19 @@ You don't fight battles: you choose the generals and decide what a war is for.
 - **Foreign spies at home:** hostile countries with capable agencies may spy on you, sabotage your power grid, stir up protests or meddle before your elections. If you catch them you choose: expel their diplomats publicly, swap them quietly, or try to turn them into double agents.
 - **Temptation:** before an election, an unpopular leader's spy chief may offer to watch the opposition. It helps, until it leaks.
 
+### Spying at home
+
+Your agency can also turn on your own country (the "At home" section of the Intel tab). These operations share the agency's slots with those abroad, and their odds depend on your spy chief, funding and laws: a free press makes exposure likelier and hurts more; a controlled or state-run press makes stories easier to bury.
+
+- **Political rivals:** three named figures: the **leader of the opposition** (leads the biggest opposition party and is your opponent in leader elections), a **rising star** in another opposition party, and a **rival in your own party** (their pull makes your own legislators less loyal). Each has **clout**, which rises when you are unpopular; strong opposition figures lift their party's vote at elections and cut your share in leader elections. Some have plenty to hide, some are clean. Fallen rivals are replaced after a few months, weaker.
+- **The press:** a newspaper, a TV channel and an online outlet, each hostile, critical, even-handed, friendly or loyal. Together their mood moves your approval by up to 3 points either way. They turn on you when you're unpopular and settle back to their usual line.
+- **🎧 Tap journalists' phones:** for a year you hear about stories before they run, so scandals hurt 30% less, and you may find something on the editor: **lean on them** to soften their coverage (one more secret).
+- **🔎 Dig up dirt** on a rival: finds what they have to hide, if anything.
+- **📰 Plant a story:** with real dirt it hits hard, is hard to trace, and serious dirt can force them to resign in disgrace; made up, it does less and is riskier. Damaging an opposition figure also costs their party votes.
+- **✨ Plant glowing coverage:** paid-for "independent" praise lifts your approval for a while.
+- **🗡️ Have them killed:** made to look like an accident (a car crash, a heart attack, a fall from a hotel window…). Their party gets a sympathy bump, and public suspicion rises, more with each death. A failed attempt leaves them alive, more popular, and everyone asking who wanted them dead.
+- **Blowback:** anything can be caught while it runs, and everything your agency did stays a secret that can leak for years: through a whistleblower (likelier with a disloyal or file-keeping spy chief, a free press, or high suspicion) or a spy chief you fire. When it comes out you choose: deny everything (a gamble), blame your spy chief and fire them (a disloyal one will talk), admit it and apologise, or, with a tame press, have it buried. The damage: a large scandal, lost political capital, legislators of every party turning on you, the whole press turning hostile, and your target gaining sympathy. Big scandals bring a vote of no confidence when you're unpopular; an exposed killing always does, and free countries shun you. If your taps on the press are running, you may be tipped off first and can lean on the editors to kill the story, or get ahead of it with a partial admission.
+
 ## Real parties
 
 The United States, Canada, the United Kingdom, France, Germany and Japan use their real political parties instead

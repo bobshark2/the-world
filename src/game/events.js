@@ -1145,6 +1145,63 @@ const WORLD_EVENTS = {
       };
     },
   },
+  homeExposed: {
+    followUpOnly: true,
+    make(g, data) {
+      const { kind, target, leaked, ago, by } = data;
+      const s = g.intel.chief;
+      const what = {
+        tapPress: 'tapped the phones of journalists',
+        digDirt: `spied on ${target}: their calls, their money, their friends`,
+        smear: `planted a damaging story about ${target}`,
+        puff: 'paid for fake "independent" praise of you in the media',
+        kill: `arranged the death of ${target}`,
+        blackmail: `blackmailed the editor of ${target} into going easy on you`,
+      }[kind] ?? 'spied on its own people';
+      const source = by ? `${by}, your former spy chief, has gone to the press` : leaked ? `A whistleblower in your intelligence agency has given journalists documents${ago ? ` from ${ago >= 12 ? `${Math.round(ago / 12)} year${ago >= 24 ? 's' : ''}` : `${ago} month${ago === 1 ? '' : 's'}`} ago` : ''}` : 'Your agents were caught in the act';
+      const heavy = kind === 'kill';
+      const blow = (mult, extra = '') => { const { fallout } = g.homeBlowback(kind, target, mult, data); return extra + fallout; };
+      const choices = [
+        { label: 'Deny everything', run: () => (rand() < (heavy ? 0.2 : 0.4) ? blow(0.6, 'Your denial holds, barely. Many people believe the story anyway.') : blow(1.4, 'More documents come out. Your denial makes it far worse.')) },
+      ];
+      if (s) {
+        choices.push({ label: `Blame ${s.name} and fire them`, run: () => {
+          g.intel.chief = null;
+          if (s.loyalty <= 3 || s.traits.includes('hoarder')) return blow(1.3, `${s.name} won't take the fall quietly: they say you gave the orders, and have the paperwork.`);
+          return blow(0.75, `${s.name} takes the blame. Few believe you didn't know.`);
+        } });
+      }
+      choices.push({ label: 'Admit it and apologise', run: () => { g.capital = Math.max(0, g.capital - 15); return blow(heavy ? 1.1 : 0.8, heavy ? 'You admit it. It is hard to see how you survive this.' : 'Your honesty is noted, but the damage is done.'); } });
+      if (g.pressLevel >= 2) choices.push({ label: 'Have the press bury it', run: () => { for (const n of Object.values(g.diplomacy.nations)) if (!n.territory && n.relation > -50 && rand() < 0.3) g.diplomacy.nudge(n.iso, -3); return blow(0.5, 'Your tame press barely mentions it, but foreign media and the internet do.'); } });
+      return {
+        icon: heavy ? '⚖️' : '🕵️',
+        title: heavy ? 'Murder scandal' : 'Domestic spying scandal',
+        text: `${source}: your government ${what}. ${heavy ? 'It is the biggest scandal in the country\'s history. Calls for your arrest fill the streets.' : 'Outrage is everywhere, and the opposition smells blood.'}`,
+        choices,
+      };
+    },
+  },
+  leakTipoff: {
+    followUpOnly: true,
+    make(g, data) {
+      const { kind, target } = data;
+      const what = { tapPress: 'your taps on the press', digDirt: `your spying on ${target}`, smear: `the planted story about ${target}`, puff: 'the paid-for coverage', kill: `the death of ${target}`, blackmail: `your hold over ${target}` }[kind] ?? 'your agency\'s work at home';
+      return {
+        icon: '🎧', title: 'A story is coming',
+        text: `Your taps on the press picked it up first: reporters have a source inside your agency and are close to proving ${what}. It runs within weeks unless you act.`,
+        choices: [
+          { label: 'Lean on the editors to kill it (⚡20)', run: () => {
+            g.capital = Math.max(0, g.capital - 20);
+            if (rand() < (kind === 'kill' ? 0.45 : 0.65)) { g.home.past.push({ kind: 'blackmail', target: 'a newsroom', month: g.month, weight: 2, leaked: false }); return 'The editors back off. The story dies, for now; you have made new enemies who know a lot.'; }
+            const { fallout } = g.homeBlowback(kind, target, 1.5, data);
+            return `The editors refuse and run it anyway, with your threats on page one.${fallout}`;
+          } },
+          { label: 'Get ahead of it: release a limited admission', run: () => { const { fallout } = g.homeBlowback(kind, target, 0.6, data); return `You admit to part of it before they publish. It still hurts, but less.${fallout}`; } },
+          { label: 'Let it run and deny it', run: () => (rand() < 0.35 ? g.homeBlowback(kind, target, 0.7, data).fallout || 'The story runs, but your denial muddies it.' : `The story runs and your denial collapses.${g.homeBlowback(kind, target, 1.3, data).fallout}`) },
+        ],
+      };
+    },
+  },
   surveillanceLeak: {
     followUpOnly: true,
     make(g) {

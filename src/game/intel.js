@@ -64,8 +64,8 @@ export function sstat(s, key) {
   if (!s) return 3;
   return clamp(s[key] + s.traits.reduce((a, t) => a + (SPY_TRAITS[t][key] || 0), 0), 1, 12);
 }
-const smul = (s, key) => (s ? s.traits.reduce((a, t) => a * (SPY_TRAITS[t][key] ?? 1), 1) : 1);
-const DIRTY = ['sabotage', 'election', 'rebels', 'coup'];
+export const smul = (s, key) => (s ? s.traits.reduce((a, t) => a * (SPY_TRAITS[t][key] ?? 1), 1) : 1);
+export const DIRTY = ['sabotage', 'election', 'rebels', 'coup'];
 
 export const SPY_COSTS = { appoint: 5, dismiss: 10, funding: 5, focus: 5, op: { network: 5, propaganda: 5, secrets: 10, sabotage: 15, election: 20, rebels: 20, coup: 25 }, abort: 0 };
 
@@ -109,6 +109,13 @@ export const IntelMethods = {
     return msg;
   },
   spymasterLeaves(old) {
+    // A fired chief knows what you did at home.
+    const secret = this.home?.past.filter((p) => !p.leaked).sort((a, b) => b.weight - a.weight)[0];
+    if (secret && rand() < (old.traits.includes('hoarder') ? 0.6 : old.loyalty <= 3 ? 0.4 : 0.1) * Math.min(1, secret.weight / 2)) {
+      secret.leaked = true;
+      this.eventState.followUps.push({ id: 'homeExposed', at: this.month, data: { kind: secret.kind, target: secret.target, leaked: true, ago: this.month - secret.month, by: old.name } });
+      return;
+    }
     if (old.traits.includes('hoarder') && rand() < 0.6) {
       this.scandal(`${old.name}, your former spy chief, leaked files about your government's secrets.`, 8);
     } else if (old.loyalty <= 3 && rand() < 0.35) {
@@ -161,7 +168,7 @@ export const IntelMethods = {
     const n = this.diplomacy.nations[iso];
     const op = OPS[kind];
     if (!n || n.territory) return { ok: false, why: 'Not an independent country.' };
-    if (this.activeOps.length >= this.spySlots) return { ok: false, why: `Your agency can run ${this.spySlots} operation${this.spySlots === 1 ? '' : 's'} at once. Raise its funding for more.` };
+    if ((this.busySlots ?? this.activeOps.length) >= this.spySlots) return { ok: false, why: `Your agency can run ${this.spySlots} operation${this.spySlots === 1 ? '' : 's'} at once. Raise its funding for more.` };
     if (this.activeOps.some((o) => o.iso === iso && o.kind === kind)) return { ok: false, why: 'Already under way.' };
     if (kind === 'network' && n.intel >= 95) return { ok: false, why: 'Your network there is as good as it gets.' };
     if (n.intel < op.need) return { ok: false, why: `Needs a stronger spy network there (${op.need}+, you have ${Math.round(n.intel)}).` };
