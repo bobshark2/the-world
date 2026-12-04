@@ -7,6 +7,9 @@ import { describe } from './countryInfo.js';
 import STATS from './data/countryStats.json';
 import { snapshot, TAXES } from './economy.js';
 import * as GameUI from './game/ui.js';
+import { initMobile, isPhone, TOUCH } from './mobile.js';
+
+initMobile();
 import { compact, money, pct, row } from './format.js';
 
 const EARTH_KM = 6371;
@@ -111,16 +114,20 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.001, 100);
-camera.position.copy(lonLatToVec3(15, 25, 3.2)); // start over Europe / Africa
+// Tall phone screens get a wider field of view so the whole globe fits across.
+const portrait = () => window.innerWidth < window.innerHeight;
+const fovFor = () => (portrait() ? 62 : 45);
+const camera = new THREE.PerspectiveCamera(fovFor(), window.innerWidth / window.innerHeight, 0.001, 100);
+camera.position.copy(lonLatToVec3(15, 25, portrait() ? 4.0 : 3.2)); // start over Europe / Africa
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enablePan = false;
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.minDistance = 1.15;
-controls.maxDistance = 6;
+controls.maxDistance = 9;
 controls.zoomSpeed = 0.8;
+controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE }; // one finger turns, pinch zooms
 
 // Lights: a soft ambient plus a light that follows the camera, so the side you look at is always lit.
 scene.add(new THREE.AmbientLight(0xffffff, 1.6));
@@ -131,7 +138,8 @@ scene.add(camera);
 
 // ---------- Earth texture ----------
 const maxTex = renderer.capabilities.maxTextureSize;
-const TEX_W = Math.min(8192, maxTex);
+// Phones get a smaller map texture: iPhones refuse canvases much bigger than 4096 x 2048.
+const TEX_W = Math.min(TOUCH || isPhone() ? 4096 : 8192, maxTex);
 const TEX_H = TEX_W / 2;
 
 const projection = geoEquirectangular()
@@ -385,9 +393,10 @@ $('info-close').addEventListener('click', () => select(null));
 
 // ---- Starting the game ----
 let flight = null;
-function flyTo(c, distance = 2.4, duration = 1.6) {
+function flyTo(c, distance = portrait() ? 3.4 : 2.4, duration = 1.6) {
   const from = camera.position.clone();
-  const to = lonLatToVec3(c.anchor[0], c.anchor[1] - 8, distance);
+  // On phones the panel covers the bottom of the screen, so aim lower to keep the country up top.
+  const to = lonLatToVec3(c.anchor[0], c.anchor[1] - (isPhone() ? 16 : 8), distance);
   flight = { from, to, t: 0, duration };
 }
 
@@ -410,7 +419,9 @@ $('hud-home').addEventListener('click', () => player && flyTo(player, camera.pos
 // ---- Pointer handling ----
 // Click vs drag: only treat it as a click if the pointer barely moved.
 let downPos = null;
+let touchPointer = false;
 canvasEl.addEventListener('pointerdown', (e) => {
+  touchPointer = e.pointerType === 'touch';
   downPos = { x: e.clientX, y: e.clientY };
   canvasEl.classList.add('dragging');
   flight = null;
@@ -420,11 +431,12 @@ window.addEventListener('pointerup', (e) => {
   if (!downPos || e.target !== canvasEl) { downPos = null; return; }
   const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
   downPos = null;
-  if (moved < 5) select(pickCountry(e.clientX, e.clientY));
+  if (moved < (touchPointer ? 12 : 5)) select(pickCountry(e.clientX, e.clientY));
 });
 
 let pointer = null;
-canvasEl.addEventListener('pointermove', (e) => { pointer = { x: e.clientX, y: e.clientY }; });
+// Hover only means something with a mouse; touches select on tap instead.
+canvasEl.addEventListener('pointermove', (e) => { pointer = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY }; });
 canvasEl.addEventListener('pointerleave', () => { pointer = null; });
 
 function updateHover() {
@@ -459,6 +471,7 @@ function updatePin() {
 
 // ---------- Loop ----------
 window.addEventListener('resize', () => {
+  camera.fov = fovFor();
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);

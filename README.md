@@ -70,6 +70,15 @@ Then open the URL Vite prints (usually http://localhost:5173).
 
 `npm run build` creates a static site in `dist/` that can be hosted anywhere.
 
+## On a phone
+
+The same game switches to a phone layout on small touch screens (portrait): drag with one finger to turn
+the globe, pinch to zoom, tap a country to select it. The dashboard becomes a panel that slides up from the
+bottom (drag or tap its handle to resize; tapping a tab opens it), and pop-ups fill the screen.
+Phones use a lighter map texture (iPhones refuse canvases much larger than 4096 × 2048).
+iPhones won't run a downloaded HTML file, so play it on a phone from a hosted link and use
+Safari's **Share → Add to Home Screen** to open it like an app.
+
 ## Single-file version
 
 `the-world.html` is the whole app in one file (no server needed): just open it in a browser.

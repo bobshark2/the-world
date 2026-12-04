@@ -343,3 +343,92 @@ button.link:hover { color: #fff; }
 }
 .nominee:hover { border-color: #ffbe0b; background: rgba(255, 190, 11, 0.08); }
 @media (max-width: 640px) { .budget-editor { grid-template-columns: 1fr; } }
+
+/* ================= Phone layout (body.mobile, set by src/mobile.js) ================= */
+html, body { overscroll-behavior: none; }
+button { touch-action: manipulation; }
+.mobile-only, #sheet-handle, #rotate-msg { display: none; }
+
+body.mobile .desktop-only { display: none; }
+body.mobile .mobile-only { display: inline; }
+body.mobile #tooltip { display: none !important; }
+body.mobile #help { bottom: calc(16px + env(safe-area-inset-bottom)); font-size: 12px; }
+body.mobile:has(#dashboard:not([hidden])) #help,
+body.mobile:has(#info:not([hidden])) #help { display: none; }
+body.mobile #start { top: calc(env(safe-area-inset-top) + 16px); width: calc(100% - 24px); }
+body.mobile #start h1 { font-size: 24px; }
+body.mobile #start p { font-size: 14px; }
+body.mobile #pin { font-size: 13px; padding: 5px 10px; }
+
+/* Top bar */
+body.mobile #hud { top: calc(env(safe-area-inset-top) + 6px); left: 8px; right: 8px; width: auto; padding: 6px 8px; z-index: 5; }
+body.mobile #hud-date { font-size: 14px; white-space: nowrap; }
+body.mobile .hud-top { gap: 5px; }
+body.mobile #hud button { height: 34px; min-width: 34px; padding: 0 6px; }
+body.mobile #hud-stats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-top: 6px; }
+body.mobile #hud-stats::-webkit-scrollbar { display: none; }
+body.mobile .chip { white-space: nowrap; flex-shrink: 0; }
+
+/* Dashboard: a sheet that slides up from the bottom */
+body.mobile #dashboard {
+  left: 0; right: 0; bottom: 0; top: auto;
+  width: auto; max-height: none;
+  border-radius: 16px 16px 0 0; border-bottom: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  transition: height 0.25s ease;
+  z-index: 4;
+}
+body.mobile #dashboard.dragging { transition: none; }
+body.mobile #dashboard.sheet-peek { height: calc(86px + env(safe-area-inset-bottom)); }
+body.mobile #dashboard.sheet-half { height: 50vh; height: 50dvh; }
+body.mobile #dashboard.sheet-full { height: calc(100dvh - 116px - env(safe-area-inset-top)); }
+body.mobile #sheet-handle {
+  display: flex; justify-content: center; align-items: center;
+  height: 28px; flex-shrink: 0; cursor: grab; touch-action: none;
+}
+body.mobile #sheet-handle span { width: 42px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.35); }
+body.mobile #dash-tabs button { padding: 8px 0 12px; font-size: 12px !important; }
+body.mobile #dash-body { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 12px 16px 24px; }
+body.mobile .sticky-box { bottom: -24px; margin: 14px -16px -24px; padding: 12px 16px 18px; }
+
+/* Country info: its own sheet, above the dashboard */
+body.mobile #info {
+  left: 0; right: 0; bottom: 0; top: auto;
+  width: auto; max-height: 62dvh;
+  border-radius: 16px 16px 0 0; border-bottom: 0;
+  padding: 16px 48px calc(16px + env(safe-area-inset-bottom)) 18px;
+  z-index: 6;
+}
+body.mobile #info-close { width: 38px; height: 38px; font-size: 24px; }
+
+/* Pop-ups fill the screen */
+body.mobile #modal { place-items: stretch; }
+body.mobile .modal-card, body.mobile .modal-card.wide {
+  width: 100%; height: 100dvh; max-height: none;
+  border-radius: 0; border: 0;
+  display: flex; flex-direction: column;
+  padding: calc(env(safe-area-inset-top) + 18px) 18px calc(env(safe-area-inset-bottom) + 14px);
+}
+body.mobile .modal-actions { position: sticky; bottom: 0; margin-top: auto; padding-top: 12px; background: #0e1624; }
+body.mobile .modal-actions button { flex: 1; padding: 13px; font-size: 15px; }
+body.mobile .party-cards, body.mobile .budget-editor { grid-template-columns: 1fr; }
+
+/* Bigger touch targets */
+body.mobile button.primary, body.mobile button.secondary, body.mobile button.danger { padding: 11px 14px; }
+body.mobile .seg button { padding: 9px 0; font-size: 12px; }
+body.mobile .leg-row { padding: 10px 6px; font-size: 13px; }
+body.mobile .policy input[type="range"], body.mobile .bud-track input, body.mobile .rate-set input { height: 30px; }
+body.mobile .bud-track { height: 30px; }
+body.mobile .bud-band { top: 11px; }
+body.mobile .bud-mid { top: 8px; }
+body.mobile .hemicycle circle { r: 7; }
+
+/* Phones held sideways */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  #rotate-msg {
+    display: grid; place-items: center;
+    position: fixed; inset: 0; z-index: 50;
+    background: #02040a; color: #e8eef6;
+    font-size: 18px; line-height: 1.8; text-align: center;
+  }
+}

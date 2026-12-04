@@ -3,6 +3,7 @@ import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, describeChange
 import { PARTIES, PARTY, POLICIES, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy } from './policies.js';
 import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
 import { lineChart } from './charts.js';
+import { expandSheet } from '../mobile.js';
 import { SEATS } from './legislature.js';
 import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc } from '../format.js';
 
@@ -174,7 +175,7 @@ export function bindHud() {
 // ---------- Rendering ----------
 function buildTabs() {
   for (const b of document.querySelectorAll('#dash-tabs [data-tab]')) {
-    b.onclick = () => { tab = b.dataset.tab; render(); $('dash-body').scrollTop = 0; };
+    b.onclick = () => { tab = b.dataset.tab; render(); $('dash-body').scrollTop = 0; expandSheet(); };
   }
 }
 
@@ -548,7 +549,7 @@ function renderLegislature() {
         </div>`).join('')}
     </div>
     ${g.campaignOpen ? `<div class="btns"><button class="primary" data-act="campaign" ${g.capital >= COSTS.campaign && g.campaign < 0.06 ? '' : 'disabled'}>Campaign for your party (${COSTS.campaign}⚡)</button></div>` : ''}
-    <div id="leg-card">${sel ? legislatorCard(sel) : '<div class="muted small card-hint">Click a seat or a name to meet a legislator.</div>'}</div>
+    <div id="leg-card">${sel ? legislatorCard(sel) : '<div class="muted small card-hint">Choose a seat or a name to meet a legislator.</div>'}</div>
     <div class="section">Members</div>
     <select id="leg-filter">
       <option value="all">All parties</option>
