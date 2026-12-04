@@ -9,6 +9,7 @@ import { snapshot, TAXES } from './economy.js';
 import * as GameUI from './game/ui.js';
 import { relationColor } from './game/diplomacy.js';
 import { initMobile, isPhone, TOUCH } from './mobile.js';
+import { createWarFx } from './warfx.js';
 
 initMobile();
 import { compact, money, pct, row } from './format.js';
@@ -219,7 +220,35 @@ const hatch = (() => {
 })();
 const fillOf = (iso, player) => (player && iso === player.stats.iso3 ? PLAYER_FILL : byIso.has(iso) ? colorOf[byIso.get(iso).index] : '#999');
 function warSignature(game) {
-  return `${game.activeWars.map((w) => w.id).join(',')}|${game.mapChanges.length}`;
+  return `${game.activeWars.map((w) => `${w.id}:${Math.round(w.progress / 4)}`).join(',')}|${game.mapChanges.length}`;
+}
+/** How much of the defender the attacker holds right now, as a share of its land. */
+const CLAIM_MAX = { territory: 0.3, regime: 0.8, annex: 0.9 };
+/**
+ * The land an attacker holds in an ongoing war: a disc on the side facing the attacker, in map
+ * pixels, clipped to the defender when drawn. Null when nothing is held.
+ */
+function claimOf(w, player) {
+  const max = CLAIM_MAX[w.goal];
+  if (!max || w.progress <= 0) return null;
+  const me = player?.stats.iso3;
+  const A = w.attacker === 'player' ? me : w.attacker;
+  const D = w.defender === 'player' ? me : w.defender;
+  const victim = byIso.get(D);
+  if (!victim) return null;
+  const f = Math.max(0.04, (w.progress / 100) * max);
+  const taker = byIso.get(A);
+  const [vx, vy] = projection(victim.anchor);
+  let [tx, ty] = taker ? projection(taker.anchor) : [vx, vy - 1];
+  if (Math.abs(tx - vx) > TEX_W / 2) tx += tx > vx ? -TEX_W : TEX_W; // across the date line
+  const areaPx = mapPath.area(largestPolygon(victim.feature));
+  const rad = Math.sqrt(areaPx / Math.PI);
+  const len = Math.hypot(tx - vx, ty - vy) || 1;
+  // Start just outside the border facing the attacker and grow inward.
+  const cx = vx + ((tx - vx) / len) * rad * 1.15;
+  const cy = vy + ((ty - vy) / len) * rad * 1.15;
+  const r = rad * (0.25 + Math.sqrt(f) * 1.9);
+  return { victim: D, cx, cy, r };
 }
 let warSig = '';
 function drawWarLayer(game, player) {
@@ -266,6 +295,25 @@ function drawWarLayer(game, player) {
     mapPath(c.feature);
     mapCtx.fillStyle = hatch;
     mapCtx.fill();
+  }
+  // Land held by invaders: translucent red, with a bright front line.
+  for (const w of game.activeWars) {
+    const cl = claimOf(w, player);
+    if (!cl) continue;
+    const victim = byIso.get(cl.victim);
+    mapCtx.save();
+    mapCtx.beginPath();
+    mapPath(victim.feature);
+    mapCtx.clip();
+    mapCtx.beginPath();
+    mapCtx.arc(cl.cx, cl.cy, cl.r, 0, Math.PI * 2);
+    mapCtx.fillStyle = 'rgba(225, 25, 35, 0.5)';
+    mapCtx.fill();
+    mapCtx.lineWidth = Math.max(2, TEX_W / 2200);
+    mapCtx.strokeStyle = 'rgba(255, 70, 50, 0.95)';
+    mapCtx.setLineDash([TEX_W / 900, TEX_W / 1800]);
+    mapCtx.stroke();
+    mapCtx.restore();
   }
 }
 
@@ -581,6 +629,16 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+const warFx = createWarFx({
+  scene, camera, lonLatToVec3, byIso, projection,
+  getGame: () => (phase === 'play' ? GameUI.getGame() : null),
+  playerIso: () => player?.stats.iso3,
+  claimOf: (w) => claimOf(w, player),
+  running: GameUI.isRunning,
+  speed: GameUI.getSpeed,
+  lite: TOUCH || isPhone(),
+});
+
 const clock = new THREE.Clock();
 let lastPointer = null;
 let lastCamPos = new THREE.Vector3();
@@ -597,6 +655,7 @@ function animate() {
   }
 
   GameUI.tick(dt);
+  warFx.update(dt);
 
   // Slower rotation when zoomed in, so the globe stays controllable up close.
   const altitude = camera.position.length() - 1;
@@ -617,4 +676,4 @@ $('loading').remove();
 animate();
 
 // Exposed for debugging in the browser console.
-window.__world = { countries, select, flyTo, beginGame, camera, controls, get game() { return GameUI.getGame(); } };
+window.__world = { countries, select, flyTo, beginGame, camera, controls, warFx, get game() { return GameUI.getGame(); } };

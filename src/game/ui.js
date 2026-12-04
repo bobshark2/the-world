@@ -212,6 +212,9 @@ export function startGame(country, party, h) {
 }
 
 export function getGame() { return game; }
+export function getSpeed() { return speed; }
+/** True while months are ticking by (not paused, no dialog open). */
+export function isRunning() { return !!game && speed > 0 && !game.over && !game.prompts.length && $('modal').hidden; }
 export function toggleMap() {
   hooks.setMapMode?.(hooks.getMapMode?.() === 'relations' ? 'normal' : 'relations');
   $('hud-map').classList.toggle('active', hooks.getMapMode?.() === 'relations');

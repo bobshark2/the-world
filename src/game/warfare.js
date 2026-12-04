@@ -461,6 +461,7 @@ export const WarMethods = {
 
   /** The attacker won: carry out its war goal. */
   applyConquest(w) {
+    if (w.goal !== 'punitive') this.fx.push({ type: 'pulse', iso: w.defender === 'player' ? this.country.stats.iso3 : w.defender, color: '#ff3b3b' });
     const d = this.diplomacy;
     const e = this.economy;
     const me = this.country.stats.iso3;
@@ -824,6 +825,7 @@ export const WarMethods = {
   /** Weapons sent from an event (no political capital). */
   sendArmsFree(w, side) {
     const e = this.economy;
+    this.fx.push({ type: 'shipment', from: this.country.stats.iso3, to: w[side] });
     e.debt += 0.001 * e.gdp;
     w.aid[side] += 0.05 * this.military.power(e) + 2;
     this.diplomacy.nudge(w[side], 10);
@@ -837,6 +839,7 @@ export const WarMethods = {
     const e = this.economy;
     e.debt += 0.001 * e.gdp;
     w.aid[side] += 0.05 * this.military.power(e) + 2;
+    this.fx.push({ type: 'shipment', from: this.country.stats.iso3, to: w[side] });
     const d = this.diplomacy;
     const friend = w[side];
     const foe = w[side === 'attacker' ? 'defender' : 'attacker'];

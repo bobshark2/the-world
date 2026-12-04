@@ -127,6 +127,7 @@ export class Game {
     this.lastBribe = -99;
     this.crashCalmUntil = 12; // no crash in the first year
     this.advisor = { name: this.nameGen(), next: 6 };
+    this.fx = []; // one-off visual moments for the globe: { type, iso, ... }
     this.initMilitary();
     this.initStaff();
     this.initIntel();
@@ -1337,6 +1338,7 @@ export class Game {
 
   // ---------- Monthly tick ----------
   step() {
+    if (this.fx.length > 30) this.fx.splice(0, this.fx.length - 30); // nobody is watching (tests)
     if (this.over) return;
     const e = this.economy;
     const cur = e.currency;

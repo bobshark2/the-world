@@ -308,6 +308,8 @@ export const IntelMethods = {
       default: text = `Operation complete in ${n.name}.`;
     }
     this.log(text, 'good');
+    if (o.kind === 'sabotage') this.fx.push({ type: 'smoke', iso: n.iso });
+    if (o.kind === 'coup' || o.kind === 'election' || (o.kind === 'rebels' && /brought down/.test(text))) this.fx.push({ type: 'pulse', iso: n.iso, color: '#c77dff' });
     if (o.kind !== 'network') this.prompts.push({ type: 'info', title: 'Operation succeeded', text });
   },
 
@@ -347,7 +349,7 @@ export const IntelMethods = {
       I.foreign = I.foreign.filter((x) => x !== f);
       // It worked; you may only find out later.
       if (f.kind === 'spying') this.military.equipment *= 0.99;
-      if (f.kind === 'sabotage') { e.growthShocks.push({ size: -0.01, monthsLeft: 3 }); e.sectors.addShock('energy', -4, 3); }
+      if (f.kind === 'sabotage') { this.fx.push({ type: 'smoke', iso: this.country.stats.iso3 }); e.growthShocks.push({ size: -0.01, monthsLeft: 3 }); e.sectors.addShock('energy', -4, 3); }
       if (f.kind === 'unrest') e.spyMood -= 3;
       if (f.kind === 'meddle') { e.spyMood -= 2; for (const m of this.members) if (m.party !== this.leaderParty) m.relationship = Math.max(-1, m.relationship - 0.03); }
       if (rand() < 0.3 + this.counterStrength() * 0.4) {
