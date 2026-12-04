@@ -10,6 +10,10 @@
 //   unemployment.csv World Bank SL.UEM.TOTL.ZS  (unemployment, % of labor force, ILO modelled)
 //   laborforce.csv   World Bank SL.TLF.TOTL.IN  (labor force, total)
 //   taxrevenue.csv   World Bank GC.TAX.TOTL.GD.ZS (tax revenue, % of GDP)
+//   inflation.csv    https://raw.githubusercontent.com/datasets/inflation/main/data/inflation-consumer.csv
+//   debt.csv         IMF WEO general government gross debt (% of GDP), open-numbers/ddf--imf--weo
+//                    ddf--datapoints--ggxwdg_ngdp--by--country--year.csv (2018 = last actual year in that copy)
+//   gini.csv         World Bank SI.POV.GINI (Gini index)
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
@@ -74,6 +78,14 @@ const gdp = latestLong('gdp.csv');
 const unemployment = latestWide('unemployment.csv', 2015);
 const laborForce = latestWide('laborforce.csv', 2015);
 const taxRevenue = latestWide('taxrevenue.csv', 2010);
+const inflation = latestLong('inflation.csv');
+const gini = latestWide('gini.csv', 2005);
+const debt = {};
+for (const [year, code, value] of read('debt.csv').slice(1)) {
+  const iso3 = code.toUpperCase();
+  if (+year > 2018 || !value) continue; // later years in this copy are forecasts
+  if (!debt[iso3] || +year > debt[iso3].year) debt[iso3] = { year: +year, value: +value };
+}
 
 const codes = read('country-codes.csv');
 const ch = codes[0];
@@ -127,13 +139,16 @@ function median(xs) {
   const s = [...xs].sort((a, b) => a - b);
   return s.length ? (s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null;
 }
-const subregionValues = { unemployment: {}, tax: {} };
+const subregionValues = { unemployment: {}, tax: {}, inflation: {}, debt: {}, gini: {} };
 for (const r of codes.slice(1)) {
   const iso3 = r[col('ISO3166-1-Alpha-3')];
   const sub = r[col('Sub-region Name')];
   if (!sub) continue;
   if (unemployment[iso3]) (subregionValues.unemployment[sub] ||= []).push(unemployment[iso3].value);
   if (taxRevenue[iso3]) (subregionValues.tax[sub] ||= []).push(taxRevenue[iso3].value);
+  if (inflation[iso3]) (subregionValues.inflation[sub] ||= []).push(inflation[iso3].value);
+  if (debt[iso3]) (subregionValues.debt[sub] ||= []).push(debt[iso3].value);
+  if (gini[iso3]) (subregionValues.gini[sub] ||= []).push(gini[iso3].value);
 }
 const all = (k) => Object.values(subregionValues[k]).flat();
 const fallback = (k, sub) => median(subregionValues[k][sub] || []) ?? median(all(k));
@@ -152,6 +167,9 @@ for (const g of world.objects.countries.geometries) {
   const u = pick(unemployment, 'unemployment');
   const lf = pick(laborForce, 'laborForce');
   const tax = pick(taxRevenue, 'taxRevenuePct');
+  const infl = pick(inflation, 'inflation');
+  const dbt = pick(debt, 'debtPct');
+  const gn = pick(gini, 'gini');
   if (!pop) missing.push(name);
   const popV = pop ? pop.value : 0;
   const subregion = man.subregion || meta.subregion || null;
@@ -169,6 +187,12 @@ for (const g of world.objects.countries.geometries) {
     laborForce: Math.round(lf ? lf.value : popV * LABOR_SHARE),
     taxRevenuePct: +(tax ? tax.value : fallback('tax', subregion)).toFixed(2),
     taxRevenueYear: tax?.year ?? null,
+    inflation: +(infl ? infl.value : fallback('inflation', subregion)).toFixed(2),
+    inflationYear: infl?.year ?? null,
+    debtPct: +(dbt ? dbt.value : fallback('debt', subregion)).toFixed(1),
+    debtYear: dbt?.year ?? null,
+    gini: +(gn ? gn.value : fallback('gini', subregion)).toFixed(1),
+    giniYear: gn?.year ?? null,
     estimated: !!(pop?.estimated || !g$ || !u || !lf || !tax || g$?.estimated),
   };
 }

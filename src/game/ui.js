@@ -1,6 +1,8 @@
 // Game interface: top bar, dashboard tabs (Country / Policy / Legislature), pop-ups.
 import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, describeChanges } from './game.js';
-import { PARTIES, PARTY, POLICIES, POLICY, TAX_KEYS, formatPolicy, clampPolicy } from './policies.js';
+import { PARTIES, PARTY, POLICIES, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy } from './policies.js';
+import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
+import { lineChart } from './charts.js';
 import { SEATS } from './legislature.js';
 import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc } from '../format.js';
 
@@ -8,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 const SECONDS_PER_MONTH = 2;
 const SEAT_ORDER = ['workers', 'green', 'centre', 'liberty', 'national']; // left to right in the chamber
 
-export const settings = { ouster: 'simple', mode: 'endless' };
+export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent' };
 
 let game = null;
 let speed = 1;
@@ -48,6 +50,7 @@ export function showSetup(country, onStart) {
           </button>`).join('')}
       </div>
       ${modeSetting(true)}
+      ${bankSetting(true)}
       ${ousterSetting()}
       <div class="modal-actions">
         <button class="secondary" data-act="cancel">Back</button>
@@ -56,6 +59,7 @@ export function showSetup(country, onStart) {
     root.querySelectorAll('[data-party]').forEach((b) => b.addEventListener('click', () => { party = b.dataset.party; render(); }));
     bindOusterSetting(root);
     root.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener('change', () => { settings.mode = r.value; render(); }));
+    root.querySelectorAll('input[name="bank"]').forEach((r) => r.addEventListener('change', () => { settings.bank = r.value; render(); }));
     root.querySelector('[data-act="cancel"]').addEventListener('click', closeModal);
     root.querySelector('[data-act="start"]').addEventListener('click', () => { closeModal(); onStart(party); });
   };
@@ -72,6 +76,19 @@ function modeSetting(editable) {
       <div class="setting-label">Game mode</div>
       ${Object.entries(MODE_OPTIONS).map(([k, o]) => `
         <label class="radio"><input type="radio" name="mode" value="${k}" ${settings.mode === k ? 'checked' : ''}/> <b>${o.label}</b> <span class="muted small">${o.blurb}</span></label>`).join('')}
+    </div>`;
+}
+
+function bankSetting(editable) {
+  if (!editable) {
+    const m = BANK_MODES[game.bankMode];
+    return `<div class="setting"><div class="setting-label">National bank: ${m.label}</div><div class="muted small">${m.blurb} (Chosen when the game starts.)</div></div>`;
+  }
+  return `
+    <div class="setting">
+      <div class="setting-label">National bank</div>
+      ${Object.entries(BANK_MODES).map(([k, o]) => `
+        <label class="radio"><input type="radio" name="bank" value="${k}" ${settings.bank === k ? 'checked' : ''}/> <b>${o.label}</b> <span class="muted small">${o.blurb}</span></label>`).join('')}
     </div>`;
 }
 
@@ -100,6 +117,7 @@ function showSettings() {
   const root = modal(`
     <h2>Settings</h2>
     ${modeSetting(false)}
+    ${bankSetting(false)}
     ${ousterSetting()}
     <div class="modal-actions"><button class="primary" data-act="close">Done</button></div>`);
   bindOusterSetting(root);
@@ -167,6 +185,8 @@ function render({ monthly = false } = {}) {
   const legTab = document.querySelector('#dash-tabs [data-tab="legislature"]');
   legTab.classList.toggle('alert', !!game.noConfidence);
   if (tab === 'country') renderCountry();
+  if (tab === 'economy') renderEconomy();
+  if (tab === 'budget') renderBudget();
   if (tab === 'policy') renderPolicy(monthly);
   if (tab === 'legislature') renderLegislature();
   hooks.onUpdate?.();
@@ -179,6 +199,7 @@ function renderHud() {
   $('hud-stats').innerHTML = `
     <span class="chip" title="Political capital: spend it on meetings, promises, executive orders and campaigning">⚡ ${Math.floor(g.capital)}</span>
     <span class="chip ${g.approval < 30 ? 'bad' : g.approval >= 55 ? 'good' : ''}" title="Public approval">👍 ${pct(g.approval, 0)}</span>
+    <span class="chip ${g.economy.inflation > 6 ? 'bad' : ''}" title="Inflation · national bank interest rate">📈 ${pct(g.economy.inflation)} · 🏦 ${g.bank.rate.toFixed(2)}%</span>
     <span class="chip" title="Next legislative election">🗳 ${fmtMonth(new Date(Date.UTC(2026, g.nextElection, 1)))}</span>
     ${g.nextLeaderElection !== null ? `<span class="chip ${g.monthsToLeaderElection <= 6 ? 'bad' : ''}" title="Leader election: lose it and the game is over">🏛 You face voters ${fmtMonth(new Date(Date.UTC(2026, g.nextLeaderElection, 1)))}</span>` : ''}
     ${nc}`;
@@ -200,15 +221,106 @@ function renderCountry() {
     ${row('Employed people', compact(e.employed, 2))}
     ${row('GDP', money(e.gdp, 2), delta(e.gdp, st.gdp))}
     ${row('Approval', pct(e.approval, 0), delta(e.approval, 55, { unit: 'pp' }))}
-    <div class="section">Budget</div>
-    ${TAX_KEYS.map((k) => row(`${POLICY[k].label} (${pct(e.policy[k])})`, `${money(inc.byTax[k])}/yr`)).join('')}
-    ${inc.byTax.carbonTax ? row('Carbon tax', `${money(inc.byTax.carbonTax)}/yr`) : ''}
-    ${row('<b>Tax income</b>', `<b>${money(inc.total, 2)}/yr</b>`, delta(inc.total, st.income.total))}
+    <div class="section">Money</div>
+    ${row('Tax income', `${money(inc.total, 2)}/yr`, delta(inc.total, st.income.total))}
     ${row('Government spending', `${money(e.spending, 2)}/yr`)}
     ${row('Budget balance', `<span class="${balance >= 0 ? 'good' : 'bad'}">${money(balance, 2)}/yr</span>`)}
-    ${row('Treasury', `<span class="${e.treasury >= 0 ? 'good' : 'bad'}">${money(e.treasury, 2)}</span>`)}
+    ${row('Government debt', `${money(e.debt, 2)} (${pct(e.debtPct, 0)} of GDP)`)}
+    ${row('Inflation', pct(e.inflation))}
+    ${row('Interest rate', `${game.bank.rate.toFixed(2)}%`)}
+    <div class="muted small">Money is shown in 2026 dollars.</div>
     <div class="section">News</div>
     <div class="news">${game.news.slice(0, 12).map((n) => `<div class="news-item ${n.tone}"><span>${fmtMonth(new Date(Date.UTC(2026, n.month, 1)))}</span> ${esc(n.text)}</div>`).join('')}</div>`;
+}
+
+// ---- Economy tab ----
+const credLabel = (c) => (c > 0.7 ? 'High' : c > 0.45 ? 'Medium' : 'Low');
+
+function renderEconomy() {
+  const g = game;
+  const e = g.economy;
+  const bank = g.bank;
+  const body = $('dash-body');
+  body.dataset.tab = 'economy';
+  const move = bank.lastMove > 0 ? `<span class="bad">▲ ${bank.lastMove.toFixed(2)}</span>` : bank.lastMove < 0 ? `<span class="good">▼ ${(-bank.lastMove).toFixed(2)}</span>` : '';
+  const advice = bank.ruleRate(e.inflation, e.unemployment, e.naturalUnemployment);
+  const gov = bank.governor;
+  const bankControls = g.bankMode === 'independent'
+    ? `${row('Governor', `${esc(gov.name)} · <b>${STANCES[gov.stance].label}</b>`)}
+       ${row('Term ends', fmtMonth(new Date(Date.UTC(2026, gov.termEnds, 1))))}
+       <div class="btns">
+         <button class="secondary" data-lean="-1" ${g.capital >= COSTS.pressure ? '' : 'disabled'}>Push for a cut (${COSTS.pressure}⚡)</button>
+         <button class="secondary" data-lean="1" ${g.capital >= COSTS.pressure ? '' : 'disabled'}>Push for a rise (${COSTS.pressure}⚡)</button>
+       </div>
+       <div class="muted small">A ${STANCES[gov.stance].label.toLowerCase()} governor ${gov.stance === 'dove' ? 'usually listens' : gov.stance === 'hawk' ? 'rarely listens' : 'sometimes listens'}. Every push costs the bank credibility.</div>`
+    : `<div class="rate-set">
+         <input type="range" id="rate-slider" min="0" max="${Math.max(30, Math.ceil(bank.rate + 10))}" step="0.25" value="${bank.rate}" />
+         <span id="rate-val">${bank.rate.toFixed(2)}%</span>
+         <button class="primary" id="rate-apply">Set rate</button>
+       </div>
+       <div class="muted small">The bank's economists recommend about ${advice.toFixed(2)}%.</div>`;
+  body.innerHTML = `
+    <div class="title">Economy</div>
+    <div class="box">
+      <div class="box-title">🏦 National bank · ${BANK_MODES[g.bankMode].label}</div>
+      ${row('Interest rate', `<b>${bank.rate.toFixed(2)}%</b> ${move}`)}
+      ${row('Inflation', `${pct(e.inflation)} <span class="muted">(target ${TARGET_INFLATION}%)</span>`)}
+      ${row('Credibility', credLabel(bank.credibility))}
+      ${bankControls}
+    </div>
+    <div class="section">Indicators</div>
+    ${row('Inflation expected by the public', pct(e.expectedInflation))}
+    ${row('Borrowing costs felt by the economy', pct(e.effectiveRate, 2), ' <span class="muted small" title="Rate changes take about 7 months to fully take effect">ⓘ</span>')}
+    ${row('Unemployment (normal level)', `${pct(e.unemployment)} (${pct(e.naturalUnemployment)})`)}
+    ${row('GDP growth', pct(e.gdpGrowth))}
+    ${row('Government debt', `${pct(e.debtPct, 0)} of GDP`)}
+    ${row('Interest on the debt', `${money(e.interest, 2)}/yr`)}
+    <div class="section">Inflation and interest rate</div>
+    ${lineChart(g.history, [{ key: 'inflation', label: 'Inflation', color: '#ff7b7b' }, { key: 'rate', label: 'Interest rate', color: '#8ecae6' }], { band: [1, 3] })}
+    <div class="section">Unemployment</div>
+    ${lineChart(g.history, [{ key: 'unemployment', label: 'Unemployment', color: '#ffbe0b' }])}
+    <div class="section">GDP growth</div>
+    ${lineChart(g.history.slice(3), [{ key: 'growth', label: 'Growth (yearly)', color: '#7bd88f' }])}
+    <div class="section">Government debt</div>
+    ${lineChart(g.history, [{ key: 'debtPct', label: 'Debt, % of GDP', color: '#c9a7ff' }])}
+    <div class="section">Approval</div>
+    ${lineChart(g.history, [{ key: 'approval', label: 'Approval', color: '#ffd166' }], { min: 0, max: 100 })}`;
+  body.querySelectorAll('[data-lean]').forEach((b) => b.addEventListener('click', () => { g.leanOnBank(+b.dataset.lean); render(); }));
+  const slider = $('rate-slider');
+  if (slider) {
+    slider.addEventListener('input', () => { $('rate-val').textContent = `${(+slider.value).toFixed(2)}%`; });
+    $('rate-apply').addEventListener('click', () => { g.setRate(+slider.value); render(); });
+  }
+}
+
+// ---- Budget tab ----
+function renderBudget() {
+  const g = game;
+  const e = g.economy;
+  const body = $('dash-body');
+  body.dataset.tab = 'budget';
+  const inc = e.income;
+  const year = g.date.getUTCFullYear();
+  const status = g.budgetDebate
+    ? `<div class="box">Your ${year} budget is being debated. The legislature returns it in ${fmtMonth(new Date(Date.UTC(2026, g.budgetDebate.returnAt, 1)))}.</div>`
+    : `<div class="muted small">You propose a new budget every January. Next: January ${year + 1}.</div>`;
+  const healthShort = e.budget.health < e.healthNeed * 0.97;
+  body.innerHTML = `
+    <div class="title">Budget ${year}</div>
+    ${status}
+    <div class="section">Spending</div>
+    ${BUDGET.map((b) => row(b.label, `${pct(e.budget[b.key], 2)} · ${money((e.gdp * e.budget[b.key]) / 100)}/yr`)).join('')}
+    ${row('Interest on the debt', `${money(e.interest)}/yr`)}
+    ${row('<b>Total spending</b>', `<b>${money(e.spending, 2)}/yr</b>`)}
+    ${healthShort ? `<div class="note bad">Healthcare is underfunded for a ${POLICY.healthcare.levels[e.policy.healthcare].toLowerCase()} system (needs about ${pct(e.healthNeed, 2)} of GDP). Voters notice.</div>` : ''}
+    <div class="section">Income</div>
+    ${TAX_KEYS.map((k) => row(`${POLICY[k].label} (${pct(e.policy[k])})`, `${money(inc.byTax[k])}/yr`)).join('')}
+    ${inc.byTax.carbonTax ? row('Carbon tax', `${money(inc.byTax.carbonTax)}/yr`) : ''}
+    ${row('<b>Tax income</b>', `<b>${money(inc.total, 2)}/yr</b>`)}
+    <div class="section">Balance</div>
+    ${row('Budget balance', `<span class="${e.balance >= 0 ? 'good' : 'bad'}">${money(e.balance, 2)}/yr (${pct((e.balance / e.gdp) * 100)} of GDP)</span>`)}
+    ${row('Government debt', `${money(e.debt, 2)} (${pct(e.debtPct, 0)} of GDP)`)}
+    <div class="muted small">Spending is set as a share of GDP. Money is shown in 2026 dollars.</div>`;
 }
 
 // ---- Policy tab ----
@@ -526,6 +638,47 @@ function showPrompt(p) {
       ${hemicycle(game.members)}
       <p class="muted small">${p.seats[game.leaderParty] > 50 ? 'Your party has a majority!' : 'No majority for your party: you\'ll need allies.'} Next election in 2 years.</p>
       <div class="modal-actions"><button class="primary" data-act="ok">Continue</button></div>`;
+  } else if (p.type === 'budget') {
+    showBudgetEditor(done);
+    return;
+  } else if (p.type === 'budgetReturn') {
+    const rows = BUDGET.map((b) => {
+      const changed = Math.abs(p.amended[b.key] - p.proposal[b.key]) >= 0.01;
+      return `<tr class="${changed ? 'changed' : ''}"><td>${b.label}</td><td>${pct(p.proposal[b.key], 2)}</td><td>${changed ? `<b>${pct(p.amended[b.key], 2)}</b>` : pct(p.amended[b.key], 2)}</td></tr>`;
+    }).join('');
+    const total = (bud) => BUDGET_KEYS.reduce((a, k) => a + bud[k], 0);
+    html = `<h2>The legislature returned your budget</h2>
+      <p>${p.changes.length ? `They made ${p.changes.length} change${p.changes.length > 1 ? 's' : ''} and passed it ${p.result.yes}–${p.result.no}.` : `They passed it unchanged, ${p.result.yes}–${p.result.no}.`}</p>
+      <table class="budget-table"><tr><th>% of GDP</th><th>You</th><th>Legislature</th></tr>${rows}
+        <tr class="total"><td>Total programs</td><td>${pct(total(p.proposal), 2)}</td><td>${pct(total(p.amended), 2)}</td></tr></table>
+      <p class="muted small">Sign it, or veto it and keep last year's budget (legislators won't like it).</p>
+      <div class="modal-actions"><button class="danger" data-act="veto">Veto</button><button class="primary" data-act="sign">Sign the budget</button></div>`;
+    wire = (root) => {
+      root.querySelector('[data-act="sign"]').addEventListener('click', () => { game.signBudget(p); done(); });
+      root.querySelector('[data-act="veto"]').addEventListener('click', () => { game.vetoBudget(); done(); });
+    };
+  } else if (p.type === 'nominate') {
+    const n = game.nomination;
+    const options = [...n.candidates];
+    if (n.current && game.month < n.current.termEnds + 2) options.push({ ...n.current, reappoint: true });
+    html = `<h2>Nominate a national bank governor</h2>
+      <p>${esc(n.current.name)}'s term is ending. Choose a nominee; the legislature votes to confirm.</p>
+      <div class="nominees">${options.map((c, i) => {
+        const w = game.governorWhip(c);
+        return `<button class="nominee" data-i="${i}">
+          <span><b>${esc(c.name)}</b>${c.reappoint ? ' (reappoint)' : ''} · ${STANCES[c.stance].label}</span>
+          <span class="muted small">${STANCES[c.stance].blurb}</span>
+          <span class="small">Likely votes: <span class="good">${w.yes + w.leanYes} yes</span> · <span class="bad">${w.no + w.leanNo} no</span></span>
+        </button>`;
+      }).join('')}</div>`;
+    wire = (root) => root.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => {
+      const c = options[+b.dataset.i];
+      game.prompts.shift();
+      openPrompt = null;
+      closeModal();
+      game.nominate({ name: c.name, stance: c.stance });
+      render();
+    }));
   } else if (p.type === 'leaderElection') {
     const opp = PARTY[p.opponent.party];
     html = `<h2 class="${p.won ? 'good' : 'bad'}">${p.won ? 'You were re-elected!' : 'You lost the election'}</h2>
@@ -549,4 +702,73 @@ function showPrompt(p) {
     html = `<h2>${esc(p.title)}</h2><p>${esc(p.text)}</p><div class="modal-actions"><button class="primary" data-act="ok">OK</button></div>`;
   }
   wire(modal(html, { wide: p.type === 'election' }));
+}
+
+// ---------- Budget editor (every January) ----------
+function showBudgetEditor(done) {
+  const g = game;
+  const e = g.economy;
+  const draftBudget = { ...e.budget };
+  const year = g.date.getUTCFullYear();
+  const views = Object.fromEntries(BUDGET.map((b) => [b.key, g.chamberBudget(b.key)]));
+  const ranges = Object.fromEntries(BUDGET.map((b) => {
+    const v = views[b.key];
+    return [b.key, Math.max(g.startBudget[b.key] * 2.5, v.hi * 1.4, e.budget[b.key] * 1.5, 0.5)];
+  }));
+
+  const summary = () => {
+    const programs = BUDGET_KEYS.reduce((a, k) => a + draftBudget[k], 0);
+    const spend = (e.gdp * programs) / 100 + e.interest;
+    const bal = e.income.total - spend;
+    return `
+      ${row('Programs', `${pct(programs, 2)} of GDP · ${money((e.gdp * programs) / 100, 2)}`)}
+      ${row('Interest on the debt', money(e.interest, 2))}
+      ${row('Expected tax income', money(e.income.total, 2))}
+      ${row('<b>Expected balance</b>', `<b class="${bal >= 0 ? 'good' : 'bad'}">${money(bal, 2)} (${pct((bal / e.gdp) * 100)} of GDP)</b>`)}
+      ${row('Debt today', `${pct(e.debtPct, 0)} of GDP`)}`;
+  };
+
+  const root = modal(`
+    <h2>Budget for ${year}</h2>
+    <p class="muted small">Set spending for each area (as % of GDP). The green band shows what the legislature will accept; outside it, they'll amend your numbers when they debate it this month.</p>
+    <div class="budget-editor">
+      ${BUDGET.map((b) => {
+        const v = views[b.key];
+        const max = ranges[b.key];
+        const left = (v.lo / max) * 100;
+        const width = ((v.hi - v.lo) / max) * 100;
+        return `
+          <div class="bud-row">
+            <div class="policy-head"><span title="${esc(b.blurb)}">${b.label}</span><span class="policy-val" id="bv-${b.key}"></span></div>
+            <div class="bud-track">
+              <div class="bud-band" style="left:${left}%;width:${width}%"></div>
+              <div class="bud-mid" style="left:${(v.median / max) * 100}%"></div>
+              <input type="range" data-bkey="${b.key}" min="0" max="${max.toFixed(2)}" step="0.05" value="${draftBudget[b.key]}" />
+            </div>
+            <div class="muted small">${esc(b.blurb)}${b.key === 'health' ? ` Your ${POLICY.healthcare.levels[e.policy.healthcare].toLowerCase()} system needs about ${pct(e.healthNeed, 2)}.` : ''}</div>
+          </div>`;
+      }).join('')}
+    </div>
+    <div class="box" id="bud-summary"></div>
+    <div class="modal-actions">
+      <button class="secondary" data-act="keep">Keep last year's budget</button>
+      <button class="primary" data-act="submit">Send to the legislature</button>
+    </div>`, { wide: true });
+
+  const refresh = () => {
+    for (const b of BUDGET) {
+      const v = views[b.key];
+      const val = draftBudget[b.key];
+      const outside = val < v.lo || val > v.hi;
+      $(`bv-${b.key}`).innerHTML = `${pct(val, 2)} · ${money((e.gdp * val) / 100)}${outside ? ' <span class="bad small">likely amended</span>' : ''}`;
+    }
+    $('bud-summary').innerHTML = summary();
+  };
+  root.querySelectorAll('[data-bkey]').forEach((el) => el.addEventListener('input', () => {
+    draftBudget[el.dataset.bkey] = Math.round(+el.value * 100) / 100;
+    refresh();
+  }));
+  root.querySelector('[data-act="submit"]').addEventListener('click', () => { g.submitBudget(draftBudget); done(); });
+  root.querySelector('[data-act="keep"]').addEventListener('click', () => { g.keepBudget(); done(); });
+  refresh();
 }

@@ -11,6 +11,7 @@ You lead a country, but a 100-seat legislature keeps your power in check.
    or Centre Coalition) and the rules:
    - **Game mode:** *Endless* (govern until the legislature removes you) or *Term* (face the voters every
      4 years; lose and it's game over).
+   - **National bank:** *Independent* (you appoint the governor) or *Government-controlled* (you set rates).
    - **Votes needed to remove you:** a simple majority (51) or a supermajority (67).
 3. **Govern.** Time runs month by month (pause with Space or the buttons at the top right).
    - **Policy tab:** draft changes to taxes (income, corporate, sales/VAT, payroll), government spending and
@@ -27,6 +28,17 @@ You lead a country, but a 100-seat legislature keeps your power in check.
      In the 6 months before an election you can spend political capital campaigning.
    - **If your approval drops below 30%**, the opposition can call a **no-confidence vote**. You get a month
      to win legislators over before it happens.
+   - **Every January you propose a budget:** spending on healthcare, education, welfare and pensions,
+     infrastructure, defence and administration (as a share of GDP). A green band shows what the legislature
+     will accept. They debate it for a month and send it back, amended if your numbers were outside that band.
+     Sign it, or veto it and keep last year's budget.
+   - **Economy tab:** the national bank, inflation and charts (inflation and interest rate, unemployment,
+     growth, debt, approval). Interest-rate changes take about 7 months to fully affect the economy. Higher rates
+     cool inflation but slow growth, raise unemployment and make the government's debt more expensive.
+     With an **independent** bank, the governor (a hawk, centrist or dove) sets rates; every 5 years you nominate
+     a governor and the legislature votes to confirm. You can spend ⚡ to publicly push for a cut or a rise,
+     which costs the bank credibility. With a **government-controlled** bank you set the rate yourself, but the
+     bank has less credibility, so inflation is harder to bring down.
 4. **Political capital (⚡)** is earned every month (faster when you're popular) and spent on meetings,
    promises, executive orders and campaigning.
 
@@ -35,7 +47,9 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 ## Data
 
 Starting figures are real (World Bank World Development Indicators, latest year available, mostly 2025):
-population, GDP, labor force, unemployment and central-government tax revenue as % of GDP.
+population, GDP, labor force, unemployment, inflation (2025 for most countries; capped at 80% at the start
+of a game) and central-government tax revenue as % of GDP, plus IMF general-government debt (% of GDP, 2018,
+the latest actual year in the copy used) and the World Bank inequality (Gini) index for the next step.
 Starting tax rates are *effective* rates calibrated so the model's tax income matches that real tax revenue.
 Where a figure was missing (for example tax revenue for some countries, or places the World Bank doesn't cover,
 like Taiwan), it's filled with the median for its sub-region or a published estimate, and the panel says so.

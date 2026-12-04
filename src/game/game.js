@@ -1,13 +1,14 @@
 // Ties the economy and the legislature together and runs the monthly clock.
 import { Economy } from '../economy.js';
-import { PARTIES, PARTY, POLICY, TAX_KEYS, partyIdeals, policyScale, clampPolicy, formatPolicy } from './policies.js';
+import { PARTIES, PARTY, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, partyIdeals, policyScale, clampPolicy, formatPolicy } from './policies.js';
+import { Bank, STANCES, GOVERNOR_TERM } from './bank.js';
 import { makeNameGenerator } from './names.js';
 import {
   SEATS, createLegislator, billSupport, makeNoise, tally, whipCount,
   allocateSeats, startingPopularity, electionResult, reseat, petPolicy,
 } from './legislature.js';
 
-export const COSTS = { meet: 5, promise: 10, decree: 20, campaign: 15 };
+export const COSTS = { meet: 5, promise: 10, decree: 20, campaign: 15, pressure: 15 };
 export const DECREE_LIMIT = 2; // max tax change by executive order, in points
 export const DEBATE_MONTHS = 2;
 export const ELECTION_EVERY = 24;
@@ -40,10 +41,15 @@ export class Game {
     this.leaderParty = leaderParty;
     this.settings = settings; // { ouster: 'simple' | 'super', mode: 'endless' | 'term' }
     this.mode = settings.mode; // fixed for the whole game
-    this.economy = new Economy(country.stats);
-    this.start = this.economy.start.policy;
-    this.partyIdeals = Object.fromEntries(PARTIES.map((p) => [p.id, partyIdeals(p, this.start)]));
+    this.bankMode = settings.bank; // fixed for the whole game
     this.nameGen = makeNameGenerator(country.stats);
+    const r = rand();
+    const governor = { name: this.nameGen(), stance: r < 0.25 ? 'hawk' : r < 0.75 ? 'centrist' : 'dove', termEnds: 18 + Math.floor(rand() * 24) };
+    this.bank = new Bank(settings.bank, Math.min(country.stats.inflation, 80), governor);
+    this.economy = new Economy(country.stats, this.bank.rate);
+    this.start = this.economy.start.policy;
+    this.startBudget = this.economy.start.budget;
+    this.partyIdeals = Object.fromEntries(PARTIES.map((p) => [p.id, partyIdeals(p, this.start)]));
 
     this.basePopularity = startingPopularity(leaderParty);
     this.popularity = { ...this.basePopularity };
@@ -51,7 +57,7 @@ export class Game {
     this.members = [];
     for (const p of PARTIES) {
       for (let i = 0; i < seats[p.id]; i++) {
-        const m = createLegislator(p.id, this.nameGen, this.start);
+        const m = createLegislator(p.id, this.nameGen, this.start, this.startBudget);
         m.relationship = p.id === leaderParty ? 0.3 + rand() * 0.2 : -0.2 + rand() * 0.3;
         this.members.push(m);
       }
@@ -69,7 +75,12 @@ export class Game {
     this.prompts = []; // things the player must see or decide; the clock pauses while any are open
     this.news = [];
     this.over = false;
+    this.budgetDebate = null; // { proposal, returnAt }
+    this.nomination = null; // governor nomination in progress
+    this.history = [];
+    this.record();
     this.log(`You took office as leader of ${country.name} for the ${PARTY[leaderParty].name}.`);
+    this.prompts.push({ type: 'budget' }); // it's January: set this year's budget
   }
 
   get month() { return this.economy.month; }
@@ -306,7 +317,7 @@ export class Game {
     const before = this.seats;
     const shares = electionResult(this.basePopularity, this.leaderParty, this.approval, this.campaign);
     const seats = allocateSeats(shares);
-    this.members = reseat(this.members, seats, this.nameGen, this.start);
+    this.members = reseat(this.members, seats, this.nameGen, this.start, this.startBudget);
     for (const m of this.members) if (m.relationship === 0 && !m.known) m.relationship = m.party === this.leaderParty ? 0.3 : -0.1 + rand() * 0.2;
     this.popularity = shares;
     this.campaign = 0;
@@ -336,11 +347,135 @@ export class Game {
     }
   }
 
+  // ---------- Charts ----------
+  record() {
+    const e = this.economy;
+    this.history.push({
+      month: this.month, inflation: e.inflation, rate: this.bank.rate, unemployment: e.unemployment,
+      growth: e.gdpGrowth, debtPct: e.debtPct, approval: e.approval,
+    });
+  }
+
+  // ---------- National bank ----------
+  leanOnBank(direction) {
+    if (this.bankMode !== 'independent' || this.capital < COSTS.pressure) return false;
+    this.capital -= COSTS.pressure;
+    this.bank.lean(direction);
+    this.log(`You publicly pressured the national bank to ${direction < 0 ? 'cut' : 'raise'} rates. Markets take note.`);
+    return true;
+  }
+
+  setRate(rate) {
+    if (this.bankMode !== 'government') return;
+    const before = this.bank.rate;
+    this.bank.setRate(rate);
+    if (this.bank.rate !== before) this.log(`You set the interest rate to ${this.bank.rate.toFixed(2)}%.`);
+  }
+
+  governorCandidates() {
+    return ['hawk', 'centrist', 'dove'].map((stance) => ({ name: this.nameGen(), stance }));
+  }
+
+  governorSupport(m, candidate, noise) {
+    const order = ['hawk', 'centrist', 'dove'];
+    const pref = { workers: 'dove', liberty: 'hawk', green: 'dove', national: 'centrist', centre: 'centrist' }[m.party];
+    const dist = Math.abs(order.indexOf(pref) - order.indexOf(candidate.stance));
+    let s = [0.5, -0.15, -0.7][dist] + 0.35 * m.relationship + 0.25 * ((this.approval - 50) / 50);
+    if (m.party === this.leaderParty) s += 0.35;
+    if (m.bribedUntil >= this.month) s += 0.5;
+    return s + (noise?.[m.id] ?? 0);
+  }
+
+  governorWhip(candidate) {
+    const noise = this.nomination?.noise;
+    return whipCount(this.members, (m) => this.governorSupport(m, candidate, noise));
+  }
+
+  nominate(candidate) {
+    const noise = this.nomination?.noise || makeNoise(this.members);
+    const result = tally(this.members, (m) => this.governorSupport(m, candidate, noise));
+    const confirmed = result.yes > SEATS / 2;
+    if (confirmed) {
+      this.bank.governor = { ...candidate, termEnds: this.month + GOVERNOR_TERM };
+      this.nomination = null;
+      this.log(`${candidate.name} (${STANCES[candidate.stance].label.toLowerCase()}) was confirmed as governor of the national bank ${result.yes}–${result.no}.`, 'good');
+    } else {
+      this.bank.governor.termEnds = this.month + 1; // acting governor stays a month; nominate again
+      this.nomination = null;
+      this.log(`The legislature rejected ${candidate.name} as governor ${result.yes}–${result.no}.`, 'bad');
+    }
+    this.prompts.push({ type: 'vote', title: confirmed ? 'Governor confirmed' : 'Nominee rejected', passed: confirmed, result, lines: [`${candidate.name} (${STANCES[candidate.stance].label}) as governor of the national bank`], needed: 51 });
+  }
+
+  // ---------- Annual budget ----------
+  /** Where the legislature stands on one budget area: its middle ground and how far it will bend. */
+  chamberBudget(key) {
+    const ideals = this.members.map((m) => m.budgetIdeals[key]).sort((a, b) => a - b);
+    const median = ideals[Math.floor(ideals.length / 2)];
+    const avgRel = this.members.reduce((a, m) => a + m.relationship, 0) / this.members.length;
+    const give = Math.max(0.5, Math.min(2, 1 + avgRel + (this.approval - 50) / 100));
+    const tolerance = Math.max(0.05, this.startBudget[key] * 0.2 * give);
+    return { median, tolerance, lo: Math.max(0, median - tolerance), hi: median + tolerance };
+  }
+
+  submitBudget(proposal) {
+    this.budgetDebate = { proposal: { ...proposal }, returnAt: this.month + 1 };
+    this.log(`You sent your ${this.date.getUTCFullYear()} budget to the legislature.`);
+  }
+
+  keepBudget() {
+    this.log(`You kept last year's budget for ${this.date.getUTCFullYear()}.`);
+  }
+
+  returnBudget() {
+    const { proposal } = this.budgetDebate;
+    this.budgetDebate = null;
+    const amended = {};
+    const changes = [];
+    for (const b of BUDGET) {
+      const { lo, hi } = this.chamberBudget(b.key);
+      const v = Math.round(Math.min(hi, Math.max(lo, proposal[b.key])) * 100) / 100;
+      amended[b.key] = v;
+      if (Math.abs(v - proposal[b.key]) >= 0.01) changes.push({ key: b.key, label: b.label, from: proposal[b.key], to: v });
+    }
+    const current = this.economy.budget;
+    const dist = (m, bud) => BUDGET_KEYS.reduce((a, k) => a + Math.abs(bud[k] - m.budgetIdeals[k]) / Math.max(0.1, this.startBudget[k]), 0);
+    const result = tally(this.members, (m) => dist(m, current) - dist(m, amended) + 0.3 + 0.4 * m.relationship + (m.party === this.leaderParty ? 0.3 : 0));
+    if (result.yes <= SEATS / 2) {
+      this.log(`The legislature voted down the budget ${result.yes}–${result.no}. Last year's budget continues.`, 'bad');
+      this.prompts.push({ type: 'vote', title: 'Budget rejected', passed: false, result, lines: ["Last year's budget carries on."], needed: 51 });
+      return;
+    }
+    this.log(`The legislature passed the budget ${result.yes}–${result.no}${changes.length ? ` with ${changes.length} change${changes.length > 1 ? 's' : ''}` : ' unchanged'}.`);
+    this.prompts.push({ type: 'budgetReturn', proposal, amended, changes, result });
+  }
+
+  signBudget(prompt) {
+    this.economy.setBudget(prompt.amended);
+    this.log(`You signed the ${this.date.getUTCFullYear()} budget.`, 'good');
+  }
+
+  vetoBudget() {
+    for (const m of this.members) m.relationship = Math.max(-1, m.relationship - 0.05);
+    this.log(`You vetoed the budget. Last year's budget continues.`, 'bad');
+  }
+
   // ---------- Monthly tick ----------
   step() {
     if (this.over) return;
-    this.economy.step();
+    const e = this.economy;
+    this.bank.decide(e.inflation, e.unemployment, e.naturalUnemployment);
+    e.step(this.bank.rate, this.bank.credibility);
+    this.bank.update(e.inflation);
+    this.record();
     const m = this.month;
+
+    if (m % 12 === 0) this.prompts.push({ type: 'budget' });
+    if (this.budgetDebate && m >= this.budgetDebate.returnAt) this.returnBudget();
+    if (this.bankMode === 'independent' && m >= this.bank.governor.termEnds && !this.nomination) {
+      this.nomination = { noise: makeNoise(this.members), candidates: this.governorCandidates(), current: this.bank.governor };
+      this.prompts.push({ type: 'nominate' });
+    }
     this.capital = Math.min(100, this.capital + 1 + Math.max(0, this.approval) / 30);
 
     for (const leg of this.members) {

@@ -1,5 +1,5 @@
 // The legislature: 100 named legislators, how they vote, and elections.
-import { PARTIES, PARTY, POLICIES, partyIdeals, policyScale, clampPolicy } from './policies.js';
+import { PARTIES, PARTY, POLICIES, BUDGET_KEYS, partyIdeals, policyScale, clampPolicy } from './policies.js';
 
 export const SEATS = 100;
 const rand = Math.random;
@@ -7,7 +7,7 @@ const gauss = () => (rand() + rand() + rand() - 1.5) / 1.5; // roughly -1..1, ce
 
 let nextId = 1;
 
-export function createLegislator(partyId, nameGen, start) {
+export function createLegislator(partyId, nameGen, start, startBudget) {
   const party = PARTY[partyId];
   const base = partyIdeals(party, start);
   const ideals = {};
@@ -15,8 +15,12 @@ export function createLegislator(partyId, nameGen, start) {
     // Individual members drift a little from the party line.
     ideals[p.key] = clampPolicy(p.key, base[p.key] + gauss() * 0.6 * policyScale(p.key, start));
   }
+  // How much they'd like to spend on each budget area (% of GDP).
+  const budgetIdeals = {};
+  for (const k of BUDGET_KEYS) budgetIdeals[k] = Math.max(0, startBudget[k] * party.budget[k] * (1 + gauss() * 0.15));
   return {
     id: nextId++,
+    budgetIdeals,
     name: nameGen(),
     party: partyId,
     ideals,
@@ -145,13 +149,13 @@ export function electionResult(basePopularity, leaderParty, approval, campaign) 
 }
 
 /** Replace members to match new seat counts. Incumbents with better ties to voters survive. */
-export function reseat(members, seats, nameGen, start) {
+export function reseat(members, seats, nameGen, start, startBudget) {
   const out = [];
   for (const p of PARTIES) {
     const mine = members.filter((m) => m.party === p.id).sort(() => rand() - 0.5);
     const keep = mine.slice(0, seats[p.id] || 0);
     out.push(...keep);
-    for (let i = keep.length; i < (seats[p.id] || 0); i++) out.push(createLegislator(p.id, nameGen, start));
+    for (let i = keep.length; i < (seats[p.id] || 0); i++) out.push(createLegislator(p.id, nameGen, start, startBudget));
   }
   return out;
 }

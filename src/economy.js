@@ -1,10 +1,11 @@
 // A deliberately simple country economy model.
 //
-// Starting values come from real data (World Bank): population, GDP, labor force,
-// unemployment and central-government tax revenue as % of GDP. Starting tax rates are
-// "effective" rates calibrated so that the model's tax income matches that real figure.
-// From there the simulation is a game, not a forecast.
-import { startingLaws, PUBLIC_PARTY, partyIdeals, policyScale } from './game/policies.js';
+// Starting values come from real data (World Bank / IMF): population, GDP, labor force,
+// unemployment, inflation, government debt and central-government tax revenue as % of GDP.
+// Starting tax rates are "effective" rates calibrated so that the model's tax income matches
+// that real figure. Money is shown in constant 2026 dollars. From there it's a game, not a forecast.
+import { startingLaws, PUBLIC_PARTY, partyIdeals, policyScale, startingBudget, BUDGET_KEYS } from './game/policies.js';
+import { NEUTRAL_REAL_RATE, TARGET_INFLATION } from './game/bank.js';
 
 export const TAXES = [
   // base: share of GDP the tax is levied on.
@@ -16,12 +17,14 @@ export const TAXES = [
 ];
 export const MAX_RATE = 60;
 
-const BASE_GDP_GROWTH = 0.025; // per year, at starting policy
+const PRODUCTIVITY_GROWTH = 0.015; // per year, at starting policy (GDP also grows with the workforce)
+const NORMAL_GDP_GROWTH = 0.025; // what voters consider normal growth
 const BASE_POP_GROWTH = 0.009; // per year
 const START_APPROVAL = 55;
 const CARBON_REVENUE = 0.004; // share of GDP per carbon-tax level
-const HEALTHCARE_COST = 1.5; // % of GDP per healthcare level
-const PENSION_COST = 0.3; // % of GDP per year of earlier retirement
+const RATE_LAG = 7; // months for interest-rate changes to take (most of their) effect
+const DEBT_RATE_LAG = 36; // government debt is refinanced slowly
+const MAX_START_INFLATION = 80;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -65,28 +68,44 @@ export function snapshot(stats) {
     gdp: stats.gdp,
     rates,
     income: taxIncome(stats.gdp, rates),
+    inflation: stats.inflation,
+    debtPct: stats.debtPct,
   };
 }
 
 export class Economy {
-  constructor(stats) {
+  constructor(stats, startRate) {
     const s = snapshot(stats);
     const laws = startingLaws(s.gdp / Math.max(1, s.population));
-    const income = taxIncome(s.gdp, { ...s.rates, ...laws });
-    // Government starts with a balanced budget.
-    const spending = Math.round((income.total / Math.max(1, s.gdp)) * 1000) / 10;
-    this.policy = { ...s.rates, spending, ...laws };
-    this.start = { ...s, policy: { ...this.policy }, income };
+    this.policy = { ...s.rates, ...laws };
+    const income = taxIncome(s.gdp, this.policy);
+
+    this.inflation = clamp(stats.inflation, -2, MAX_START_INFLATION);
+    this.expectedInflation = this.inflation;
+    this.inflationHistory = [this.inflation];
+    this.effectiveRate = startRate; // what the economy "feels" (lagged)
+    this.debtRate = Math.max(0.5, Math.min(startRate, 15) - 0.5); // average rate on the existing debt
+    this.debt = (s.gdp * stats.debtPct) / 100;
+    this.shocks = []; // one-off price shocks: { size, monthsLeft }
+
+    // Start with a modest deficit, as most governments run: about half of what would keep
+    // the debt ratio steady, capped at 3% of GDP.
+    const interestPct = (this.debt * this.debtRate) / 100 / s.gdp * 100;
+    const deficitPct = Math.min(3, (stats.debtPct / 100) * (NORMAL_GDP_GROWTH * 100 + Math.min(this.inflation, 10)) * 0.5);
+    const programPct = Math.max(2, (income.total / s.gdp) * 100 - interestPct + deficitPct);
+    this.budget = startingBudget(programPct);
+
+    this.start = { ...s, policy: { ...this.policy }, budget: { ...this.budget }, income, inflation: this.inflation };
     this.publicIdeals = partyIdeals(PUBLIC_PARTY, this.start.policy);
 
     this.population = s.population;
     this.laborShareBase = s.population ? s.laborForce / s.population : 0.47;
     this.laborForce = s.laborForce;
     this.unemployment = s.unemployment;
+    this.naturalUnemployment = s.unemployment;
     this.productivity = s.employed ? s.gdp / s.employed : 0;
     this.gdp = s.gdp;
-    this.gdpYearAgo = [];
-    this.treasury = 0;
+    this.gdpHistory = [];
     this.approval = START_APPROVAL;
     this.scandal = 0; // approval penalty that fades over time
     this.month = 0; // months since January 2026
@@ -96,68 +115,118 @@ export class Economy {
   get employed() { return this.laborForce * (1 - this.unemployment / 100); }
   get employmentRate() { return 100 - this.unemployment; }
   get income() { return taxIncome(this.gdp, this.policy); }
-  get spendingPct() {
-    const p = this.policy;
-    const st = this.start.policy;
-    return p.spending + HEALTHCARE_COST * (p.healthcare - st.healthcare) + PENSION_COST * (st.retirementAge - p.retirementAge);
+  get programSpending() { return (this.gdp * BUDGET_KEYS.reduce((a, k) => a + this.budget[k], 0)) / 100; }
+  /** Yearly interest on the debt. Savings (negative debt) earn a modest return. */
+  get interest() {
+    const rate = this.debt > 0 ? Math.max(0, this.debtRate) : Math.min(Math.max(0, this.debtRate), 3);
+    return (this.debt * rate) / 100;
   }
-  get spending() { return (this.gdp * this.spendingPct) / 100; }
+  get spending() { return this.programSpending + this.interest; }
+  get balance() { return this.income.total - this.spending; }
+  get debtPct() { return (this.debt / this.gdp) * 100; }
+  get treasury() { return -this.debt; }
+  set treasury(v) { this.debt = -v; }
   get date() { return new Date(Date.UTC(2026, this.month, 1)); }
-  get debtRatio() { return this.treasury < 0 ? -this.treasury / this.gdp : 0; }
+  get gdpGrowth() {
+    const n = this.gdpHistory.length;
+    return n >= 3 ? ((this.gdp / this.gdpHistory[0]) ** (12 / n) - 1) * 100 : NORMAL_GDP_GROWTH * 100;
+  }
+  /** Healthcare spending the current healthcare system needs. */
+  get healthNeed() { return this.start.budget.health * (1 + 0.35 * (this.policy.healthcare - this.start.policy.healthcare)); }
 
-  setPolicy(changes) { Object.assign(this.policy, changes); }
+  setPolicy(changes) {
+    const p = this.policy;
+    // Some changes push prices up for a year.
+    if (changes.sales !== undefined) this.shocks.push({ size: (changes.sales - p.sales) * 0.4, monthsLeft: 12 });
+    if (changes.minimumWage !== undefined) this.shocks.push({ size: (changes.minimumWage - p.minimumWage) * 0.5, monthsLeft: 12 });
+    if (changes.carbonTax !== undefined) this.shocks.push({ size: (changes.carbonTax - p.carbonTax) * 0.3, monthsLeft: 12 });
+    Object.assign(p, changes);
+  }
+  setBudget(budget) { this.budget = { ...budget }; }
   addScandal(points) { this.scandal += points; }
 
-  /** Advance the simulation by one month. */
-  step() {
+  /** Advance the simulation by one month, given the bank's policy rate and credibility. */
+  step(policyRate, credibility) {
     const p = this.policy;
     const st = this.start.policy;
+    const b = this.budget;
+    const sb = this.start.budget;
     const d = {};
     for (const t of TAXES) d[t.key] = p[t.key] - st[t.key];
     const sum = (f) => TAXES.reduce((s, t) => s + f(t) * d[t.key], 0);
     const noise = () => Math.random() - 0.5;
 
-    // Employment drifts toward a level set by taxes and the minimum wage.
-    const u0 = this.start.unemployment;
-    const uTarget = clamp(u0 + sum((t) => t.jobs) + 0.8 * (p.minimumWage - st.minimumWage), 0.5, 45);
+    // ---- Interest rates feed through with a lag ----
+    this.effectiveRate += (policyRate - this.effectiveRate) / RATE_LAG;
+    this.debtRate += (policyRate + 1 - this.debtRate) / DEBT_RATE_LAG;
+    const realGap = this.effectiveRate - this.inflation - NEUTRAL_REAL_RATE; // > 0: tight money
+
+    // ---- Jobs ----
+    // The "natural" level is set by policy; tight or loose money pushes actual unemployment around it.
+    this.naturalUnemployment = clamp(
+      this.start.unemployment + sum((t) => t.jobs) + 0.8 * (p.minimumWage - st.minimumWage)
+        + 0.15 * (b.welfare - sb.welfare) - 0.2 * (b.infrastructure - sb.infrastructure),
+      0.5, 45,
+    );
+    const uTarget = clamp(this.naturalUnemployment + 0.35 * realGap, 0.3, 50);
     this.unemployment = clamp(this.unemployment + (uTarget - this.unemployment) * 0.08 + noise() * 0.06, 0.3, 50);
 
-    // Productivity growth: hurt by taxes and carbon tax, helped by public investment, hurt by heavy debt.
-    let growth = BASE_GDP_GROWTH - sum((t) => t.growth) / 100;
+    // ---- Inflation ----
+    const avg = this.inflationHistory.reduce((a, v) => a + v, 0) / this.inflationHistory.length;
+    this.expectedInflation = credibility * TARGET_INFLATION + (1 - credibility) * avg;
+    const deficitPct = Math.max(0, (-this.balance / this.gdp) * 100);
+    let shock = 0;
+    for (const s of this.shocks) { shock += s.size; s.monthsLeft--; }
+    this.shocks = this.shocks.filter((s) => s.monthsLeft > 0);
+    const inflTarget = this.expectedInflation + 0.5 * (this.naturalUnemployment - this.unemployment) + 0.08 * deficitPct + shock;
+    this.inflation = clamp(this.inflation + (inflTarget - this.inflation) * 0.2 + noise() * 0.08, -5, 200);
+    this.inflationHistory.push(this.inflation);
+    if (this.inflationHistory.length > 12) this.inflationHistory.shift();
+
+    // ---- Growth ----
+    let growth = PRODUCTIVITY_GROWTH - sum((t) => t.growth) / 100;
     growth -= 0.0015 * (p.carbonTax - st.carbonTax);
-    growth += 0.0004 * (p.spending - st.spending);
-    if (this.debtRatio > 0.6) growth -= 0.01;
+    growth += 0.0012 * (b.education - sb.education) + 0.0015 * (b.infrastructure - sb.infrastructure);
+    growth -= 0.002 * Math.max(0, sb.admin * 0.6 - b.admin); // a hollowed-out government works badly
+    growth -= 0.005 * realGap;
+    if (this.debtPct > 120) growth -= 0.005;
+    if (this.inflation > 15) growth -= 0.0005 * (this.inflation - 15);
     this.productivity *= 1 + (growth + noise() * 0.004) / 12;
 
-    // Population: natural growth and immigration, minus emigration when taxes and unemployment rise.
+    // ---- People ----
     const popGrowth = clamp(
-      BASE_POP_GROWTH + 0.003 * (p.immigration - st.immigration) - sum((t) => t.mood) * 0.0003 - (this.unemployment - u0) * 0.0006,
+      BASE_POP_GROWTH + 0.003 * (p.immigration - st.immigration) - sum((t) => t.mood) * 0.0003 - (this.unemployment - this.start.unemployment) * 0.0006,
       -0.05, 0.05,
     );
     this.population *= 1 + popGrowth / 12;
     this.laborForce = this.population * this.laborShareBase * (1 + 0.012 * (p.retirementAge - st.retirementAge));
 
-    this.gdpYearAgo.push(this.gdp);
-    if (this.gdpYearAgo.length > 12) this.gdpYearAgo.shift();
+    this.gdpHistory.push(this.gdp);
+    if (this.gdpHistory.length > 12) this.gdpHistory.shift();
     this.gdp = this.productivity * this.employed;
-    this.treasury += (this.income.total - this.spending) / 12;
 
-    // Approval: taxes, laws compared with what the public wants, jobs, growth, debt and scandals.
+    // ---- Budget: deficits add to debt; inflation erodes its real value ----
+    this.debt -= this.balance / 12;
+    this.debt /= 1 + this.inflation / 100 / 12;
+
+    // ---- Approval ----
     let lawPenalty = 0;
     for (const key of ['minimumWage', 'retirementAge', 'immigration', 'carbonTax', 'healthcare']) {
       const ideal = this.publicIdeals[key];
       lawPenalty += (Math.abs(p[key] - ideal) - Math.abs(st[key] - ideal)) / policyScale(key, st);
     }
-    const n = this.gdpYearAgo.length;
-    const yoy = n ? (this.gdp / this.gdpYearAgo[0]) ** (12 / n) - 1 : BASE_GDP_GROWTH; // annualized
+    const healthGap = Math.max(0, (this.healthNeed - b.health) / Math.max(0.1, this.healthNeed));
+    const inflationPain = 1.0 * Math.max(0, this.inflation - Math.max(3, this.start.inflation)) + 0.15 * Math.max(0, this.inflation - 3) + 1.5 * Math.max(0, -this.inflation);
     const approvalTarget = clamp(
       START_APPROVAL
         - sum((t) => t.mood) * 1.2
-        + 0.4 * (p.spending - st.spending)
+        + 1.2 * (b.welfare - sb.welfare) + 0.6 * (b.education - sb.education) + 0.4 * (b.health - sb.health)
+        - 12 * healthGap
         - 4 * lawPenalty
-        - (this.unemployment - u0) * 2.5
-        + (yoy - BASE_GDP_GROWTH) * 150
-        - Math.min(15, this.debtRatio * 30)
+        - (this.unemployment - this.start.unemployment) * 2.5
+        - Math.min(25, inflationPain)
+        + (this.gdpGrowth / 100 - NORMAL_GDP_GROWTH) * 150
+        - Math.min(15, Math.max(0, this.debtPct - Math.max(60, this.start.debtPct)) * 0.15)
         - this.scandal,
       2, 95,
     );

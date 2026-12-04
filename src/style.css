@@ -152,6 +152,7 @@ button.play:disabled { background: #3a4656; color: #9fb3c8; cursor: default; }
 #dash-tabs { display: flex; border-bottom: 1px solid rgba(255, 255, 255, 0.1); flex-shrink: 0; }
 #dash-tabs button {
   flex: 1; padding: 11px 0;
+  font-size: 12px !important;
   border: 0; background: transparent; color: #9fb3c8;
   font-size: 13px; font-weight: 600; cursor: pointer;
   border-bottom: 2px solid transparent;
@@ -308,3 +309,37 @@ button.link:hover { color: #fff; }
 }
 
 [hidden] { display: none !important; }
+
+.chart { margin: 4px 0 6px; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: #9fb3c8; }
+.chart-legend b { color: #e8eef6; font-weight: 600; }
+.chart-svg { width: 100%; display: block; }
+.chart-svg .grid { stroke: rgba(255, 255, 255, 0.08); }
+.chart-svg .axis { fill: #7d8fa3; font-size: 9px; }
+.chart-empty { padding: 8px 0; }
+.rate-set { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.rate-set input { flex: 1; accent-color: #ffbe0b; }
+.note.bad { color: #ffb3b3; font-style: normal; }
+
+.budget-editor { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 22px; margin: 10px 0; }
+.bud-row { font-size: 13px; }
+.bud-track { position: relative; height: 22px; margin: 4px 0 2px; }
+.bud-band { position: absolute; top: 7px; height: 8px; border-radius: 4px; background: rgba(123, 216, 143, 0.35); }
+.bud-mid { position: absolute; top: 4px; width: 2px; height: 14px; background: #7bd88f; }
+.bud-track input { position: absolute; inset: 0; width: 100%; margin: 0; accent-color: #ffbe0b; background: transparent; }
+.budget-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+.budget-table th { text-align: right; color: #7d8fa3; font-weight: 500; padding: 4px 6px; }
+.budget-table th:first-child { text-align: left; }
+.budget-table td { padding: 4px 6px; text-align: right; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.budget-table td:first-child { text-align: left; }
+.budget-table tr.changed td { background: rgba(255, 190, 11, 0.08); }
+.budget-table tr.total td { font-weight: 600; }
+.nominees { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.nominee {
+  display: flex; flex-direction: column; gap: 3px; text-align: left;
+  padding: 10px 12px; border-radius: 8px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.04); color: #e8eef6;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.nominee:hover { border-color: #ffbe0b; background: rgba(255, 190, 11, 0.08); }
+@media (max-width: 640px) { .budget-editor { grid-template-columns: 1fr; } }
