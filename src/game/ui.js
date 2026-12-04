@@ -8,6 +8,7 @@ import { expandSheet } from '../mobile.js';
 import { SEATS } from './legislature.js';
 import { GROUPS } from './society.js';
 import { FREQUENCY } from './events.js';
+import { SECTORS } from './sectors.js';
 import { compact, money, pct, fmtDate, fmtMonth, delta, row, esc } from '../format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -278,6 +279,9 @@ function renderCountry() {
     <div class="section">Income groups</div>
     ${groupTable(e)}
     <div class="muted small">Yearly income per worker. Take-home is after taxes, plus benefits and pensions. Each group votes, and their approval decides elections.</div>
+    <div class="section">Industries</div>
+    ${sectorTable(e)}
+    <div class="muted small">Share of the economy's output and of jobs, and output growth over the last year. Mood is how each industry feels about your government; happy industries donate.</div>
     <div class="section">Housing</div>
     ${housingRows(e)}
     <div class="section">Money</div>
@@ -290,6 +294,17 @@ function renderCountry() {
     <div class="muted small">Money is shown in 2026 dollars.</div>
     <div class="section">News</div>
     <div class="news">${game.news.slice(0, 12).map((n) => `<div class="news-item ${n.tone}"><span>${fmtMonth(new Date(Date.UTC(2026, n.month, 1)))}</span> ${esc(n.text)}</div>`).join('')}</div>`;
+}
+
+function sectorTable(e) {
+  const sec = e.sectors;
+  const face = (m) => (m > 0.25 ? '😊' : m < -0.25 ? '😠' : '😐');
+  const rows = SECTORS.map((s) => {
+    const gr = sec.growth(s.key, e);
+    return `<tr><td title="${esc(s.note || '')}">${s.icon} ${s.label}</td><td>${pct(sec.share[s.key])}</td><td>${pct(sec.jobs[s.key])}</td>
+      <td class="${gr >= 0 ? 'good' : 'bad'}">${gr >= 0 ? '+' : ''}${gr.toFixed(1)}%</td><td>${face(sec.mood[s.key])}</td></tr>`;
+  }).join('');
+  return `<table class="group-table"><thead><tr><th>Industry</th><th>Output</th><th>Jobs</th><th>Growth</th><th>Mood</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function groupTable(e) {
@@ -376,6 +391,8 @@ function renderEconomy() {
     ${lineChart(g.history, GROUPS.map((gr, i) => ({ key: `inc_${gr.key}`, label: gr.short, color: GROUP_COLORS[i] })), { unit: '' })}
     <div class="section">Home prices and rents (start = 100)</div>
     ${lineChart(g.history, [{ key: 'price', label: 'Home prices', color: '#ff9f6b' }, { key: 'rent', label: 'Rents', color: '#9bd0ff' }], { unit: '' })}
+    <div class="section">Output by industry (start = 100)</div>
+    ${lineChart(g.history, SECTORS.map((s) => ({ key: `sec_${s.key}`, label: s.label, color: s.color })), { unit: '' })}
     <div class="section">Stock market (start = 100)</div>
     ${lineChart(g.history, [{ key: 'stocks', label: 'Stock index', color: '#5ec8c0' }], { unit: '' })}
     <div class="section">Home ownership</div>
@@ -417,6 +434,7 @@ function renderBudget() {
     <div class="section">Spending</div>
     ${BUDGET.map((b) => row(b.label, `${pct(e.budget[b.key], 2)} · ${money((e.gdp * e.budget[b.key]) / 100)}/yr`)).join('')}
     ${e.subsidyCost ? row('First-time buyer subsidy', `${money(e.subsidyCost)}/yr`) : ''}
+    ${e.industryCost ? row('Farm subsidies & industrial policy', `${money(e.industryCost)}/yr`) : ''}
     ${row('Interest on the debt', `${money(e.interest)}/yr`)}
     ${row('<b>Total spending</b>', `<b>${money(e.spending, 2)}/yr</b>`)}
     ${healthShort ? `<div class="note bad">Healthcare is underfunded for a ${POLICY.healthcare.levels[e.policy.healthcare].toLowerCase()} system (needs about ${pct(e.healthNeed, 2)} of GDP). Voters notice.</div>` : ''}
@@ -905,7 +923,7 @@ function showBudgetEditor(done) {
 
   const summary = () => {
     const programs = BUDGET_KEYS.reduce((a, k) => a + draftBudget[k], 0);
-    const spend = (e.gdp * programs) / 100 + e.subsidyCost + e.interest;
+    const spend = (e.gdp * programs) / 100 + e.subsidyCost + e.industryCost + e.interest;
     const bal = e.income.total - spend;
     return `
       ${row('Programs', `${pct(programs, 2)} of GDP · ${money((e.gdp * programs) / 100, 2)}`)}

@@ -394,6 +394,7 @@ export class Game {
         [`appr_${k}`, e.groupApproval[k]],
       ])),
       rating: e.rating, stocks: e.stocks,
+      ...Object.fromEntries(Object.entries(e.sectors.index).map(([k, v]) => [`sec_${k}`, 100 * v * (e.gdp / e.start.gdp)])),
       price: (100 * soc.price) / soc.price0, rent: (100 * soc.rent) / soc.rent0, ownership: soc.ownership,
     });
   }
@@ -753,6 +754,12 @@ export class Game {
     this.lawSnapshot = { ...p };
   }
 
+  /** Change a law outside the legislature (from an event), without it counting as a new change to protest. */
+  setLaw(key, value) {
+    this.economy.setPolicy({ [key]: value });
+    this.lawSnapshot[key] = value;
+  }
+
   revertLaw(law) {
     this.economy.setPolicy({ [law.key]: law.from });
     this.lawSnapshot[law.key] = law.from;
@@ -786,7 +793,8 @@ export class Game {
     // Crashes: rare when calm, likelier as booms overheat.
     if (m >= this.crashCalmUntil && rand() < 0.0015 + 0.02 * e.heat ** 2) {
       let kind = 'stock';
-      if (homes > 1.2 || (e.cycle.credit > 0.4 && rand() < 0.5)) kind = e.cycle.credit > 0.5 && rand() < 0.5 ? 'banking' : 'housing';
+      const bankRisk = [0.7, 0.5, 0.25][this.policy.bankRules ?? 1]; // stricter rules, safer banks
+      if (homes > 1.2 || (e.cycle.credit > 0.4 && rand() < 0.5)) kind = e.cycle.credit > 0.5 && rand() < bankRisk ? 'banking' : 'housing';
       e.crash(kind);
       this.crashCalmUntil = m + 24;
       const key = { stock: 'stockCrash', housing: 'housingBust', banking: 'bankingCrisis' }[kind];
@@ -852,7 +860,7 @@ export class Game {
       this.prompts.push({ type: 'nominate' });
     }
     // Donors: the rich fund leaders they like.
-    this.capital = Math.max(0, Math.min(100, this.capital + 1 + Math.max(0, this.approval) / 30 + (this.economy.groupApproval.rich - 50) / 100));
+    this.capital = Math.max(0, Math.min(100, this.capital + 1 + Math.max(0, this.approval) / 30 + (this.economy.groupApproval.rich - 50) / 100 + 0.8 * this.economy.sectors.businessMood));
 
     for (const leg of this.members) {
       // Bribes can leak.

@@ -5,6 +5,7 @@
 // A choice's `run(g)` applies its effects and returns the outcome text.
 import { PARTIES, PARTY, partyBase } from './policies.js';
 import { money } from '../format.js';
+import { isOilProducer, oilRents } from './sectors.js';
 
 const rand = Math.random;
 const pickOne = (list) => list[Math.floor(rand() * list.length)];
@@ -32,7 +33,7 @@ function stormName(stats) {
   return 'hurricane';
 }
 
-const OIL_EXPORTERS = ['SAU', 'RUS', 'NOR', 'CAN', 'ARE', 'IRQ', 'IRN', 'KWT', 'NGA', 'AGO', 'VEN', 'KAZ', 'QAT', 'DZA', 'LBY', 'OMN', 'AZE', 'BRN', 'GAB', 'COG', 'GNQ', 'TTO', 'ECU', 'USA', 'BHR', 'TKM', 'SSD', 'GUY', 'COL', 'BRA', 'MEX'];
+// Oil producers are countries where oil and gas rents are at least 3% of GDP (World Bank).
 
 // ---------- Small helpers that events use ----------
 export const helpers = {
@@ -56,6 +57,8 @@ export const helpers = {
     const t = Object.values(g.basePopularity).reduce((a, v) => a + v, 0);
     for (const k in g.basePopularity) g.basePopularity[k] /= t;
   },
+  /** Push one sector's growth (% a year) for some months. `real` adds to total output too. */
+  sector(g, key, pts, months, real = false) { g.economy.sectors.addShock(key, pts, months, real); },
   followUp(g, id, months, data = {}) { g.eventState.followUps.push({ id, at: g.month + months, data }); },
 };
 const H = helpers;
@@ -85,6 +88,9 @@ export const EVENTS = {
       const damage = (severity / 100) * g.economy.gdp;
       H.growth(g, -severity * 1.5, 4);
       if (type === 'drought') H.prices(g, severity, 9);
+      const hit = { earthquake: 'construction', storm: 'tourism', flood: 'agriculture', wildfire: 'tourism', drought: 'agriculture', heatwave: 'agriculture' }[type];
+      H.sector(g, hit, -severity * (hit === 'agriculture' ? 10 : 6), 9);
+      if (type === 'earthquake' || type === 'storm' || type === 'flood') H.sector(g, 'construction', severity * 3, 18); // rebuilding
       const rich = g.gdpPerPerson > 20000;
       return {
         ...what,
@@ -132,20 +138,24 @@ export const EVENTS = {
     cooldown: 24,
     weight: () => 0.35,
     make(g) {
-      const exporter = OIL_EXPORTERS.includes(g.country.stats.iso3);
+      const exporter = isOilProducer(g.country.stats);
+      const w = 0.12 * oilRents(g.country.stats); // windfall, % of GDP
       if (exporter) {
+        H.sector(g, 'energy', 8, 12);
         return {
           icon: '🛢️', title: 'Oil prices soar',
           text: 'Global oil prices have jumped. As an oil producer, your country is earning far more than expected.',
           choices: [
-            { label: 'Save the windfall', run: () => { H.spend(g, -1.5); return 'The extra money goes into paying down debt.'; } },
-            { label: 'Spend it on public services', run: () => { H.spend(g, -0.5); H.mood(g, { low: 3, middle: 3, upper: 2, rich: 1 }); return 'Schools and hospitals get a cash injection. Voters like it.'; } },
-            { label: 'Cut taxes for a year', run: () => { H.spend(g, -0.3); H.mood(g, { low: 1, middle: 3, upper: 3, rich: 3 }); H.confidence(g, 0.1); return 'A one-year tax cut puts money in people\'s pockets.'; } },
+            { label: 'Save the windfall', run: () => { H.spend(g, -w); return 'The extra money goes into paying down debt.'; } },
+            { label: 'Spend it on public services', run: () => { H.spend(g, -w / 3); H.mood(g, { low: 3, middle: 3, upper: 2, rich: 1 }); return 'Schools and hospitals get a cash injection. Voters like it.'; } },
+            { label: 'Cut taxes for a year', run: () => { H.spend(g, -w / 5); H.mood(g, { low: 1, middle: 3, upper: 3, rich: 3 }); H.confidence(g, 0.1); return 'A one-year tax cut puts money in people\'s pockets.'; } },
           ],
         };
       }
       H.prices(g, 2.5, 9);
       H.mood(g, { low: -2, middle: -1 });
+      H.sector(g, 'manufacturing', -2, 9);
+      H.sector(g, 'tourism', -2, 9);
       return {
         icon: '⛽', title: 'Oil prices soar',
         text: 'Global oil prices have jumped. Fuel and heating costs are rising fast and people are angry at the pump.',
@@ -161,10 +171,12 @@ export const EVENTS = {
     cooldown: 24,
     weight: () => 0.25,
     make(g) {
-      const exporter = OIL_EXPORTERS.includes(g.country.stats.iso3);
+      const exporter = isOilProducer(g.country.stats);
+      const w = 0.12 * oilRents(g.country.stats); // windfall, % of GDP
       if (exporter) {
-        H.spend(g, 1.2);
-        H.growth(g, -1, 12);
+        H.spend(g, 0.8 * w);
+        H.growth(g, -0.08 * oilRents(g.country.stats), 12);
+        H.sector(g, 'energy', -8, 12);
         return {
           icon: '🛢️', title: 'Oil prices collapse',
           text: 'Global oil prices have crashed. Your oil revenues have fallen sharply and energy companies are cutting jobs.',
@@ -192,6 +204,8 @@ export const EVENTS = {
     make(g) {
       H.confidence(g, -0.4);
       H.growth(g, -0.8, 12);
+      H.sector(g, 'manufacturing', -3, 12);
+      H.sector(g, 'tourism', -3, 12);
       return {
         icon: '🌍', title: 'Global slowdown',
         text: 'The world economy is slowing. Exports are falling and businesses are putting investment on hold.',
@@ -209,6 +223,7 @@ export const EVENTS = {
     make(g) {
       H.confidence(g, 0.25);
       g.economy.stockShock *= 1.15;
+      H.sector(g, 'tech', 6, 18);
       return {
         icon: '🚀', title: 'Tech boom',
         text: 'Your tech sector is booming. Start-ups are raising record sums and share prices are soaring.',
@@ -245,9 +260,122 @@ export const EVENTS = {
         icon: '⛏️', title: 'A major discovery',
         text: `Geologists have found ${what}. Companies are already asking for licences.`,
         choices: [
-          { label: 'Create a national wealth fund', run: () => { H.growth(g, 0.3, 60); H.mood(g, { low: 1, middle: 1 }); return 'Development begins slowly, with profits going into a national fund.'; } },
-          { label: 'Let private companies develop it fast', run: () => { H.growth(g, 0.6, 36); H.mood(g, { rich: 3, upper: 1 }); H.relate(g, ['green'], -0.2); return 'Mining companies move in quickly.'; } },
+          { label: 'Create a national wealth fund', run: () => { H.sector(g, 'energy', 6, 60, true); H.mood(g, { low: 1, middle: 1 }); return 'Development begins slowly, with profits going into a national fund.'; } },
+          { label: 'Let private companies develop it fast', run: () => { H.sector(g, 'energy', 15, 36, true); H.mood(g, { rich: 3, upper: 1 }); H.relate(g, ['green'], -0.2); return 'Mining companies move in quickly.'; } },
           { label: 'Protect the land and leave it', run: () => { H.relate(g, ['green'], 0.25); H.mood(g, { rich: -2 }); return 'The area is protected. Environmental groups cheer.'; } },
+        ],
+      };
+    },
+  },
+
+  // ----- Industries -----
+  farmProtest: {
+    cooldown: 18,
+    weight: (g) => {
+      const sec = g.economy.sectors;
+      if (sec.share.agriculture < 1.5) return 0;
+      return (sec.mood.agriculture < -0.2 ? 0.6 : 0) + (g.policy.farmSubsidy < g.start.farmSubsidy ? 0.5 : 0) + 0.04;
+    },
+    make(g) {
+      const cut = g.policy.farmSubsidy < g.start.farmSubsidy;
+      return {
+        icon: '🚜', title: 'Farmers protest',
+        text: `Farmers have driven their tractors into the capital and are blocking main roads. ${cut ? 'They are furious about cuts to farm subsidies.' : 'They say they can no longer make a living.'}`,
+        choices: [
+          ...(cut ? [{ label: 'Restore the farm subsidies', run: () => { g.setLaw('farmSubsidy', g.start.farmSubsidy); g.capital = Math.max(0, g.capital - 5); return 'Farm subsidies are back. The tractors go home.'; } }] : []),
+          { label: 'Offer a one-off aid package', run: () => { H.spend(g, 0.08); H.sector(g, 'agriculture', 3, 12, true); g.economy.sectors.mood.agriculture += 0.3; return 'Emergency aid goes to struggling farms. The blockades lift.'; } },
+          { label: 'Wait them out', run: () => { H.growth(g, -0.4, 1); g.economy.sectors.mood.agriculture -= 0.2; H.relate(g, ['national'], -0.1); if (rand() < 0.5) { H.scandal(g, 2); return 'The blockades drag on for weeks. Supermarket shelves run thin.'; } return 'After a few days, the farmers go home, still angry.'; } },
+        ],
+      };
+    },
+  },
+  factoryClosure: {
+    cooldown: 18,
+    weight: (g) => {
+      const sec = g.economy.sectors;
+      return sec.share.manufacturing < 4 ? 0 : 0.08 + (sec.mood.manufacturing < -0.2 ? 0.5 : 0) + (g.economy.cycle.x < -0.4 ? 0.3 : 0);
+    },
+    make(g) {
+      const what = pickOne(['a big carmaker', 'a steelmaker', 'a chemicals company', 'an appliance maker', 'a textile company']);
+      const jobs = Math.round(g.economy.employed * g.economy.sectors.jobs.manufacturing / 100 * 0.01 / 1000) * 1000;
+      return {
+        icon: '🏭', title: 'Factories closing',
+        text: `${what[0].toUpperCase()}${what.slice(1)} is closing several factories, putting about ${jobs.toLocaleString('en-US')} jobs at risk. The towns around them depend on the work.`,
+        choices: [
+          { label: 'Offer a rescue package', run: () => { H.spend(g, 0.15); if (rand() < 0.6) { g.economy.sectors.mood.manufacturing += 0.2; H.mood(g, { low: 2, middle: 1 }); H.relate(g, ['workers', 'national'], 0.05); return 'The money keeps the factories open, for now.'; } g.economy.sectors.displaced += 0.1; return 'The company takes the money, and closes two of the factories anyway.'; } },
+          { label: 'Fund retraining for the workers', run: () => { H.spend(g, 0.05); g.economy.sectors.displaced += 0.05; return 'The factories close, but workers get help training for new jobs.'; } },
+          { label: 'Let the market decide', run: () => { g.economy.sectors.displaced += 0.15; H.mood(g, { low: -3, middle: -1 }); H.relate(g, ['workers'], -0.1); return 'The factories close. The towns around them are hit hard.'; } },
+        ],
+      };
+    },
+  },
+  newPlant: {
+    cooldown: 24,
+    weight: (g) => 0.1 + 0.12 * (g.policy.industrialPolicy ?? 0) + (g.economy.cycle.x > 0.3 ? 0.1 : 0),
+    make(g) {
+      const kind = pickOne([
+        { who: 'A foreign carmaker', what: 'a large car factory', key: 'manufacturing' },
+        { who: 'A chipmaker', what: 'a microchip plant', key: 'manufacturing' },
+        { who: 'A battery company', what: 'a battery factory', key: 'manufacturing' },
+        { who: 'A global tech company', what: 'its regional headquarters and a data centre', key: 'tech' },
+      ]);
+      return {
+        icon: '🏗️', title: 'A company wants to invest',
+        text: `${kind.who} is choosing where to build ${kind.what}. Your country is on the shortlist, but they are asking what you can offer.`,
+        choices: [
+          { label: 'Offer generous incentives', run: () => { H.spend(g, 0.15); H.sector(g, kind.key, 4, 24, true); H.mood(g, { middle: 2, low: 1 }); return `They chose your country. Construction of ${kind.what} begins.`; } },
+          { label: 'Offer a modest package', run: () => { if (rand() < 0.5) { H.spend(g, 0.05); H.sector(g, kind.key, 3, 24, true); return 'They chose your country, at a bargain price.'; } return 'They went with a country that offered more.'; } },
+          { label: 'Offer nothing special', run: () => { if (rand() < 0.2) { H.sector(g, kind.key, 3, 24, true); return 'They came anyway: they liked the workers and the location.'; } return 'They built it somewhere else.'; } },
+        ],
+      };
+    },
+  },
+  bankLobby: {
+    cooldown: 24,
+    weight: (g) => (g.policy.bankRules > g.start.bankRules ? 0.6 : 0),
+    make(g) {
+      return {
+        icon: '🏦', title: 'Banks push back',
+        text: 'The biggest banks say your stricter rules are choking lending, and warn they may move staff abroad.',
+        choices: [
+          { label: 'Stand firm', run: () => { g.economy.sectors.mood.finance -= 0.2; H.relate(g, ['workers', 'green'], 0.05); if (rand() < 0.4) { H.sector(g, 'finance', -3, 12, true); return 'Some banks follow through and move jobs abroad.'; } return 'The banks grumble but stay.'; } },
+          { label: 'Go back to standard rules', run: () => { g.setLaw('bankRules', 1); H.relate(g, ['workers', 'green'], -0.1); return 'Bank rules are relaxed. The banks are pleased.'; } },
+          { label: 'Meet with the bank chiefs', run: () => { g.capital = Math.max(0, g.capital - 8); g.economy.sectors.mood.finance += 0.2; return 'Long meetings smooth things over, for now.'; } },
+        ],
+      };
+    },
+  },
+  bankFailure: {
+    cooldown: 36,
+    weight: (g) => (g.policy.bankRules === 0 && g.economy.cycle.credit > 0.2 ? 0.4 : g.economy.cycle.credit > 0.5 ? 0.1 : 0),
+    make(g) {
+      return {
+        icon: '🏦', title: 'A bank collapses',
+        text: 'A mid-sized bank has collapsed after risky loans went bad. Its customers are worried about their savings, and people are asking if other banks are safe.',
+        choices: [
+          { label: 'Guarantee all deposits', run: () => { H.spend(g, 0.3); return 'Savers are protected. Calm returns.'; } },
+          { label: 'Arrange a takeover by a bigger bank', run: () => { g.capital = Math.max(0, g.capital - 8); if (rand() < 0.7) return 'A bigger bank takes it over. Savers are safe.'; H.sector(g, 'finance', -4, 9, true); H.confidence(g, -0.15); return 'No buyer can be found in time. Panic spreads to other banks.'; } },
+          { label: 'Let it fail', run: () => { H.sector(g, 'finance', -5, 9, true); H.confidence(g, -0.2); H.mood(g, { middle: -3, upper: -3 }); return 'The bank fails and savers lose money. Other banks pull back on lending.'; } },
+        ],
+      };
+    },
+  },
+  energyProtest: {
+    cooldown: 24,
+    weight: (g) => {
+      const sec = g.economy.sectors;
+      if (sec.share.energy < 4) return 0;
+      return (g.policy.drilling < g.start.drilling ? 0.6 : 0) + (g.policy.carbonTax > g.start.carbonTax ? 0.3 : 0);
+    },
+    make(g) {
+      const banned = g.policy.drilling < g.start.drilling;
+      return {
+        icon: '⛏️', title: 'Energy workers protest',
+        text: `Oil, gas and mine workers are marching against ${banned ? 'the ban on new projects' : 'the higher carbon tax'}. They say their jobs and towns are being sacrificed.`,
+        choices: [
+          { label: 'Fund new jobs in their regions', run: () => { H.spend(g, 0.2); g.economy.sectors.displaced *= 0.8; H.relate(g, ['green', 'workers'], 0.05); return 'A fund for new industries in energy regions is announced.'; } },
+          ...(banned ? [{ label: 'Allow new projects again', run: () => { g.setLaw('drilling', g.start.drilling); H.relate(g, ['green'], -0.25); return 'New projects can go ahead. Environmental groups are outraged.'; } }] : []),
+          { label: 'Hold firm', run: () => { H.relate(g, ['national', 'liberty'], -0.05); H.relate(g, ['green'], 0.05); g.economy.sectors.mood.energy -= 0.2; return 'You say the change is needed for the future.'; } },
         ],
       };
     },
@@ -427,7 +555,7 @@ export const EVENTS = {
   // ----- Good news -----
   tourism: {
     cooldown: 36,
-    weight: () => 0.15,
+    weight: (g) => 0.05 + 0.015 * g.economy.sectors.share.tourism,
     make(g) {
       H.spend(g, -0.05);
       return {
@@ -435,7 +563,7 @@ export const EVENTS = {
         text: 'Visitors have arrived in record numbers this year. Hotels and restaurants are full.',
         choices: [
           { label: 'Take credit for it', run: () => { if (rand() < 0.6) { H.scandal(g, -2); return 'Voters give you some of the credit.'; } H.scandal(g, 1); return 'Taking credit for the weather goes down badly.'; } },
-          { label: 'Invest in promoting tourism', run: () => { H.spend(g, 0.03); H.growth(g, 0.2, 12); return 'A promotion campaign aims to keep visitors coming.'; } },
+          { label: 'Invest in promoting tourism', run: () => { H.spend(g, 0.03); H.sector(g, 'tourism', 3, 12, true); return 'A promotion campaign aims to keep visitors coming.'; } },
         ],
       };
     },

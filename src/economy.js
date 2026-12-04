@@ -8,6 +8,7 @@ import { startingLaws, PUBLIC_PARTY, partyIdeals, policyScale, startingBudget, B
 import { NEUTRAL_REAL_RATE, TARGET_INFLATION } from './game/bank.js';
 import { Society, GROUPS, GROUP_KEYS } from './game/society.js';
 import { creditRisk, ratingFor, PREMIUM } from './game/credit.js';
+import { Sectors } from './game/sectors.js';
 
 export const TAXES = [
   // base: share of GDP the tax is levied on.
@@ -116,6 +117,7 @@ export class Economy {
     // Income groups and housing. Property tax is part of the real tax take, so the other
     // taxes are calibrated to the rest of it.
     this.society = new Society(stats, this);
+    this.sectors = new Sectors(stats);
     const propertyPct = (this.society.propertyRevenue(this.policy.propertyTax) / s.gdp) * 100;
     const otherPct = Math.max(stats.taxRevenuePct * 0.4, stats.taxRevenuePct - propertyPct);
     Object.assign(this.policy, defaultRates(otherPct));
@@ -128,7 +130,7 @@ export class Economy {
     this.rating = ratingFor(creditRisk({ debtPct: stats.debtPct, deficitPct, inflation: this.inflation, growth: 2.5, gdpPerPerson: s.gdp / Math.max(1, s.population) }));
     this.debtPremium = PREMIUM[this.rating];
     const interestPct = (this.debt * (this.debtRate + this.debtPremium)) / 100 / s.gdp * 100;
-    const programPct = Math.max(2, (income.total / s.gdp) * 100 - interestPct + deficitPct);
+    const programPct = Math.max(2, (income.total / s.gdp) * 100 - interestPct - (this.industryCost / s.gdp) * 100 + deficitPct);
     this.budget = startingBudget(programPct);
 
     this.start = { ...s, rates: { ...this.policy }, policy: { ...this.policy }, budget: { ...this.budget }, income, inflation: this.inflation };
@@ -162,7 +164,13 @@ export class Economy {
     const rate = this.debt > 0 ? Math.max(0, this.debtRate + this.debtPremium) : Math.min(Math.max(0, this.debtRate), 3);
     return (this.debt * rate) / 100;
   }
-  get spending() { return this.programSpending + this.subsidyCost + this.interest; }
+  /** Yearly cost of farm subsidies and industrial policy. */
+  get industryCost() {
+    const p = this.policy;
+    const farmShare = this.sectors ? this.sectors.share.agriculture : 2;
+    return this.gdp * ((p.farmSubsidy || 0) * clamp(0.0012 * farmShare, 0.0003, 0.005) + (p.industrialPolicy || 0) * 0.003);
+  }
+  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.interest; }
   get balance() { return this.income.total - this.spending; }
   get debtPct() { return (this.debt / this.gdp) * 100; }
   get treasury() { return -this.debt; }
@@ -202,7 +210,8 @@ export class Economy {
     const n = (Math.random() + Math.random() + Math.random() - 1.5) * 2;
     c.v += -w * w * c.x - 2 * 0.12 * w * c.v + 0.006 * n - 0.0015 * realGap;
     c.x = clamp(c.x + c.v, -1.5, 1.5);
-    c.credit += 0.02 * c.x - 0.012 * c.credit - 0.002 * realGap;
+    const lending = [1.35, 1, 0.65][this.policy.bankRules ?? 1]; // light rules let credit run
+    c.credit += 0.02 * lending * c.x - 0.012 * c.credit - 0.002 * realGap;
   }
 
   /** A crash: confidence collapses and credit unwinds. */
@@ -213,6 +222,10 @@ export class Economy {
     c.credit *= 0.4;
     if (kind === 'stock' || kind === 'banking') this.stockShock *= 0.65;
     if (kind === 'housing' || kind === 'banking') this.society.price *= 0.78 + Math.random() * 0.07;
+    const s = this.sectors;
+    if (kind === 'stock') { s.jolt('finance', -0.08); s.jolt('tech', -0.08); }
+    if (kind === 'housing') { s.jolt('construction', -0.15); s.addShock('construction', -6, 18); }
+    if (kind === 'banking') { s.jolt('finance', -0.2); s.jolt('construction', -0.15); s.addShock('finance', -5, 24); s.addShock('construction', -6, 18); }
   }
 
   /** Advance the simulation by one month, given the bank's policy rate and credibility. */
@@ -233,15 +246,18 @@ export class Economy {
     // Tightness is judged against the inflation people expect (the real rate borrowers face).
     const realGap = this.effectiveReal - NEUTRAL_REAL_RATE; // > 0: tight money
 
+    // ---- Business cycle and sectors ----
+    this.stepCycle(realGap);
+    const cx = this.cycle.x;
+    const sec = this.sectors.step(this);
+
     // ---- Jobs ----
     // The "natural" level is set by policy; tight or loose money pushes actual unemployment around it.
     this.naturalUnemployment = clamp(
       this.start.unemployment + sum((t) => t.jobs) + 0.8 * (p.minimumWage - st.minimumWage)
         + 0.15 * (b.welfare - sb.welfare) - 0.2 * (b.infrastructure - sb.infrastructure),
       0.5, 45,
-    );
-    this.stepCycle(realGap);
-    const cx = this.cycle.x;
+    ) + 0.6 * sec.displaced; // people who lost jobs in shrinking industries take time to find new ones
     const uTarget = clamp(this.naturalUnemployment + 0.35 * realGap - 1.0 * cx, 0.3, 50);
     this.unemployment = clamp(this.unemployment + (uTarget - this.unemployment) * 0.08 + noise() * 0.06, 0.3, 50);
 
@@ -266,6 +282,7 @@ export class Economy {
     if (this.debtPct > 120) growth -= 0.005;
     for (const g of this.growthShocks) { growth += g.size; g.monthsLeft--; }
     this.growthShocks = this.growthShocks.filter((g) => g.monthsLeft > 0);
+    growth += sec.realGrowth;
     if (this.shutdown) growth -= 0.015; // closed offices, unpaid workers, delayed contracts
     // Very high inflation hurts growth (relative to where the country started, so bringing it down pays off).
     growth -= 0.0005 * (Math.max(15, this.inflation) - Math.max(15, this.start.inflation));

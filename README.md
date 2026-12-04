@@ -74,6 +74,14 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 - **Random events** ask for a decision: earthquakes, storms, floods, wildfires, droughts and heatwaves (only where they really happen, with local names like typhoon or cyclone), harsh flu seasons, oil price swings (which help oil producers and hurt everyone else), strikes, protests over new laws or housing costs, crime waves, minister scandals, defections, rival party leaders, critical media reports (respond with a statement, ignore, attack, or admit it), and some good news too. Choices don't say what they'll do: you find out afterwards, and some come back to haunt you.
 - **Settings:** how often events happen (Calm, Normal, Chaotic), and whether booms and busts are on.
 
+## Industries
+
+- **Eight industries:** farming, energy and mining, manufacturing, construction, banking and finance, tech, tourism, and other services. Each country starts with its real mix of output and jobs (World Bank data: farming, industry and manufacturing shares, oil, gas and mineral rents, tourism receipts, bank lending, tech exports and jobs by sector). Saudi Arabia runs on oil, Greece on tourism, India still employs 4 in 10 people on farms.
+- **Industries move differently.** Construction and banking swing hardest with booms and busts; farming barely notices. Farming slowly shrinks as countries develop, and tech grows. Taxes and laws favour some industries over others.
+- **New policies (Policy tab, Industry):** farm subsidies, industrial policy (grants for factories and tech), bank rules (light rules mean faster lending, more bubbles and riskier banks), and oil, gas & mining projects (which matter a lot in oil countries and little elsewhere). Subsidies cost money.
+- **Jobs and moods.** When an industry shrinks because of policy or a shock, its workers take time to find new jobs, which raises unemployment for a while. Each industry has a mood toward your government; happy industries donate (political capital).
+- **Industry events:** farmers blockading the capital, factories closing, companies shopping for a place to build a plant, banks pushing back against strict rules, a bank collapsing, energy workers protesting. Oil price swings now hit countries by how much oil and gas they actually produce, and disasters hit the industries they would really hurt (droughts hit farms, storms hit tourism).
+
 ## Real parties
 
 The United States, Canada, the United Kingdom, France, Germany and Japan use their real political parties instead
@@ -85,6 +93,8 @@ moved by how each income group feels about you. Every country's seats are alloca
 simplification of real electoral systems. Party data is in `src/game/realParties.js`.
 
 ## Data
+
+Industry shares: `node scripts/build-sectors.mjs <dir>` builds `src/data/sectors.json` from World Bank indicators (see the script for the list and source).
 
 Starting figures are real (World Bank World Development Indicators, latest year available, mostly 2025):
 population, GDP, labor force, unemployment, inflation (2025 for most countries; capped at 80% at the start
