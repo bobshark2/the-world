@@ -309,7 +309,7 @@ function renderEconomy() {
     ${row('Unemployment (normal level)', `${pct(e.unemployment)} (${pct(e.naturalUnemployment)})`)}
     ${row('GDP growth', pct(e.gdpGrowth))}
     ${row('Government debt', `${pct(e.debtPct, 0)} of GDP`)}
-    ${row('Interest on the debt', `${money(e.interest, 2)}/yr`)}
+    ${row('Interest on the debt', `${money(e.interest, 2)}/yr`, ' <span class="muted small" title="In 2026 dollars: the interest paid beyond what inflation wipes off the debt">ⓘ</span>')}
     <div class="section">Inflation and interest rate</div>
     ${lineChart(g.history, [{ key: 'inflation', label: 'Inflation', color: '#ff7b7b' }, { key: 'rate', label: 'Interest rate', color: '#8ecae6' }], { band: [1, 3] })}
     <div class="section">Unemployment</div>
@@ -763,7 +763,7 @@ function showBudgetEditor(done) {
 
   const summary = () => {
     const programs = BUDGET_KEYS.reduce((a, k) => a + draftBudget[k], 0);
-    const spend = (e.gdp * programs) / 100 + e.interest;
+    const spend = (e.gdp * programs) / 100 + e.subsidyCost + e.interest;
     const bal = e.income.total - spend;
     return `
       ${row('Programs', `${pct(programs, 2)} of GDP · ${money((e.gdp * programs) / 100, 2)}`)}

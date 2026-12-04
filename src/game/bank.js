@@ -20,12 +20,13 @@ export const BANK_MODES = {
 };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const MAX_RATE = 200;
 const quarter = (v) => Math.round(v * 4) / 4;
 
 export class Bank {
   constructor(mode, startInflation, governor) {
     this.mode = mode;
-    this.rate = clamp(quarter(NEUTRAL_REAL_RATE + startInflation), 0, 60);
+    this.rate = clamp(quarter(NEUTRAL_REAL_RATE + startInflation), 0, MAX_RATE);
     const base = clamp(0.85 - Math.max(0, startInflation - 3) * 0.02, 0.2, 0.85);
     this.credibility = mode === 'government' ? base * 0.6 : base;
     this.governor = governor; // { name, stance, termEnds }
@@ -37,9 +38,9 @@ export class Bank {
   ruleRate(inflation, unemployment, naturalUnemployment) {
     const s = STANCES[this.governor?.stance || 'centrist'];
     const r = NEUTRAL_REAL_RATE + inflation
-      + s.inflation * Math.min(inflation - TARGET_INFLATION, 6) // don't crush the economy in high inflation
+      + s.inflation * Math.min(inflation - TARGET_INFLATION, 3) // don't crush the economy in high inflation
       - s.jobs * (unemployment - naturalUnemployment);
-    return clamp(r, 0, 60);
+    return clamp(r, 0, MAX_RATE);
   }
 
   /** Monthly decision (independent mode). */
@@ -50,22 +51,29 @@ export class Bank {
       target += this.pressure * STANCES[this.governor.stance].compliance;
       this.pressure = 0;
     }
-    const step = clamp(target - this.rate, -0.5, 0.5);
-    const next = clamp(quarter(this.rate + step), 0, 60);
+    const maxStep = Math.max(0.5, this.rate * 0.05); // bigger moves when rates are very high
+    const step = clamp(target - this.rate, -maxStep, maxStep);
+    const next = clamp(quarter(this.rate + step), 0, MAX_RATE);
     this.lastMove = next - this.rate;
     this.rate = next;
   }
 
   setRate(rate) {
     this.lastMove = rate - this.rate;
-    this.rate = clamp(quarter(rate), 0, 60);
+    this.rate = clamp(quarter(rate), 0, MAX_RATE);
   }
 
-  /** Credibility drifts up slowly while inflation is near target, down when it isn't. */
+  /**
+   * Credibility drifts up while inflation is near target, or clearly falling toward it,
+   * and down when it is high and not improving.
+   */
   update(inflation) {
     const miss = Math.abs(inflation - TARGET_INFLATION);
     const ceiling = this.mode === 'government' ? 0.55 : 0.9;
-    this.credibility = clamp(this.credibility + (miss < 1.5 ? 0.004 : -0.002 * Math.min(miss, 10)), 0.1, ceiling);
+    this.recent = [...(this.recent || []), inflation].slice(-12);
+    const progress = this.recent.length === 12 && this.recent[0] - inflation > Math.max(1, miss * 0.15);
+    const change = miss < 1.5 ? 0.004 : progress ? 0.004 : -0.002 * Math.min(miss, 10);
+    this.credibility = clamp(this.credibility + change, 0.1, ceiling);
   }
 
   lean(direction) {

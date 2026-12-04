@@ -84,8 +84,10 @@ export class Economy {
     this.inflation = clamp(stats.inflation, -2, MAX_START_INFLATION);
     this.expectedInflation = this.inflation;
     this.inflationHistory = [this.inflation];
-    this.effectiveRate = startRate; // what the economy "feels" (lagged)
-    this.debtRate = Math.max(0.5, Math.min(startRate, 15) - 0.5); // average rate on the existing debt
+    this.effectiveReal = startRate - this.inflation; // the real rate the economy "feels" (lagged)
+    // Average real (after-inflation) rate on the existing debt. Everything is in constant dollars, so
+    // the government pays real interest, and only inflation nobody expected erodes the debt.
+    this.debtRate = clamp(startRate - 0.5 - this.inflation, -1, 6);
     this.debt = (s.gdp * stats.debtPct) / 100;
     this.shocks = []; // one-off price shocks: { size, monthsLeft }
 
@@ -113,7 +115,7 @@ export class Economy {
     // Start with a modest deficit, as most governments run: about half of what would keep
     // the debt ratio steady, capped at 3% of GDP.
     const interestPct = (this.debt * this.debtRate) / 100 / s.gdp * 100;
-    const deficitPct = Math.min(3, (stats.debtPct / 100) * (NORMAL_GDP_GROWTH * 100 + Math.min(this.inflation, 10)) * 0.5);
+    const deficitPct = Math.min(3, (stats.debtPct / 100) * 3.5 * 0.6);
     const programPct = Math.max(2, (income.total / s.gdp) * 100 - interestPct + deficitPct);
     this.budget = startingBudget(programPct);
 
@@ -123,6 +125,8 @@ export class Economy {
   }
 
   get rates() { return this.policy; }
+  /** Borrowing costs the economy feels: the lagged real rate plus expected inflation. */
+  get effectiveRate() { return this.effectiveReal + this.expectedInflation; }
   get employed() { return this.laborForce * (1 - this.unemployment / 100); }
   get employmentRate() { return 100 - this.unemployment; }
   get income() {
@@ -179,9 +183,11 @@ export class Economy {
     const noise = () => Math.random() - 0.5;
 
     // ---- Interest rates feed through with a lag ----
-    this.effectiveRate += (policyRate - this.effectiveRate) / RATE_LAG;
-    this.debtRate += (policyRate + 1 - this.debtRate) / DEBT_RATE_LAG;
-    const realGap = this.effectiveRate - this.inflation - NEUTRAL_REAL_RATE; // > 0: tight money
+    if (this.month === 0) this.effectiveReal = policyRate - this.expectedInflation; // start in balance
+    this.effectiveReal += (policyRate - this.expectedInflation - this.effectiveReal) / RATE_LAG;
+    this.debtRate += (clamp(policyRate + 1 - this.expectedInflation, -3, 15) - this.debtRate) / DEBT_RATE_LAG;
+    // Tightness is judged against the inflation people expect (the real rate borrowers face).
+    const realGap = this.effectiveReal - NEUTRAL_REAL_RATE; // > 0: tight money
 
     // ---- Jobs ----
     // The "natural" level is set by policy; tight or loose money pushes actual unemployment around it.
@@ -212,7 +218,8 @@ export class Economy {
     growth -= 0.002 * Math.max(0, sb.admin * 0.6 - b.admin); // a hollowed-out government works badly
     growth -= 0.005 * realGap;
     if (this.debtPct > 120) growth -= 0.005;
-    if (this.inflation > 15) growth -= 0.0005 * (this.inflation - 15);
+    // Very high inflation hurts growth (relative to where the country started, so bringing it down pays off).
+    growth -= 0.0005 * (Math.max(15, this.inflation) - Math.max(15, this.start.inflation));
     this.productivity *= 1 + (growth + noise() * 0.004) / 12;
 
     // ---- People ----
@@ -229,7 +236,7 @@ export class Economy {
 
     // ---- Budget: deficits add to debt; inflation erodes its real value ----
     this.debt -= this.balance / 12;
-    this.debt /= 1 + this.inflation / 100 / 12;
+    this.debt /= 1 + (this.inflation - this.expectedInflation) / 100 / 12;
 
     this.society.step(this);
 
@@ -240,7 +247,10 @@ export class Economy {
       lawPenalty += (Math.abs(p[key] - ideal) - Math.abs(st[key] - ideal)) / policyScale(key, st);
     }
     const healthGap = Math.max(0, (this.healthNeed - b.health) / Math.max(0.1, this.healthNeed));
-    const inflationPain = 1.0 * Math.max(0, this.inflation - Math.max(3, this.start.inflation)) + 0.15 * Math.max(0, this.inflation - 3) + 1.5 * Math.max(0, -this.inflation);
+    // Inflation above where it started hurts a lot; bringing it down from a high start earns some credit.
+    const inflationPain = 1.0 * Math.max(0, this.inflation - Math.max(3, this.start.inflation))
+      + 0.15 * (Math.max(0, this.inflation - 3) - Math.max(0, this.start.inflation - 3))
+      + 1.5 * Math.max(0, -this.inflation);
     // What everyone shares: jobs, prices, growth, services, laws, debt and scandals.
     const common = START_APPROVAL
       + 0.6 * (b.education - sb.education) + 0.4 * (b.health - sb.health)
@@ -251,7 +261,7 @@ export class Economy {
       - Math.min(15, Math.max(0, this.debtPct - Math.max(60, this.start.debtPct)) * 0.15)
       - this.scandal;
     // Each income group adds its own view of its money and homes. Prices hurt the poor most.
-    const pain = Math.min(25, inflationPain);
+    const pain = clamp(inflationPain, -8, 25);
     const painWeight = { low: 1.25, middle: 1, upper: 0.85, rich: 0.6 };
     const fairness = Math.min(15, p.topTax || 0) * 0.12; // most people like taxing the top
     let overall = 0;

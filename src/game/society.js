@@ -76,7 +76,7 @@ export class Society {
     this.pre = { ...this.pre0 };
     this.lag = Object.fromEntries(GROUP_KEYS.map((k) => [k, 1]));
     this.productivity0 = econ.productivity;
-    this.rate0 = econ.effectiveRate;
+    this.rate0 = econ.effectiveReal;
 
     // Housing.
     this.priceToIncome0 = startingPriceToIncome(this.gini);
@@ -145,7 +145,7 @@ export class Society {
       low: (1 + 0.04 * (p.minimumWage - st.minimumWage)) * (1 - 0.015 * du),
       middle: 1 - 0.008 * du,
       upper: 1,
-      rich: 1 + 0.01 * (econ.effectiveRate - this.rate0),
+      rich: 1 + 0.01 * (econ.effectiveReal - this.rate0), // savers gain from higher real rates
     };
     for (const k of GROUP_KEYS) this.pre[k] = this.pre0[k] * prod * adj[k] * this.lag[k];
 
