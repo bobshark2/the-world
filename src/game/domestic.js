@@ -46,7 +46,16 @@ const ROLE = {
   insider: { label: 'Rival in your own party', blurb: 'Wants your job. Their pull makes your own legislators less loyal.' },
 };
 
+// In a dictatorship the rivals sit in the Central Committee.
+const REGIME_ROLE = {
+  challenger: { label: 'Rival in the Politburo', blurb: 'Heads the strongest faction that isn\u2019t yours, and would take your place if the Committee turned on you.' },
+  star: { label: 'Popular reformer', blurb: 'A younger official the public warms to. Dangerous if the streets ever rise.' },
+  insider: { label: 'Rival in your own faction', blurb: 'Wants your job. Their pull makes your own faction less loyal.' },
+};
+
 export const HomeIntelMethods = {
+  /** A rival role's label and description (Committee rivals in a dictatorship). */
+  rivalRole(role) { return (this.regime ? REGIME_ROLE : ROLE)[role]; },
   initHome() {
     const pick3 = [...OUTLETS].sort(() => rand() - 0.5);
     const outlets = ['Newspaper', 'TV', 'Online'].map((kind, i) => {

@@ -18,6 +18,7 @@ import { WarMethods } from './warfare.js';
 import { StaffMethods } from './staff.js';
 import { IntelMethods } from './intel.js';
 import { HomeIntelMethods } from './domestic.js';
+import { RegimeMethods } from './regime.js';
 import { InsurgencyMethods } from './insurgency.js';
 import { ResistanceMethods } from './resistance.js';
 import { billName } from './billNames.js';
@@ -121,9 +122,9 @@ export class Game {
     this.noConfidence = null; // pending motion
     this.lastNoConfidence = -99;
     this.nextInitiative = 4 + Math.floor(rand() * 4);
-    this.nextElection = partySystem.firstElection;
+    this.nextElection = partySystem.firstElection; // null in a dictatorship: no elections
     this.campaign = 0;
-    this.nextLeaderElection = this.mode === 'term' ? FIRST_LEADER_ELECTION : null;
+    this.nextLeaderElection = this.mode === 'term' && !partySystem.regime ? FIRST_LEADER_ELECTION : null;
     this.opponent = null;
     this.prompts = []; // things the player must see or decide; the clock pauses while any are open
     this.news = [];
@@ -151,13 +152,17 @@ export class Game {
     this.initStaff();
     this.initIntel();
     this.initHome();
+    this.initRegime();
     this.history = [];
     this.timeline = []; // laws passed and major events, for the chart markers
     this.forecasts = []; // forecasts made when laws passed, checked a year later
     this.seenWarIds = (this.wars || []).map((w) => w.id); // wars going on at the start aren't news
     this.record();
-    this.log(`You took office as leader of ${country.name} for ${the(PARTY[leaderParty], 'name')}.`);
-    markOther(this, { kind: 'office', icon: '🎖️', title: `Took office as leader of ${country.name} for ${the(PARTY[leaderParty], 'name')}`, imp: 3 });
+    const took = this.regime
+      ? `Took power as ${this.regimeTitle} of ${country.name}, backed by ${the(PARTY[leaderParty], 'name')} of the ${this.regime.ruling}`
+      : `Took office as leader of ${country.name} for ${the(PARTY[leaderParty], 'name')}`;
+    this.log(`You ${took[0].toLowerCase()}${took.slice(1)}.`);
+    markOther(this, { kind: 'office', icon: '🎖️', title: took, imp: 3 });
     this.prompts.push({ type: 'budget' }); // it's January: set this year's budget
   }
 
@@ -171,7 +176,7 @@ export class Game {
     for (const m of this.members) s[m.party]++;
     return s;
   }
-  get monthsToElection() { return this.nextElection - this.month; }
+  get monthsToElection() { return this.nextElection == null ? Infinity : this.nextElection - this.month; }
   get monthsToLeaderElection() { return this.nextLeaderElection === null ? Infinity : this.nextLeaderElection - this.month; }
   get campaignOpen() { return Math.min(this.monthsToElection, this.monthsToLeaderElection) <= 6; }
   get gdpPerPerson() { return this.economy.gdp / Math.max(1, this.economy.population); }
@@ -428,6 +433,7 @@ export class Game {
 
   // ---------- No confidence ----------
   stayScore(m, noise) {
+    if (this.regime) return this.regimeStayScore(m, noise);
     let s = 0.6 * m.relationship + (this.approval - ABYSMAL_APPROVAL) / 20;
     if (m.party === this.leaderParty) s += 1.2;
     if (m.bribedUntil >= this.month) s += 0.7;
@@ -449,6 +455,21 @@ export class Game {
     const { remove, stay, needed } = this.noConfidenceWhip();
     this.noConfidence = null;
     this.lastNoConfidence = this.month;
+    if (this.regime) {
+      if (remove >= needed) {
+        this.over = true;
+        this.log(`The Central Committee stripped you of your posts, ${remove}–${stay}.`, 'bad');
+        markOther(this, { kind: 'election', icon: '⛔', title: `Purged by the Central Committee, ${remove}–${stay}`, imp: 3 });
+        this.prompts.push({ type: 'gameover', reason: `The Central Committee voted ${remove}–${stay} to strip you of all your posts. You are under house arrest, and the papers no longer print your name.` });
+      } else {
+        this.capital = Math.min(100, this.capital + 10);
+        for (const mem of this.members) if (this.stayScore(mem, null) < 0) mem.relationship = Math.max(-1, mem.relationship - 0.1);
+        this.log(`The plot against you failed: ${remove} Committee members moved against you (${needed} needed).`, 'good');
+        markOther(this, { kind: 'election', icon: '🛡️', title: `Survived a plot in the Central Committee (${remove} of ${needed})`, imp: 2 });
+        this.prompts.push({ type: 'info', title: 'The plot failed', text: `${remove} members of the Central Committee moved against you, but ${needed} were needed. You stay in power, and you know who they are.` });
+      }
+      return;
+    }
     if (remove >= needed) {
       this.over = true;
       this.log(`You were removed from office ${remove}–${stay}.`, 'bad');
@@ -1844,8 +1865,10 @@ export class Game {
       this.campaign = campaign;
       if (this.over) return;
     }
-    if (m >= this.nextElection) this.election();
+    if (this.nextElection != null && m >= this.nextElection) this.election();
 
+    // Dictatorships: no votes of confidence; plots in the Central Committee, and the streets.
+    if (this.regime) { this.stepRegime(); return; }
     if (this.noConfidence && m >= this.noConfidence.voteAt) this.resolveNoConfidence();
     else if (!this.noConfidence && this.approval < ABYSMAL_APPROVAL && m - this.lastNoConfidence >= 6) {
       const chance = 0.1 + ((ABYSMAL_APPROVAL - this.approval) / ABYSMAL_APPROVAL) * 0.6;
@@ -1862,5 +1885,6 @@ Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(WarMeth
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(StaffMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(IntelMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(HomeIntelMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(RegimeMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(InsurgencyMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(ResistanceMethods));

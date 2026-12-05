@@ -92,6 +92,26 @@ export const APPROVAL = {
  * Services: approval per % of GDP that welfare, infrastructure and administration differ from 2026
  * (cuts count fully; increases count for `gain` of that).
  */
+/**
+ * Totalitarian and one-party states (regime.js).
+ * purge: the Central Committee turns on you when its average loyalty (−1..1) falls below `loyalty`, or public
+ *   mood below `mood`; checked monthly with `chance`, at most every `every` months. Members weigh their own
+ *   standing with you far more than the public mood (`moodWeight` per point above `mood`).
+ * unrest (0–100): builds while mood is below `below` (`rise` per point a month), less where cameras and police
+ *   are thick (× 1 − `fear` per level of surveillance and police above 'Normal'); fades `fall` a month
+ *   otherwise. Protests break out at `warn`; at 100 an uprising.
+ * crush: chance that ordering the security forces to clear the streets works: base, plus each faction's
+ *   loyalty (0..1 scaled), plus police arms; capped at `max`.
+ * estimate: public mood can't be polled. The shown range is ± `spread`, narrower by `perLevel` per level of
+ *   surveillance, never under `min`; frightened people also flatter the regime (`flattery` × fear, 0..1).
+ */
+export const REGIME = {
+  purge: { loyalty: -0.15, mood: 20, chance: 0.25, every: 6, moodWeight: 100 },
+  unrest: { below: 30, rise: 0.12, fear: 0.12, fall: 3, warn: 60 },
+  crush: { base: 0.3, security: 0.35, army: 0.25, arms: 0.05, max: 0.92 },
+  estimate: { spread: 18, perLevel: 4, min: 4, flattery: 10 },
+};
+
 /** The independent bank's habits. Gaps to its rule smaller than `gradual` points are closed `smooth` a month
  *  (banks move in small steps); calm: no hike while inflation is falling and within this many points of target. */
 export const BANK = { smooth: 0.3, gradual: 1, calm: 2, maxStep: 0.12 }; // maxStep: biggest monthly move, share of the rate (at least 0.5)

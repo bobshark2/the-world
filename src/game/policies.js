@@ -1,4 +1,5 @@
 import { REAL_SYSTEMS } from './realParties.js';
+import { regimeSystem } from './regimes.js';
 // Policies the government controls, and what each party wants.
 
 // Each policy's value is stored in its own units (a level index, a rate, dollars a month...).
@@ -175,11 +176,12 @@ export const ARCHETYPE = Object.fromEntries(GENERIC_PARTIES.map((p) => [p.id, p]
 export const PARTIES = [...GENERIC_PARTIES];
 export const PARTY = { ...ARCHETYPE };
 /** How the current country's legislature works. */
-export const partySystem = { real: false, chamber: 'Legislature', electionEvery: 24, firstElection: 22, threshold: 0 };
+export const partySystem = { real: false, chamber: 'Legislature', electionEvery: 24, firstElection: 22, threshold: 0, regime: null };
 
 /** Use a country's real parties if we have them, otherwise the generic five. */
 export function setPartySystem(iso3) {
-  const sys = REAL_SYSTEMS[iso3];
+  // Totalitarian and one-party states: the ruling party's factions stand in for parties (regimes.js).
+  const sys = REAL_SYSTEMS[iso3] || regimeSystem(iso3);
   PARTIES.length = 0;
   for (const k of Object.keys(PARTY)) delete PARTY[k];
   if (sys) {
@@ -193,7 +195,7 @@ export function setPartySystem(iso3) {
   for (const p of PARTIES) PARTY[p.id] = p;
   Object.assign(partySystem, {
     real: !!sys, chamber: sys?.chamber || 'Legislature', electionEvery: sys?.electionEvery || 24,
-    firstElection: sys?.firstElection ?? 22, threshold: sys?.threshold || 0,
+    firstElection: sys?.regime ? null : (sys?.firstElection ?? 22), threshold: sys?.threshold || 0, regime: sys?.regime || null,
   });
   return sys;
 }

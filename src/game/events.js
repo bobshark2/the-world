@@ -1099,7 +1099,8 @@ const WORLD_EVENTS = {
   },
   coupPlot: {
     cooldown: 60,
-    weight: (g) => (g.military && g.approval < 35 && Object.values(g.military.commands).some((x) => x && x.loyalty <= 3 && x.popularity >= 45) ? 0.5 : 0),
+    // In a dictatorship the generals don't wait for the polls: a disgruntled military faction is enough.
+    weight: (g) => (g.military && (g.approval < 35 || (g.regime && g.factionLoyalty('army') < -0.2)) && Object.values(g.military.commands).some((x) => x && x.loyalty <= 3 && x.popularity >= 45) ? 0.5 : 0),
     make(g) {
       const plotter = Object.values(g.military.commands).filter((x) => x && x.loyalty <= 3 && x.popularity >= 45).sort((x, y) => y.popularity - x.popularity)[0];
       if (!plotter) return null;

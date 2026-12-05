@@ -161,6 +161,8 @@ export function fillDefaults(game) {
   // Since version 5 (no bump needed): IMF programme, last default (rating cap), favours legislators owe.
   // (Newer economy fields are filled in Economy.fillDefaults; Society.expect is created on its first step.)
   game.imfUntil ??= -1;
+  game.unrest ??= 0; // dictatorships: how close the streets are to rising
+  game.unrestWarned ??= false;
   if (game.defaultedAt === undefined) game.defaultedAt = e.defaulted ? game.month : null;
   for (const m of game.members || []) m.credit ??= 0;
   e.fillDefaults?.();

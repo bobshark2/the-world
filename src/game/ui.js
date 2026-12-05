@@ -2,6 +2,7 @@
 import { billName } from './billNames.js';
 import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, SHUTDOWN_ACTIONS, describeChanges, FORECAST_TOL } from './game.js';
 import { RATINGS, RATING_NOTES, PREMIUM } from './credit.js';
+import { REGIME_TYPES } from './regimes.js';
 import { PARTIES, PARTY, POLICIES, POLICY, POLICY_GROUPS, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy, setPartySystem, partySystem, seatOrder } from './policies.js';
 import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
 import { lineChart, setChartContext, bindChartMarkers, clearChartHighlight } from './charts.js';
@@ -15,7 +16,7 @@ import { the, The } from './worldData.js';
 import { WAR_GOALS, COMMIT_LEVELS, COMMANDS, MIL_COSTS, TERRITORY_SIZES } from './warfare.js';
 import { TRAITS, gstat, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS } from './military.js';
 import { FUNDING, FOCUS, OPS, SPY_TRAITS, SPY_COSTS, sstat } from './intel.js';
-import { HOME_OPS, RIVAL_ROLES } from './domestic.js';
+import { HOME_OPS } from './domestic.js';
 import { COIN, COIN_ACTIONS, COIN_COSTS, COIN_ENDS } from './insurgency.js';
 import { AID_LEVELS, RESIST_COSTS } from './resistance.js';
 import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
@@ -72,14 +73,16 @@ export function showSetup(country, onStart) {
   const render = () => {
     const root = modal(`
       <h2>Lead ${esc(country.name)}</h2>
-      <p class="muted">${real
+      <p class="muted">${real?.regime
+        ? `${esc(country.name)} is a ${esc(REGIME_TYPES[real.regime.type].label.toLowerCase())} run by the ${esc(real.regime.ruling)}. There are no elections. Choose the faction of its Central Committee you rise from: you become ${esc(real.regime.title)}, and you rule as long as the Committee, the army and the streets let you.`
+        : real
         ? `Choose the party you lead. These are ${esc(country.name)}'s real parties, with their seats in the ${partySystem.chamber} as of January 2026 (scaled to 100) and recent polling. Lead the governing party, or take on a harder challenge.${partySystem.threshold ? ` Parties need ${partySystem.threshold}% of the vote to win seats.` : ''}`
         : "Choose the party you lead. You'll start as the largest party, but without a majority."}</p>
       <div class="party-cards">
         ${order.map((id) => PARTY[id]).map((p) => `
           <button class="party-card ${party === p.id ? 'active' : ''}" data-party="${p.id}" style="--party:${p.color}">
-            <span class="party-name"><i class="dot" style="background:${p.color}"></i>${esc(p.name)}${p.governing ? ' <span class="badge">In government</span>' : ''}</span>
-            ${real ? `<span class="party-stats">${Math.round((p.seats / totalSeats) * 100)} seats · polling ${Math.round((p.poll / totalPoll) * 100)}%</span>` : ''}
+            <span class="party-name"><i class="dot" style="background:${p.color}"></i>${esc(p.name)}${p.governing ? ` <span class="badge">${real?.regime ? 'In charge' : 'In government'}</span>` : ''}</span>
+            ${real ? `<span class="party-stats">${Math.round((p.seats / totalSeats) * 100)} seats${real.regime ? ' on the Committee' : ` · polling ${Math.round((p.poll / totalPoll) * 100)}%`}</span>` : ''}
             <span class="party-blurb">${esc(p.blurb)}</span>
           </button>`).join('')}
       </div>
@@ -562,14 +565,17 @@ function renderHud() {
   if (!hd.querySelector('.day')) hd.innerHTML = '<span class="day"></span><span class="yr"></span><i class="month-bar"><i></i></i>';
   shownDay = 0;
   showDay();
-  const nc = g.noConfidence ? `<span class="chip bad">⚠ No-confidence vote ${fmtMonth(new Date(Date.UTC(2026, g.noConfidence.voteAt, 1)))}</span>` : '';
+  const nc = g.noConfidence ? `<span class="chip bad">⚠ ${g.regime ? 'Plenum against you' : 'No-confidence vote'} ${fmtMonth(new Date(Date.UTC(2026, g.noConfidence.voteAt, 1)))}</span>` : '';
+  const est = g.regime ? g.moodEstimate : null;
   $('hud-stats').innerHTML = `
     <span class="chip" title="Political capital: spend it on meetings, promises, executive orders and campaigning">⚡ ${Math.floor(g.capital)}</span>
-    <span class="chip ${g.approval < 30 ? 'bad' : g.approval >= 55 ? 'good' : ''}" title="Public approval">👍 ${pct(g.approval, 0)}</span>
+    ${est
+    ? `<span class="chip ${est.mid < 30 ? 'bad' : est.mid >= 55 ? 'good' : ''}" title="Public mood: an estimate from your officials and informants. Nobody can poll a frightened people, so the truth may be lower.">👁 ~${Math.round(est.lo)}–${Math.round(est.hi)}%</span>${g.unrest >= 20 ? `<span class="chip ${g.unrest >= 60 ? 'bad' : ''}" title="Unrest: at 100 the country rises against you">🔥 Unrest ${Math.round(g.unrest)}</span>` : ''}`
+    : `<span class="chip ${g.approval < 30 ? 'bad' : g.approval >= 55 ? 'good' : ''}" title="Public approval">👍 ${pct(g.approval, 0)}</span>`}
     ${g.shutdown ? `<span class="chip bad" title="Government shutdown: no budget has passed">⛔ Shutdown · ${g.shutdownMonths + 1} mo</span>` : ''}
     ${g.economy.rating >= 6 ? `<span class="chip bad" title="Credit rating">💳 ${g.rating}</span>` : ''}
     <span class="chip ${g.economy.inflation > 6 ? 'bad' : ''}" title="Inflation · national bank interest rate">📈 ${pct(g.economy.inflation)} · 🏦 ${g.bank.rate.toFixed(2)}%</span>
-    <span class="chip" title="Next legislative election">🗳 ${fmtMonth(new Date(Date.UTC(2026, g.nextElection, 1)))}</span>
+    ${g.nextElection != null ? `<span class="chip" title="Next legislative election">🗳 ${fmtMonth(new Date(Date.UTC(2026, g.nextElection, 1)))}</span>` : `<span class="chip" title="${esc(g.regimeType.blurb)}">★ ${esc(g.regimeTitle)}</span>`}
     ${g.nextLeaderElection !== null ? `<span class="chip ${g.monthsToLeaderElection <= 6 ? 'bad' : ''}" title="Leader election: lose it and the game is over">🏛 You face voters ${fmtMonth(new Date(Date.UTC(2026, g.nextLeaderElection, 1)))}</span>` : ''}
     ${nc}`;
   // Keep the dashboard just below the top bar, however many lines the chips take (PC layout).
@@ -595,7 +601,7 @@ function renderCountry() {
     ${row('Unemployment', pct(e.unemployment), delta(e.unemployment, st.unemployment, { unit: 'pp', goodWhenUp: false }))}
     ${row('Employed people', compact(e.employed, 2))}
     ${row('GDP', money(e.gdp, 2), delta(e.gdp, st.gdp))}
-    ${row('Approval', pct(e.approval, 0), delta(e.approval, 55, { unit: 'pp' }))}
+    ${game.regime ? row('Public mood (estimate)', `${Math.round(game.moodEstimate.lo)}–${Math.round(game.moodEstimate.hi)}%`) + row('Unrest', `${Math.round(game.unrest)} of 100`) : row('Approval', pct(e.approval, 0), delta(e.approval, 55, { unit: 'pp' }))}
     ${e.old65 !== undefined ? row('Aged 65 and over', pct(e.old65, 1), delta(e.old65, e.old650, { unit: 'pp', goodWhenUp: false })) : ''}
     ${e.compliance !== undefined ? row('Taxes owed that get paid', pct(e.compliance * 100, 0), delta(e.compliance * 100, 85, { unit: 'pp' })) : ''}
     <div class="muted small">An older population needs more health care and pensions and leaves fewer people working; a later retirement age and immigration slow it. Tax inspectors and a well-funded tax office raise what gets paid; scandals and bribes wear it down.</div>
@@ -1757,12 +1763,14 @@ function renderLegislature() {
     const w = g.noConfidenceWhip();
     nc = `<div class="box alert-box"><div class="box-title">⚠ No-confidence vote ${fmtMonth(new Date(Date.UTC(2026, g.noConfidence.voteAt, 1)))}</div>
       <div>Likely to vote you out: <b class="${w.remove >= w.needed ? 'bad' : 'good'}">${w.remove}</b> (needs ${w.needed})</div>
-      <div class="muted small">Win legislators over before the vote.</div></div>`;
+      <div class="muted small">${g.regime ? 'Win Committee members over before the plenum.' : 'Win legislators over before the vote.'}</div></div>`;
   }
 
   body.innerHTML = `
     <div class="title">${partySystem.real ? esc(partySystem.chamber) : 'Legislature'}</div>
-    <div class="muted small">Bills need 51 votes. Removing you needs ${g.ousterVotes}. Next election ${fmtMonth(new Date(Date.UTC(2026, g.nextElection, 1)))} (${g.monthsToElection} months).</div>
+    <div class="muted small">${g.regime
+    ? `${esc(g.regime.ruling)} · ${esc(g.regimeType.label)}. Its factions bargain over every law: bills need 51 votes. There are no elections; removing you takes ${g.ousterVotes} votes at a plenum. Committee loyalty: <b class="${g.eliteLoyalty < -0.15 ? 'bad' : g.eliteLoyalty > 0.2 ? 'good' : ''}">${g.eliteLoyalty >= 0 ? '+' : ''}${Math.round(g.eliteLoyalty * 100)}</b>.`
+    : `Bills need 51 votes. Removing you needs ${g.ousterVotes}. Next election ${fmtMonth(new Date(Date.UTC(2026, g.nextElection, 1)))} (${g.monthsToElection} months).`}</div>
     ${nc}
     ${aideHtml(g)}
     ${hemicycle(g.members)}
@@ -2771,9 +2779,9 @@ function homeIntelHtml(g) {
       <div class="btns"><button class="secondary" data-home-abort="${o.id}">Call it off</button></div></div>`; }).join('') : ''}
     <div class="bloc-head" style="margin-top:8px"><b>Political rivals</b></div>
     ${g.rivals.map((r) => `<div class="bloc rival">
-      <div><b>${esc(r.name)}</b> <span class="muted small">${esc(RIVAL_ROLES[r.role].label)} · ${esc(g.partyName(r.party))}</span> ${dirtLabel(r.dirt)}</div>
+      <div><b>${esc(r.name)}</b> <span class="muted small">${esc(g.rivalRole(r.role).label)} · ${esc(g.partyName(r.party))}</span> ${dirtLabel(r.dirt)}</div>
       <div class="row"><span class="small">Clout</span><span style="flex:1;margin-left:10px"><div class="progress"><i style="width:${r.clout}%"></i></div></span><span class="small" style="margin-left:8px">${Math.round(r.clout)}</span></div>
-      <div class="muted small">${esc(RIVAL_ROLES[r.role].blurb)}</div>
+      <div class="muted small">${esc(g.rivalRole(r.role).blurb)}</div>
       <div class="btns">${btn('digDirt', r.id)}${btn('smear', r.id, r.dirt >= 30 ? 'Leak the dirt' : 'Plant a story')}${btn('kill', r.id)}</div></div>`).join('')}
     ${fallen.length ? `<div class="muted small">${fallen.map((r) => `${esc(r.name)} ${esc(r.fate || 'left politics')}`).join(' · ')}</div>` : ''}
     <div class="bloc-head" style="margin-top:8px"><b>The press</b> <span class="muted small">Its mood moves your approval by ${g.economy.pressMood >= 0 ? '+' : ''}${(g.economy.pressMood || 0).toFixed(1)}</span></div>

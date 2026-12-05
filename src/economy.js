@@ -12,6 +12,7 @@ import { startingLaws, PUBLIC_PARTY, partyIdeals, policyScale, startingBudget, B
 import { programTotal, policyRevenue, policyEffects, stepStocks, stepCrime, hoursOf } from './game/programs.js';
 import { NEUTRAL_REAL_RATE, TARGET_INFLATION } from './game/bank.js';
 import { Society, GROUPS, GROUP_KEYS } from './game/society.js';
+import { regimeOf } from './game/regimes.js';
 import { creditRisk, ratingFor, PREMIUM, debtRoom, debtCapacity, homeYield } from './game/credit.js';
 import { Sectors } from './game/sectors.js';
 import { Currency } from './game/currency.js';
@@ -84,7 +85,8 @@ export class Economy {
   constructor(stats, startRate, currency = null, diplomacy = null) {
     const s = snapshot(stats);
     const laws = startingLaws(s.gdp / Math.max(1, s.population));
-    this.policy = { ...s.rates, ...laws };
+    // Dictatorships start with their own laws: state media, surveillance, a state-run economy, closed borders.
+    this.policy = { ...s.rates, ...laws, ...(regimeOf(stats.iso3)?.laws || {}) };
 
     this.inflation = clamp(stats.inflation, -2, MAX_START_INFLATION);
     this.expectedInflation = this.inflation;

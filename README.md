@@ -317,6 +317,28 @@ You can lead any of them: the governing party, or a small party as a challenge. 
 moved by how each income group feels about you. Every country's seats are allocated proportionally, so it is a
 simplification of real electoral systems. Party data is in `src/game/realParties.js`.
 
+## Dictatorships and one-party states
+
+North Korea, Eritrea and Turkmenistan (totalitarian states) and China, Cuba, Vietnam and Laos (one-party states)
+have no elections. Their ruling party's Central Committee stands in for the legislature, split into factions:
+hardliners, reformers, the military, state security and technocrats. You choose the faction you rise from. Bills
+still need 51 Committee votes, and each faction wants different laws and budgets. These countries start with their
+own harsh laws: a state-run press, cameras everywhere, state ownership and capital controls.
+
+You can't be voted out, but you can fall three ways:
+
+- **A purge.** When the Committee turns against you, or the country is miserable, a faction may call a plenum to
+  strip you of your posts. Members care mostly about their own standing, not the public. Meet, promise or lean on
+  them before the vote.
+- **A coup.** A disloyal military faction makes army plots more likely.
+- **An uprising.** Unrest builds while people are miserable. Cameras and police slow it down but don't stop it. At
+  100 the country rises, and you choose: send in the army (it may refuse), give ground (loosen the press and the
+  cameras, and anger hardliners and the secret police), or flee.
+
+Nobody can poll a frightened people, so you see only an estimate of the public mood. It is a range, and it is
+flattering where fear is high. Regime data is in `src/game/regimes.js` and tunables are in the `REGIME` block of
+`src/game/econConfig.js`.
+
 ## Data
 
 Currencies: `node scripts/build-currency.mjs <dir>` builds `src/data/currency.json` (exchange rates, reserves, imports and exports from the World Bank, currency names from datasets/country-codes).
