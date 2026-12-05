@@ -4,6 +4,7 @@
 // pull out, grant independence (a taken region becomes a new country) or make it a self-governing territory.
 // Mixed into Game, like the military and intelligence methods.
 import { rand } from './rng.js';
+import { markOther } from './timeline.js';
 import { hasTrait, gstat } from './military.js';
 import { partyBase } from './policies.js';
 import { sstat, FUNDING } from './intel.js';
@@ -480,6 +481,7 @@ export const InsurgencyMethods = {
     let msg;
     if (how === 'commonwealth') {
       s.status = 'commonwealth';
+      s.territoryAt = this.month;
       if (!s.autonomy) e.gdp -= (s.gdp || 0) * 0.12; // they keep more of their taxes
       s.autonomy = true;
       s.unrest *= 0.35;
@@ -497,6 +499,7 @@ export const InsurgencyMethods = {
     if (how === 'independence') {
       if (x.kind === 'puppet') {
         const n = d.nations[x.iso];
+        this.markClientEnd(n, 'independence', s);
         n.puppet = null;
         n.base0 = Math.max(0, n.base0 - 40);
         d.refreshBases();
@@ -504,11 +507,11 @@ export const InsurgencyMethods = {
         const leader = d.newLeader(n.iso);
         msg = `${n.name} held free elections and ${leader.title} ${leader.name} took office. Your troops are coming home; ${n.name} parts on decent terms.`;
       } else if (x.kind === 'annex') {
-        this.releaseLand(s);
+        this.releaseLand(s, 'independence');
         const n = this.restoreNation(s, { relation: 25, base0: 10 });
         msg = `${n.name} is independent again. Your troops have come home, and it parts with you on friendly terms.`;
       } else {
-        this.releaseLand(s);
+        this.releaseLand(s, 'independence');
         const n = this.splitRegion(s, name);
         msg = `${n.name} has declared independence with your blessing, a new country on the map. ${n.leader.title} ${n.leader.name} leads it, and it looks to you as a friend.`;
       }
@@ -517,14 +520,15 @@ export const InsurgencyMethods = {
       this.log(msg, 'good');
     } else {
       if (x.kind === 'puppet') {
+        this.markClientEnd(d.nations[x.iso], 'pullout', s);
         this.puppetFalls(x.iso, true);
         msg = `You pulled out of ${x.name}. The government you installed has collapsed.`;
       } else if (x.kind === 'annex') {
-        this.releaseLand(s);
+        this.releaseLand(s, 'pullout');
         const n = this.restoreNation(s, { relation: -40, base0: -20 });
         msg = `You pulled out of ${n.name}. It is independent again, and it hasn't forgiven you.`;
       } else {
-        this.releaseLand(s);
+        this.releaseLand(s, 'pullout');
         this.returnRegion(s, 10);
         msg = `You pulled out of ${x.name}. The region is back under its old government.`;
       }
@@ -592,6 +596,17 @@ export const InsurgencyMethods = {
     });
   },
 
+  /** The timeline: an occupation that put a client government in power has ended. */
+  markClientEnd(n, how, s) {
+    if (!n?.puppet) return;
+    const months = this.month - (n.puppet.since ?? this.month);
+    const what = { independence: `The Occupation of ${n.name} ended: free elections, and your troops came home`, pullout: `You pulled out of ${n.name}: the Occupation is over`, toppled: `The Occupation of ${n.name} ended: insurgents toppled your government there` }[how];
+    const s2 = s || n.puppet;
+    const died = [s2.killed ? `${fmt(s2.killed)} of your soldiers` : '', s2.civilians ? `${fmt(s2.civilians)} civilians` : ''].filter(Boolean);
+    markOther(this, { kind: 'occupation', icon: how === 'independence' ? '🕊️' : '🏳️', title: what, iso: n.iso, end: true, imp: 3, tone: how === 'independence' ? 'good' : 'bad',
+      detail: `After ${months} month${months === 1 ? '' : 's'}.${died.length ? ` ${died.join(' and ')} died there.` : ''}` });
+  },
+
   puppetFalls(iso, quiet = false) {
     const d = this.diplomacy;
     const n = d.nations[iso];
@@ -600,6 +615,7 @@ export const InsurgencyMethods = {
     d.refreshBases();
     if (quiet) n.relation = Math.min(n.relation, 0);
     else d.nudge(n.iso, -50);
+    if (!quiet) this.markClientEnd(n, 'toppled', null);
     const leader = d.newLeader(n.iso);
     if (quiet) return;
     this.prompts.push({ type: 'info', title: `${n.name}: your government has fallen`, text: `Insurgents toppled the government you installed in ${n.name}. ${leader.title} ${leader.name} now leads a hostile regime.` });
@@ -607,8 +623,10 @@ export const InsurgencyMethods = {
   },
 
   /** Hand occupied land back: your population and economy shrink, and the map changes back. */
-  releaseLand(o) {
+  releaseLand(o, how = 'ended') {
     const e = this.economy;
+    o.ended = this.month;
+    o.endHow = how;
     const share = Math.min(0.9, o.pop / Math.max(1, e.population));
     e.cede(share);
     o.lost = true;
@@ -672,7 +690,7 @@ export const InsurgencyMethods = {
 
   /** Occupied land breaks free. An annexed country comes back; a taken region returns to its old country. */
   breakAway(o) {
-    this.releaseLand(o);
+    this.releaseLand(o, 'broke');
     if (o.kind === 'annex' && o.nation) this.restoreNation(o, { relation: -70, base0: -60 });
     else this.returnRegion(o, -20);
     this.fx.push({ type: 'pulse', iso: o.iso, color: '#ff3b3b' });

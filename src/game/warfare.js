@@ -732,6 +732,8 @@ export const WarMethods = {
         const leader = d.newLeader(victim.iso);
         if (w.attacker === 'player') {
           victim.puppet = { since: this.month, unrest: 1 };
+          markOther(this, { kind: 'occupation', icon: '🪖', title: `The Occupation of ${victim.name} began`, iso: victim.iso, imp: 3,
+            detail: `Your forces toppled its government and hold the country while ${leader.title} ${leader.name}, installed by you, takes charge.` });
           victim.base0 = Math.max(victim.base0, 0) + 60;
           victim.sanctioned = false; victim.sanctionsUs = false; victim.deal = true;
           for (const b of d.blocs.filter((x) => x.custom && !x.members.includes(victim.iso))) b.members.push(victim.iso);

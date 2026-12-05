@@ -837,21 +837,21 @@ function nationRows(list, d, withShare = true) {
 }
 
 // ---------- Timeline: your time in office, and the world's wars ----------
-const TL_CATS = [['all', 'All'], ['laws', '📜 Laws'], ['wars', '⚔️ Wars'], ['diplomacy', '🤝 Diplomacy'], ['elections', '🗳️ Politics'], ['events', '⚡ Events']];
+const TL_CATS = [['all', 'All'], ['laws', '📜 Laws'], ['wars', '⚔️ Wars & occupations'], ['diplomacy', '🤝 Diplomacy'], ['elections', '🗳️ Politics'], ['events', '⚡ Events']];
 let tlFilter = 'all';
 const HOW_LAW = { bill: 'Your bill passed the legislature', signed: 'You signed it into law', override: 'Passed over your veto', decree: 'Executive order' };
 /** Everything worth remembering, newest first: { month, cat, icon, title, detail, imp, tone }. */
 function timelineEntries(g) {
   const out = [];
-  const CAT = { bill: 'laws', event: 'events', rating: 'events', diplo: 'diplomacy', election: 'elections', office: 'elections' };
+  const CAT = { bill: 'laws', event: 'events', rating: 'events', diplo: 'diplomacy', election: 'elections', office: 'elections', occupation: 'wars' };
   for (const t of g.timeline || []) {
     if (t.kind === 'event' && (t.id === 'war' || t.imp < 2)) continue; // wars come from the war records below
-    let detail = '';
+    let detail = t.detail || '';
     if (t.kind === 'bill') {
       const ch = Object.entries(t.changes || {});
       detail = `${HOW_LAW[t.how] || 'Became law'}${ch.length ? ': ' : '.'}${ch.slice(0, 4).map(([k, v]) => `${POLICY[k]?.label || k} → ${formatPolicy(k, v)}`).join('; ')}${ch.length > 4 ? `; and ${ch.length - 4} more` : ''}`;
     }
-    const tone = t.good === true || t.kind === 'office' ? 'good' : t.kind === 'rating' ? (t.icon === '🔻' ? 'bad' : 'good') : '';
+    const tone = t.tone ?? (t.good === true || t.kind === 'office' ? 'good' : t.kind === 'rating' ? (t.icon === '🔻' ? 'bad' : 'good') : '');
     out.push({ month: t.month, cat: CAT[t.kind] || 'events', icon: t.icon, title: t.title, detail, imp: t.imp || 1, tone });
   }
   // Saves from before the timeline: start it when the game's record starts.
@@ -874,7 +874,56 @@ function timelineEntries(g) {
         detail: `After ${w.months || 0} month${w.months === 1 ? '' : 's'}. About ${compact(deaths(w))} killed, ${compact(w.killed?.civilians || 0)} of them civilians.`, imp: mine ? 3 : 2, tone: won ? 'good' : lost ? 'bad' : '' });
     }
   }
+  out.push(...occupationEntries(g, first));
   return out.sort((a, b) => b.month - a.month || b.imp - a.imp);
+}
+
+/** Occupations after wars: yours, your client states and other countries'. */
+function occupationEntries(g, first) {
+  const out = [];
+  const after = (from, to, s) => {
+    const n = Math.max(0, to - from);
+    const bits = [];
+    if (s?.killed) bits.push(`${compact(s.killed)} of your soldiers`);
+    if (s?.civilians) bits.push(`${compact(s.civilians)} civilians`);
+    return `After ${n} month${n === 1 ? '' : 's'}.${bits.length ? ` ${bits.join(' and ')} died there.` : ''}`;
+  };
+  const cap = (x) => x[0].toUpperCase() + x.slice(1);
+  // Yours: land you annexed or took.
+  for (const o of g.occupied || []) {
+    const from = o.nation?.name ?? g.diplomacy.nations[o.iso]?.name ?? o.iso;
+    const place = o.kind === 'annex' ? from : o.region ? cap(o.region) : `${from}'s border region`;
+    out.push({ month: Math.max(first, o.since ?? first), cat: 'wars', icon: '🪖', title: `The Occupation of ${place} began`, imp: 3, tone: '',
+      detail: o.kind === 'annex' ? `You annexed ${from}. Your forces hold it against its people.` : `Your forces hold ${o.region ? `${place}, taken from ${from},` : `a border region of ${from}`} with about ${compact(o.pop)} people.` });
+    if (o.territoryAt != null) out.push({ month: o.territoryAt, cat: 'wars', icon: '🏛️', title: `${place} became a self-governing territory`, imp: 2, tone: 'good',
+      detail: `The Occupation of ${place} gave way to self-rule under your flag. ${after(o.since, o.territoryAt, o)}` });
+    if (o.lost && o.ended != null) {
+      const t = { independence: [`The Occupation of ${place} ended: it is independent`, '🕊️', 'good'], pullout: [`You pulled out of ${place}: the Occupation is over`, '🏳️', 'bad'],
+        broke: [`${place} broke free: the Occupation is over`, '🏳️', 'bad'], retaken: [`${from} took back ${place}: the Occupation is over`, '🏳️', 'bad'] }[o.endHow] || [`The Occupation of ${place} ended`, '🏳️', ''];
+      out.push({ month: o.ended, cat: 'wars', icon: t[1], title: t[0], detail: after(o.since, o.ended, o), imp: 3, tone: t[2] });
+    }
+  }
+  // Client states from older saves, with no record of when the occupation began.
+  for (const n of Object.values(g.diplomacy.nations)) {
+    if (!n.puppet || (g.timeline || []).some((t) => t.kind === 'occupation' && t.iso === n.iso && !t.end)) continue;
+    out.push({ month: Math.max(first, n.puppet.since ?? first), cat: 'wars', icon: '🪖', title: `The Occupation of ${n.name} began`, detail: 'Your forces toppled its government and installed one of your choosing.', imp: 3, tone: '' });
+  }
+  // Other countries' occupations.
+  for (const o of g.foreignOcc || []) {
+    const taker = g.diplomacy.nations[o.by]?.name ?? o.by;
+    const yours = o.kind === 'yours';
+    const people = g.occPeople(o).name;
+    const place = yours ? `part of ${g.country.name}` : o.kind === 'annex' ? people : `part of ${people}`;
+    const title = `${taker}'s occupation of ${place}`;
+    out.push({ month: Math.max(first, o.since ?? first), cat: 'wars', icon: '🪖', title: `${cap(title)} began`, imp: yours ? 3 : 2, tone: yours ? 'bad' : '',
+      detail: yours ? `About ${compact(o.pop)} of your people now live under ${taker}'s rule. Resistance: the ${o.movement}.` : `${o.kind === 'annex' ? `${taker} annexed ${people}.` : `${taker} holds land taken from ${people}.`} Resistance: the ${o.movement}.` });
+    if (o.territoryAt != null) out.push({ month: o.territoryAt, cat: 'wars', icon: '🏛️', title: `${cap(title)} became self-rule`, detail: `${taker} made it a self-governing territory.`, imp: yours ? 3 : 1, tone: '' });
+    if (o.over && o.ended != null) {
+      const how = { independence: 'it is independent', driven: `the ${o.movement} drove ${taker} out`, liberated: 'your forces freed it', abandon: `${taker} pulled out`, gone: `${taker} itself was conquered` }[o.over] || 'it is over';
+      out.push({ month: o.ended, cat: 'wars', icon: '🕊️', title: `${cap(title)} ended: ${how}`, detail: `After ${Math.max(0, o.ended - (o.since ?? o.ended))} months.`, imp: yours ? 3 : 2, tone: yours || o.over === 'liberated' ? 'good' : '' });
+    }
+  }
+  return out;
 }
 
 function renderTimeline() {
@@ -904,6 +953,7 @@ function renderTimeline() {
     <div class="tl-sum">
       <span class="chip">📜 ${count('laws')} laws</span>
       <span class="chip">⚔️ ${(g.wars || []).filter((w) => w.playerSide).length} wars of yours · ${(g.wars || []).filter((w) => !w.playerSide).length} elsewhere</span>
+      ${(g.occupied || []).length || (g.foreignOcc || []).length || Object.values(g.diplomacy.nations).some((n) => n.puppet) ? `<span class="chip">🪖 ${(() => { const n = (g.occupied || []).filter((o) => !o.lost).length + Object.values(g.diplomacy.nations).filter((x) => x.puppet).length; return `${n} occupation${n === 1 ? '' : 's'} of yours`; })()} · ${(g.foreignOcc || []).filter((o) => !o.over).length} elsewhere</span>` : ''}
       <span class="chip">🤝 ${count('diplomacy')} diplomatic moves</span>
     </div>
     <div class="tl-filters">${TL_CATS.map(([k, label]) => `<button class="${tlFilter === k ? 'primary' : 'secondary'}" data-tl="${k}">${label} <span class="muted">${count(k)}</span></button>`).join('')}</div>

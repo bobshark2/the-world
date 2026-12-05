@@ -157,8 +157,10 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 
 - **Timeline tab.** Your time in office from the day you took power: laws passed (and how), elections and
   no-confidence votes, trade deals, treaties, sanctions and blocs joined or left, credit rating changes, major
-  events, and every war in the world, with how it ended and how many died. Filter by laws, wars, diplomacy,
-  politics or events.
+  events, and every war in the world, with how it ended and how many died. Post-war occupations are there too:
+  yours (the Occupation of Iraq began when your forces toppled its government; it ended with free elections, after
+  so many months and so many deaths), your client states, and every other country's, with how each one ended. Filter
+  by laws, wars and occupations, diplomacy, politics or events.
 
 ## Economic realism
 

@@ -166,6 +166,7 @@ export const ResistanceMethods = {
     let msg;
     if (how === 'territory') {
       o.status = 'territory';
+      o.territoryAt = this.month;
       o.unrest *= 0.35;
       o.resent = 0.25;
       msg = `${tName} has made ${people}'s occupied land a self-governing territory. Most of the fighting has stopped.`;
@@ -193,6 +194,7 @@ export const ResistanceMethods = {
     const e = this.economy;
     const me = this.country.stats.iso3;
     o.over = how;
+    o.ended = this.month;
     // The map: remove the occupier's mark.
     const type = o.kind === 'annex' ? 'annex' : 'territory';
     const marks = this.mapChanges.filter((c) => c.type === type && c.iso === o.iso && c.by === o.by);
@@ -258,7 +260,7 @@ export const ResistanceMethods = {
     const freed = [];
     if (w.defender === 'player') {
       // They take back what you took from them.
-      for (const x of this.insurgencies().filter((y) => y.kind !== 'puppet' && y.iso === winner)) { this.releaseLand(x.s); if (x.kind === 'annex' && x.s.nation) this.restoreNation(x.s, { relation: -50, base0: -30 }); else this.returnRegion(x.s, -10); freed.push(x); }
+      for (const x of this.insurgencies().filter((y) => y.kind !== 'puppet' && y.iso === winner)) { this.releaseLand(x.s, 'retaken'); if (x.kind === 'annex' && x.s.nation) this.restoreNation(x.s, { relation: -50, base0: -30 }); else this.returnRegion(x.s, -10); freed.push(x); }
       return freed.length ? `${this.sideName(w.attacker)} took back the land you took from it.` : `${this.sideName(w.attacker)} won the war.`;
     }
     for (const o of this.occupationsBy(loser)) {
