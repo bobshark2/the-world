@@ -158,6 +158,11 @@ export function fillDefaults(game) {
       for (const p of missing) if (m.ideals[p.key] === undefined) m.ideals[p.key] = clampPolicy(p.key, base[p.key] ?? 0);
     }
   }
+  // Since version 5 (no bump needed): IMF programme, last default (rating cap), favours legislators owe.
+  // (Newer economy fields are filled in Economy.fillDefaults; Society.expect is created on its first step.)
+  game.imfUntil ??= -1;
+  if (game.defaultedAt === undefined) game.defaultedAt = e.defaulted ? game.month : null;
+  for (const m of game.members || []) m.credit ??= 0;
   e.fillDefaults?.();
   game.world.fillDefaults?.();
   game.bank.fillDefaults?.();

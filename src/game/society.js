@@ -147,6 +147,8 @@ export class Society {
     for (const g of GROUPS) {
       const k = g.key;
       this.lag[k] *= 1 - (surprise / 100 / 12) * INFLATION_HIT[k];
+      // Runaway prices outpace pay rises even when everyone expects them.
+      this.lag[k] *= 1 - SOCIETY.hyperErosion.per * Math.max(0, econ.inflation - Math.max(SOCIETY.hyperErosion.above, econ.start.inflation)) * INFLATION_HIT[k];
       const catchUp = (1 - this.lag[k]) * speed;
       this.lag[k] += catchUp;
       push += g.pop * catchUp * 12 * 100;
@@ -196,13 +198,17 @@ export class Society {
 
     // ---- How each group feels about its money and homes (approval points) ----
     const years = econ.month / 12;
-    const expected = 1.015 ** years; // incomes are expected to grow with productivity
+    // What each group expects to take home, relative to the start (see SOCIETY.expectGrowth and habit).
+    this.expect ??= Object.fromEntries(GROUP_KEYS.map((k) => [k, (1 + SOCIETY.expectGrowth) ** years]));
     const rentBurden = (k) => (this.rent * 12) / this.takeHome(k, econ);
     const p2i = this.priceToIncome / this.priceToIncome0;
     const priceGain = this.price / (this.price0 * incomeRatio);
     for (const k of GROUP_KEYS) {
       const th0 = this.takeHome0[k];
-      let term = clamp(100 * Math.log(this.takeHome(k, econ) / (th0 * expected)), -25, 25);
+      const got = this.takeHome(k, econ) / th0;
+      this.expect[k] *= 1 + SOCIETY.expectGrowth / 12;
+      this.expect[k] += (got - this.expect[k]) / SOCIETY.habit;
+      let term = clamp(100 * Math.log(got / this.expect[k]), -25, 25);
       if (k === 'low') term += clamp(-25 * Math.log(rentBurden('low') / this.rentBurden0.low), -15, 15);
       if (k === 'middle') term += clamp(-12 * Math.log(p2i) - 8 * Math.log(rentBurden('middle') / this.rentBurden0.middle), -15, 15);
       if (k === 'upper') term += clamp(6 * Math.log(priceGain), -8, 8);

@@ -12,12 +12,12 @@ import { startingLaws, PUBLIC_PARTY, partyIdeals, policyScale, startingBudget, B
 import { programTotal, policyRevenue, policyEffects, stepStocks, stepCrime, hoursOf } from './game/programs.js';
 import { NEUTRAL_REAL_RATE, TARGET_INFLATION } from './game/bank.js';
 import { Society, GROUPS, GROUP_KEYS } from './game/society.js';
-import { creditRisk, ratingFor, PREMIUM } from './game/credit.js';
+import { creditRisk, ratingFor, PREMIUM, debtRoom, debtCapacity, homeYield } from './game/credit.js';
 import { Sectors } from './game/sectors.js';
 import { Currency } from './game/currency.js';
 
 import { PROGRAMS } from './game/econConfig.js';
-import { CORE, TAXES, LAW_SHOCKS as LS, STEP as K, APPROVAL as A, CYCLE, INVESTMENT, CRISIS, BALANCE as BAL, AGEING, COMPLIANCE as COMP, LABOUR } from './game/econConfig.js';
+import { CORE, TAXES, LAW_SHOCKS as LS, STEP as K, APPROVAL as A, CYCLE, INVESTMENT, CRISIS, BALANCE as BAL, AGEING, COMPLIANCE as COMP, LABOUR, FISCAL } from './game/econConfig.js';
 
 // base: share of GDP the tax is levied on. jobs/growth/mood: harm per point (see econConfig.js).
 export { TAXES };
@@ -103,6 +103,7 @@ export class Economy {
     this.growthShocks = []; // temporary hits to growth: { size (per year), monthsLeft }
     this.shutdown = null; // { factor (share of program spending still paid), penalty (approval points) }
     this.defaultPenalty = 0; // fades after a default
+    this.defaultMood = 0; // approval lost to a default (savings, pensions, jobs), fades over years
 
     this.population = s.population;
     this.laborShareBase = s.population ? s.laborForce / s.population : 0.47;
@@ -142,9 +143,12 @@ export class Economy {
     this.compliance = COMP.start; // share of taxes owed that get paid
     this.world = null; // the rest of the world (rates, commodity prices), set by the game
     this.commodityFx = null; // this month's effects of world prices
-    this.creditStain = 0; // risk points lenders add after a default or printing spree; fades over years
+    // Risk points lenders add after a default or printing spree; fades over years. Serial defaulters start stained.
+    this.creditStain = BAL.defaultHistory[stats.iso3] ?? 0;
     this.defaulted = false; // cut off from lending: deficits are paid for by printing
     this.hoursFx = 1; // output lost (or gained) to a shorter working week
+    this.demandFx = 1; // output moved by changes in government spending (short-run fiscal multiplier)
+    this.fiscalRef = null; // program spending (% of GDP) the economy has got used to; set on the first step
     const propertyPct = (this.society.propertyRevenue(this.policy.propertyTax) / s.gdp) * 100
       + (diplomacy ? (diplomacy.tariffRevenue(this) / s.gdp) * 100 : 0);
     const otherPct = Math.max(stats.taxRevenuePct * 0.4, stats.taxRevenuePct - propertyPct);
@@ -155,9 +159,9 @@ export class Economy {
     // the debt ratio steady, capped at 3% of GDP.
     const deficitPct = Math.min(3, (stats.debtPct / 100) * 3.5 * 0.6);
     // The starting credit rating sets the extra interest lenders charge.
-    this.rating = ratingFor(creditRisk({ debtPct: stats.debtPct, deficitPct, inflation: this.inflation, growth: 2.5, gdpPerPerson: s.gdp / Math.max(1, s.population) }));
+    this.rating = ratingFor(creditRisk({ debtPct: stats.debtPct, deficitPct, inflation: this.inflation, growth: 2.5, gdpPerPerson: s.gdp / Math.max(1, s.population), room: debtRoom(stats.iso3), defaultPenalty: this.creditStain }));
     this.debtPremium = PREMIUM[this.rating];
-    const interestPct = (this.debt * (this.debtRate + this.debtPremium)) / 100 / s.gdp * 100;
+    const interestPct = (this.debt * Math.max(0, this.debtRate + this.debtPremium - homeYield(stats.iso3))) / 100 / s.gdp * 100;
     const programPct = Math.max(2, ((income.total - this.blocDues) / s.gdp) * 100 - interestPct - (this.industryCost / s.gdp) * 100 - 0.08 + deficitPct);
     this.budget = startingBudget(programPct, MILITARY[stats.iso3]?.spend);
 
@@ -190,6 +194,9 @@ export class Economy {
     this.policyStocks.invest ??= 0;
     this.creditStain ??= 0;
     this.defaulted ??= false;
+    this.defaultMood ??= 0;
+    this.demandFx ??= 1;
+    this.fiscalRef ??= null;
   }
 
   get rates() { return this.policy; }
@@ -241,11 +248,14 @@ export class Economy {
     const full = (this.gdp * BUDGET_KEYS.reduce((a, k) => a + this.budget[k], 0)) / 100;
     return full * (this.shutdown ? this.shutdown.factor : 1);
   }
+  /** Extra debt this country can carry because its own savers hold it (see credit.debtRoom). */
+  get debtRoom() { return debtRoom(this.currency?.iso); }
+
   /** Yearly interest on the debt. Savings (negative debt) earn a modest return. */
   get interest() {
     // In default the old debt is frozen while it's restructured: no default premium on it.
     const premium = this.defaulted ? 0 : this.debtPremium;
-    const rate = this.debt > 0 ? Math.max(0, this.debtRate + premium) : Math.min(Math.max(0, this.debtRate), 3);
+    const rate = this.debt > 0 ? Math.max(0, this.debtRate + premium - homeYield(this.currency?.iso)) : Math.min(Math.max(0, this.debtRate), 3);
     return (this.debt * rate) / 100;
   }
   /** Yearly cost of farm subsidies and industrial policy. */
@@ -309,7 +319,7 @@ export class Economy {
     if (this.society) this.society.homes += (population / Math.max(1, this.population - population)) * this.society.homes;
     this.laborForce = this.population * this.laborShareBase;
     this.gdp = before + gdp * (1 - damage);
-    this.productivity = this.gdp / Math.max(1, this.employed * (this.hoursFx || 1));
+    this.productivity = this.gdp / Math.max(1, this.employed * (this.hoursFx || 1) * (this.demandFx || 1));
     this.gdpHistory = this.gdpHistory.map((v) => v * (this.gdp / before)); // growth isn't counted as a boom
   }
   /** Lose a share of the country (land taken by an enemy). */
@@ -384,13 +394,24 @@ export class Economy {
     this.shortShare += (this.shortTarget - this.shortShare) / BAL.shortShift;
     this.debtRate = this.shortShare * this.shortRate + (1 - this.shortShare) * this.longRate;
     // Tightness is judged against the inflation people expect (the real rate borrowers face).
-    const realGap = this.effectiveReal - NEUTRAL_REAL_RATE; // > 0: tight money
+    // Capped: deeply negative real rates in a hyperinflation are not a stimulus (see STEP.realGapClamp).
+    const realGap = clamp(this.effectiveReal - NEUTRAL_REAL_RATE, ...K.realGapClamp); // > 0: tight money
 
     // ---- Business cycle and sectors ----
     this.stepCycle(realGap);
     const cx = this.cycle.x;
     const fx = this.currency.effects();
     const sec = this.sectors.step(this, fx);
+
+    // ---- Fiscal multiplier: spending changes move demand for a few years ----
+    const progPct = BUDGET_KEYS.reduce((a, k) => a + b[k], 0) * (this.shutdown ? this.shutdown.factor : 1);
+    if (this.fiscalRef == null) this.fiscalRef = progPct;
+    const fiscalMult = FISCAL.base + FISCAL.slack * clamp((this.unemployment - this.naturalUnemployment) / 3, 0, 1)
+      + (policyRate <= FISCAL.zlbRate ? FISCAL.zlb : 0);
+    const demandGap = fiscalMult * (progPct - this.fiscalRef); // % of output
+    this.fiscalRef += (progPct - this.fiscalRef) / FISCAL.fade;
+    this.demandFx += (1 + demandGap / 100 - this.demandFx) * FISCAL.speed;
+    if (this.demandFx < 1) this.productivity *= 1 - FISCAL.scar * (1 - this.demandFx) / 12; // some of it lasts
 
     // ---- Jobs ----
     // The "natural" level is set by policy; tight or loose money pushes actual unemployment around it.
@@ -399,7 +420,10 @@ export class Economy {
         + K.welfareJobs * (b.welfare - sb.welfare) + K.infraJobs * (b.infrastructure - sb.infrastructure) + fx2.unemployment,
       0.5, 45,
     ) + K.displacedJobs * sec.displaced; // people who lost jobs in shrinking industries take time to find new ones
-    const uTarget = clamp(this.naturalUnemployment + K.rateJobs * realGap - K.cycleJobs * cx, 0.3, 50);
+    const hyper = (x) => Math.min(K.hyperDrag.max, K.hyperDrag.quad * Math.max(0, x - K.hyperDrag.above) ** 2);
+    const hyperDrag = Math.max(0, hyper(this.inflation) - hyper(this.start.inflation)); // yearly growth lost to runaway prices
+    const uTarget = clamp(this.naturalUnemployment + K.rateJobs * realGap - K.cycleJobs * cx + K.hyperDrag.jobs * hyperDrag
+      - FISCAL.okun * (this.demandFx - 1) * 100, 0.3, 50);
     this.unemployment = clamp(this.unemployment + (uTarget - this.unemployment) * K.jobsSpeed + noise() * K.jobsNoise, 0.3, 50);
 
     // ---- Inflation ----
@@ -425,7 +449,8 @@ export class Economy {
     growth += K.eduGrowth * (b.education - sb.education) + K.infraGrowth * (b.infrastructure - sb.infrastructure);
     growth -= K.hollowAdmin * Math.max(0, sb.admin * 0.6 - b.admin); // a hollowed-out government works badly
     growth += K.rateGrowth * realGap;
-    if (this.debtPct > K.debtDrag.above) growth -= K.debtDrag.size;
+    const dragFrom = K.debtDrag.above * debtCapacity(this.gdp / Math.max(1, this.population), this.debtRoom);
+    growth -= K.debtDrag.size * clamp((this.debtPct - dragFrom) / K.debtDrag.ramp, 0, 1);
     for (const g of this.growthShocks) { growth += g.size; g.monthsLeft--; }
     this.growthShocks = this.growthShocks.filter((g) => g.monthsLeft > 0);
     growth += sec.realGrowth + fx.growth + fx2.growth + cfx.growth;
@@ -437,6 +462,8 @@ export class Economy {
     if (this.shutdown) growth += K.shutdownGrowth; // closed offices, unpaid workers, delayed contracts
     // Very high inflation hurts growth (relative to where the country started, so bringing it down pays off).
     growth -= K.highInflationGrowth * (Math.max(15, this.inflation) - Math.max(15, this.start.inflation));
+    // Hyperinflation: shortages, barter and capital flight (relative to the start, like the line above).
+    growth -= hyperDrag;
     this.productivity *= 1 + (growth + noise() * K.growthNoise) / 12;
 
     // ---- People ----
@@ -454,11 +481,12 @@ export class Economy {
     // A shorter working week: each hour is a bit more productive, but fewer hours are worked.
     const hoursTarget = (hoursOf(this.policy, POLICY) / hoursOf(this.start.policy, POLICY)) ** K.hoursElasticity;
     this.hoursFx += (hoursTarget - this.hoursFx) * K.hoursSpeed;
-    this.gdp = this.productivity * this.employed * this.hoursFx;
+    this.gdp = this.productivity * this.employed * this.hoursFx * (this.demandFx ?? 1);
 
     // ---- Budget: deficits add to debt; inflation erodes its real value ----
     const inc = this.income;
-    this.debt -= this.balance / 12;
+    // In default nobody lends: any deficit is printed (new money, not new debt; see `monetised` above).
+    if (!(this.defaulted && this.balance < 0)) this.debt -= this.balance / 12;
     // The national fund: earns its return, takes saved windfalls, pays out its draw.
     if (this.fund > 0 || inc.saved) {
       this.fund *= 1 + BAL.fund.returnReal / 1200;
@@ -501,8 +529,11 @@ export class Economy {
       + A.inflationTail * (Math.max(0, this.inflation - 3) - Math.max(0, this.start.inflation - 3))
       + A.deflation * Math.max(0, -this.inflation);
     // What everyone shares: jobs, prices, growth, services, laws, debt and scandals.
+    // Services people notice: pensions and benefits, roads and transit, offices that answer the phone.
+    let services = 0;
+    for (const [k, w] of Object.entries(FISCAL.services)) { const dv = w * (b[k] - sb[k]); services += dv > 0 ? dv * FISCAL.gain : dv; }
     const common = START_APPROVAL
-      + A.education * (b.education - sb.education) + A.health * (b.health - sb.health)
+      + A.education * (b.education - sb.education) + A.health * (b.health - sb.health) + services
       - A.healthGap * healthGap
       - A.lawPenalty * lawPenalty
       - (this.unemployment - this.start.unemployment) * A.unemployment * clamp(1 - 0.1 * ((this.policy.unemploymentBenefits ?? 2) - (this.start.policy.unemploymentBenefits ?? 2)), 0.6, 1.3)
@@ -514,6 +545,7 @@ export class Economy {
       + this.draftMood
       + this.spyMood
       + (this.pressMood || 0)
+      + (this.defaultMood || 0)
       - (this.shutdown ? this.shutdown.penalty : 0)
       - worry;
     // Each income group adds its own view of its money and homes. Prices hurt the poor most.
@@ -536,6 +568,7 @@ export class Economy {
     this.compliance += (compTarget - this.compliance) * COMP.speed;
     this.scandal *= 0.93;
     this.creditStain *= CRISIS.stainDecay;
+    if (this.defaultMood) this.defaultMood *= CRISIS.default.moodDecay;
 
     this.month += 1;
   }

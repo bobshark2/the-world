@@ -90,8 +90,11 @@ You lead a country, but a 100-seat legislature keeps your power in check.
    - **Credit rating** (AAA to D, in the Budget tab): agencies review it every April and October, based on debt
      for a country of your income, the deficit, inflation and growth. Worse ratings make borrowing more expensive.
      If it falls far enough, a **debt crisis** hits and you must choose: austerity (cut every budget area by 12%),
-     print money (inflation jumps) or default (the debt halves, but you're rated D, cut off for 18 months and a
-     recession follows).
+     call in the IMF (outside the euro: cuts of 8%, but lenders calm down and people trust your bank and currency
+     more), print money (inflation jumps), a euro rescue (euro members) or default (lenders get back 60%, but banks
+     fail, savers lose, the currency crashes, you're cut off for two and a half years and rated junk for five to
+     seven). Debt held by your own savers is safer: Japan can carry far more than Argentina. Past three times what
+     your country can carry, lenders walk away and you default whether you like it or not.
    - **Economy tab:** the national bank, inflation and charts (inflation and interest rate, unemployment,
      growth, debt, approval by income group, take-home pay, home prices and rents, home ownership). Interest-rate changes take about 7 months to fully affect the economy. Higher rates
      cool inflation but slow growth, raise unemployment and make the government's debt more expensive.
@@ -168,7 +171,19 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
   and looks like a giveaway to most voters.
 - **Crisis choices cost something.** Printing money cuts the debt but brings years of inflation, a weaker currency and
   a bank nobody believes. Default wipes out part of the debt but shuts you out of markets (the deficit gets printed),
-  shrinks the economy and stains your record for years. Austerity and euro rescues hurt growth and approval.
+  shrinks the economy and stains your record for years: banks holding the bonds fail, savers lose, the currency
+  crashes (a euro member faces a run on its banks instead) and ratings stay junk for years. Austerity and euro rescues
+  hurt growth and approval.
+- **Spending cuts bite.** Cutting programs shrinks demand: more so with high unemployment or rates near zero. Some of
+  the lost output never comes back, and voters miss the services (welfare and health most).
+- **Crackdowns cost.** Armed police, cameras, profiling and mandatory sentences fill prisons (a budget line), anger
+  young and minority voters, put off tourists and investors, and can bring civil-liberties marches.
+- **The IMF.** Outside the euro, when inflation runs past 30% or your debt is junk, the IMF may offer a programme:
+  spending cuts for a loan and its backing, which helps bring inflation down.
+- **Runaway inflation.** Above about 30% a year, prices outrun pay even when everyone expects them, and the economy
+  shrinks: printing your way to a boom doesn't work.
+- **Expectations.** Each income group judges its take-home pay against what it expects (about 1.5% more a year), and
+  slowly gets used to what it actually has. Take-home pay is shown in 2026 money, after inflation.
 - **Basic income.** The Policy tab shows what it costs. The unfunded part feeds inflation, and some people work less.
 - **Working week.** Limits are shown in hours; shorter weeks cut the hours people actually work.
 - **World prices.** Oil, food and metals (2026 = 100) wander and sometimes jump; the Economy tab charts them.

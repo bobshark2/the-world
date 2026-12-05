@@ -43,7 +43,7 @@ function runFuture(game, changes, seed) {
     let month = game.month;
     for (let i = 0; i < MONTHS; i++) {
       const cur = e.currency;
-      bank.decide(e.inflation, e.unemployment, e.naturalUnemployment);
+      bank.decide(e.inflation, e.unemployment, e.naturalUnemployment, e.expectedInflation);
       const forced = cur.forcedRate(world, e, month);
       if (forced !== null) bank.rate = Math.round(forced * 4) / 4;
       e.step(bank.rate, bank.credibility, bank.qe || 0);

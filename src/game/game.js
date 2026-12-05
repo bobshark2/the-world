@@ -2,7 +2,7 @@
 import { rand, makeStream, useStream } from './rng.js';
 import { CRISIS, BALANCE, COMPLIANCE } from './econConfig.js';
 import { GROUP_KEYS } from './society.js';
-import { RATINGS, PREMIUM, CCC, DEFAULTED, REVIEW_EVERY, creditRisk, ratingFor, review, outlook } from './credit.js';
+import { RATINGS, PREMIUM, CCC, DEFAULTED, REVIEW_EVERY, creditRisk, ratingFor, review, outlook, debtCapacity } from './credit.js';
 import { Economy } from '../economy.js';
 import { PARTIES, PARTY, POLICY, TAX_KEYS, BUDGET, BUDGET_KEYS, partyIdeals, policyScale, clampPolicy, formatPolicy, setPartySystem, partySystem, partyBase } from './policies.js';
 import { Bank, STANCES, GOVERNOR_TERM } from './bank.js';
@@ -134,6 +134,8 @@ export class Game {
     this.outlook = outlook(this.economy.rating, this.creditRisk);
     this.crisisCalmUntil = 0; // no new debt crisis before this month
     this.defaultUntil = -1;
+    this.imfUntil = -1; // an IMF programme's inspectors stay until this month
+    this.defaultedAt = null; // month of the last default (caps the rating for years)
     // Random events and the business cycle.
     this.economy.cycle.on = settings.cycles !== false;
     this.eventState = { cooldown: {}, followUps: [], next: 3 + Math.floor(rand() * 3) };
@@ -334,7 +336,8 @@ export class Game {
     if (value === this.policy[best]) return;
     const changes = { [best]: value };
     const noise = makeNoise(this.members);
-    const result = tally(this.members, (m) => this.support(m, changes, false, noise));
+    const ctx = { ...this.ctx(false, noise), sponsor: sponsor.id };
+    const result = tally(this.members, (m) => billSupport(m, changes, ctx));
     const line = describeChanges(changes, this.policy)[0];
     const name = billName(changes, this.policy, this.date.getUTCFullYear());
     if (result.yes > SEATS / 2) {
@@ -396,7 +399,7 @@ export class Game {
     if (favours.earned) this.log(`Signing it earned goodwill:${this.favourText(favours)}`);
     this.lawPassed(prompt.name, prompt.changes, 'signed');
     this.economy.setPolicy(prompt.changes);
-    this.log(prompt.name ? `You signed the ${prompt.name} into law.` : `You signed ${the(PARTY[prompt.sponsor])} bill into law.`);
+    this.log(prompt.name ? `You signed the ${prompt.name} into law.` : `You signed a bill from ${the(PARTY[prompt.sponsor], 'name')} into law.`);
   }
 
   veto(prompt) {
@@ -885,7 +888,7 @@ export class Game {
     const e = this.economy;
     return creditRisk({
       debtPct: e.netDebtPct ?? e.debtPct, deficitPct: Math.max(0, (-e.balance / e.gdp) * 100), inflation: e.inflation,
-      growth: e.gdpGrowth, gdpPerPerson: this.gdpPerPerson,
+      growth: e.gdpGrowth, gdpPerPerson: this.gdpPerPerson, room: e.debtRoom,
       // A default or printing spree stains the record; lots of short debt risks a failed rollover.
       defaultPenalty: e.defaultPenalty + (e.creditStain || 0)
         + COMPLIANCE.rating * Math.max(0, COMPLIANCE.start - (e.compliance ?? COMPLIANCE.start)) // taxes going unpaid
@@ -901,13 +904,19 @@ export class Game {
     const risk = this.creditRisk;
     if (e.rating === DEFAULTED) {
       if (this.month < this.defaultUntil) return;
-      e.rating = Math.max(ratingFor(risk), CCC - 1);
+      // Markets stay shut to a government still spending far beyond its means.
+      if (-e.balance / e.gdp * 100 > CRISIS.default.reopenDeficit) { this.defaultUntil = this.month + REVIEW_EVERY; return; }
+      e.rating = Math.max(ratingFor(risk), CCC - 1, this.ratingCap());
       e.defaulted = false;
+      // Lenders come back at the new rating's price plus a surcharge for having been burned, not at the
+      // default premium (which would land on the whole debt at once and force another default).
+      e.debtPremium = PREMIUM[e.rating] + CRISIS.default.reentry;
       this.outlook = outlook(e.rating, risk);
       this.log(`Your country can borrow again: agencies rate its debt ${RATINGS[e.rating]}.`, 'good');
       return;
     }
     const r = review(e.rating, risk);
+    r.rating = Math.max(r.rating, this.ratingCap()); // after a default, agencies stay wary for years
     if (r.rating !== e.rating) markOther(this, { kind: 'rating', icon: r.rating > e.rating ? '🔻' : '🔺', title: `${r.rating > e.rating ? 'Downgraded' : 'Upgraded'} to ${RATINGS[r.rating]}`, imp: r.rating > e.rating ? 2 : 1 });
     if (r.rating > e.rating) {
       this.log(`Downgrade! Ratings agencies cut your debt to ${RATINGS[r.rating]}. Borrowing gets more expensive.`, 'bad');
@@ -918,8 +927,23 @@ export class Game {
     }
     e.rating = r.rating;
     this.outlook = r.outlook;
+    // Past a point no lender will roll the debt over at any price: a forced default.
+    if (!e.defaulted && e.rating >= CCC && e.debtPct > CRISIS.forcedDefault * debtCapacity(this.gdpPerPerson, e.debtRoom)) {
+      this.log('Nobody will lend to your government at any price: the debt can no longer be rolled over.', 'bad');
+      this.prompts = this.prompts.filter((p) => p.type !== 'debtCrisis');
+      this.resolveDebtCrisis('default');
+      return;
+    }
     const interestBurden = e.interest / Math.max(1, e.income.total);
     if (this.month >= this.crisisCalmUntil && ((r.crisis && e.debtPct > 40) || (interestBurden > 0.5 && e.rating >= 5))) this.startDebtCrisis();
+  }
+
+  /** The best rating agencies will give after a default (index into RATINGS; 0 = no cap). */
+  ratingCap() {
+    if (this.defaultedAt == null) return 0;
+    const since = this.month - this.defaultedAt;
+    for (const [months, best] of CRISIS.default.ratingCaps) if (since < months) return best;
+    return 0;
   }
 
   startDebtCrisis() {
@@ -930,10 +954,32 @@ export class Game {
     this.prompts.push({ type: 'debtCrisis' });
   }
 
+  /** Sign up to an IMF programme ('crisis': as the way out of a debt crisis; 'early': before one). */
+  imfProgramme(kind = 'crisis') {
+    const e = this.economy;
+    const c = CRISIS.imf;
+    const cutBy = kind === 'early' ? c.earlyCut : c.cut;
+    const cut = {};
+    for (const k of BUDGET_KEYS) cut[k] = Math.round(e.budget[k] * (1 - cutBy) * 100) / 100;
+    e.setBudget(cut);
+    e.debtPremium = Math.max(PREMIUM[e.rating], e.debtPremium - c.calm);
+    this.bank.credibility = Math.min(0.9, this.bank.credibility + c.credibility);
+    if (e.currency.regime !== 'union') e.currency.sentiment += c.sentiment;
+    e.growthShocks.push({ size: c.growth, monthsLeft: c.growthMonths });
+    e.addScandal(c.scandal);
+    this.capital = Math.max(0, this.capital - c.capital);
+    this.imfUntil = this.month + c.months;
+    if (kind === 'crisis') this.crisisCalmUntil = Math.max(this.crisisCalmUntil, this.month + 24);
+    return Math.round(cutBy * 100);
+  }
+
   resolveDebtCrisis(choice) {
     const e = this.economy;
     const m = this.month;
-    if (choice === 'austerity') {
+    if (choice === 'imf') {
+      const pct = this.imfProgramme('crisis');
+      this.log(`You signed up to an IMF programme. The loan and the IMF's backing calm lenders and steady prices, but every budget area is cut by ${pct}% and inspectors will watch your books for three years.`, 'bad');
+    } else if (choice === 'austerity') {
       const cut = {};
       for (const k of BUDGET_KEYS) cut[k] = Math.round(e.budget[k] * (1 - CRISIS.austerity.cut) * 100) / 100;
       e.setBudget(cut);
@@ -974,26 +1020,47 @@ export class Game {
         : 'The national bank printed money to buy government debt. Prices are rising fast.', 'bad');
     } else {
       const c = CRISIS.default;
+      const u = CRISIS.unionDefault;
       e.debt *= 1 - c.haircut;
+      // Banks held the bonds: they fail, and the state has to recapitalise them.
+      e.crash('banking');
+      e.debt += e.gdp * c.bankBailout;
+      e.productivity *= 1 - c.scar; // some of the lost output never comes back
+      e.defaultMood = (e.defaultMood || 0) + c.mood; // pensions, savings and jobs lost: fades over years
+      e.groupBoost.middle += c.savers;
+      e.groupBoost.upper += c.savers;
+      this.defaultedAt = m;
       e.rating = DEFAULTED;
       e.debtPremium = PREMIUM[DEFAULTED];
       e.defaultPenalty = c.penalty;
       e.creditStain = (e.creditStain || 0) + c.stain; // lenders stay wary for years
       e.defaulted = true; // cut off: deficits are printed until markets reopen
-      if (e.currency.regime === 'union') {
-        // No printing press: the budget has to balance now.
+      const union = e.currency.regime === 'union';
+      if (union) {
+        // No printing press and no devaluation: the budget has to balance now, and people fear their
+        // euros will be turned into a new, weaker currency. Deposits flee; banks close; capital controls.
         const cut = {};
-        for (const k of BUDGET_KEYS) cut[k] = Math.round(e.budget[k] * (1 - CRISIS.unionDefaultCut) * 100) / 100;
+        for (const k of BUDGET_KEYS) cut[k] = Math.round(e.budget[k] * (1 - u.cut) * 100) / 100;
         e.setBudget(cut);
         for (const leg of this.members) if (['workers', 'green'].includes(partyBase(leg.party))) leg.relationship = Math.max(-1, leg.relationship - 0.15);
+        e.growthShocks.push({ size: u.growth, monthsLeft: u.growthMonths });
+        e.productivity *= 1 - u.scar;
+        e.defaultMood += u.mood;
+        e.groupBoost.middle += u.savers;
+        e.groupBoost.upper += u.savers;
+        e.addScandal(u.scandal);
+      } else if (e.currency.regime === 'peg') {
+        e.currency.float(e, this.world, this.currencyCtx); // the peg can't be defended with no one lending
+        e.currency.sentiment -= c.currencyCrash * 0.6;
+      } else {
+        e.currency.sentiment -= c.currencyCrash; // everyone dumps the currency
       }
-      e.currency.sentiment -= 0.2;
       e.growthShocks.push({ size: c.growth, monthsLeft: c.growthMonths });
-      e.addScandal(12);
+      e.addScandal(c.scandal);
       this.outlook = 'stable';
       this.defaultUntil = m + c.exclusion;
       this.crisisCalmUntil = m + c.exclusion + 18;
-      this.log(`You defaulted: lenders get back ${Math.round((1 - c.haircut) * 100)}% of what they are owed. Your country is cut off from borrowing for ${Math.round(c.exclusion / 12 * 10) / 10} years, so any deficit must be printed, and a recession is coming.`, 'bad');
+      this.log(`You defaulted: lenders get back ${Math.round((1 - c.haircut) * 100)}% of what they are owed. Banks holding the bonds collapse and must be rescued, savers lose, ${union ? 'people pull their euros out of the country, fearing a new currency' : 'the currency crashes'}, and your country is cut off from borrowing for ${Math.round(c.exclusion / 12 * 10) / 10} years, so any deficit must be printed. Ratings agencies won't call your debt safe again for years.`, 'bad');
     }
   }
 
@@ -1687,7 +1754,7 @@ export class Game {
     if (this.over) return;
     const e = this.economy;
     const cur = e.currency;
-    this.bank.decide(e.inflation, e.unemployment, e.naturalUnemployment);
+    this.bank.decide(e.inflation, e.unemployment, e.naturalUnemployment, e.expectedInflation);
     const forced = cur.forcedRate(this.world, e, this.month);
     if (forced !== null) {
       const next = Math.round(forced * 4) / 4;
@@ -1726,7 +1793,7 @@ export class Game {
     if (this.shutdown) this.updateShutdown();
     // Lenders' extra charge follows the rating; a default's stain fades.
     e.debtPremium += (PREMIUM[e.rating] - e.debtPremium) / 12;
-    e.defaultPenalty *= 0.95;
+    e.defaultPenalty *= CRISIS.default.penaltyDecay;
     if (m % REVIEW_EVERY === 3) this.reviewCredit();
     if (this.budgetDebate && m >= this.budgetDebate.returnAt) this.returnBudget();
     if (this.bankMode === 'independent' && m >= this.bank.governor.termEnds && !this.nomination) {

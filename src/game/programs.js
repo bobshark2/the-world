@@ -102,7 +102,8 @@ export function policyEffects(e, POLICY) {
   const hoursCut = hoursOf(st, POLICY) - hoursOf(p, POLICY); // > 0: a shorter week than in 2026
   const ubi = (p.basicIncome || 0) * 12;
   const lin = (table, extra = {}) => Object.entries(table).reduce((sum, [k, w]) => sum + w * (k in extra ? extra[k] : d(k)), 0);
-  const ex = { rd: s.rd, edu: s.edu, green: s.green, hoursCut, crime: e.crime - 100,
+  const crackdown = ['policeArms', 'surveillance', 'profiling', 'mandatoryMinimums'].reduce((a, k) => a + Math.max(0, d(k)), 0);
+  const ex = { rd: s.rd, edu: s.edu, green: s.green, hoursCut, crime: e.crime - 100, crackdown,
     nuclearGreen: p.nuclear === 2 && st.nuclear !== 2 ? s.green : 0 };
   const T = EFFECTS.terms;
   const out = {

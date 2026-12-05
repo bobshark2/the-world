@@ -44,8 +44,17 @@ export const STEP = {
   phillips: 0.5, deficitInflation: 0.08, cycleInflation: 0.8, inflSpeed: 0.2, inflNoise: 0.08,
   // growth
   cycleGrowth: 0.012, carbonGrowth: -0.0015, eduGrowth: 0.0012, infraGrowth: 0.0015,
-  hollowAdmin: 0.002, rateGrowth: -0.005, debtDrag: { above: 120, size: 0.005 },
+  // debtDrag: growth lost once debt is past `above` × what the country can carry (credit.debtCapacity × room),
+  // building up over the next `ramp` points.
+  hollowAdmin: 0.002, rateGrowth: -0.005, debtDrag: { above: 1, ramp: 80, size: 0.005 },
   shutdownGrowth: -0.015, highInflationGrowth: 0.0005, growthNoise: 0.004,
+  // How far the real-rate gap (real rate − neutral) can push growth, jobs and the cycle. At 200% inflation the
+  // raw gap is about −190: uncapped, negative real rates looked like a boom.
+  realGapClamp: [-6, 10],
+  // Above `above`% inflation, prices stop working: shortages, barter, capital flight. Growth lost per year
+  // = quad × (inflation − above)², capped at `max` (on top of highInflationGrowth). Firms also shed workers:
+  // `jobs` points of unemployment per unit of that drag.
+  hyperDrag: { above: 30, quad: 0.000006, max: 0.15, jobs: 25 },
   // people
   immigrationPop: 0.0015, taxMoodPop: 0.0003, unemploymentPop: 0.0006, retirementLabour: 0.012,
   hoursElasticity: 0.45, hoursSpeed: 0.08,
@@ -74,6 +83,26 @@ export const APPROVAL = {
   lawMoreCap: 2,
 };
 
+/**
+ * Fiscal multiplier: changing program spending moves demand in the short run. Output shifts by
+ * mult × (spending − its recent level) % of GDP, where mult = base, plus `slack` when unemployment is
+ * above its natural level (up to 3 points), plus `zlb` when the policy rate is near zero (the bank can't
+ * offset it). The recent level catches up over `fade` months, so the effect wears off; `okun`: points of
+ * unemployment per 1% of output; `speed`: how fast output follows.
+ * Services: approval per % of GDP that welfare, infrastructure and administration differ from 2026
+ * (cuts count fully; increases count for `gain` of that).
+ */
+/** The independent bank's habits. Gaps to its rule smaller than `gradual` points are closed `smooth` a month
+ *  (banks move in small steps); calm: no hike while inflation is falling and within this many points of target. */
+export const BANK = { smooth: 0.3, gradual: 1, calm: 2, maxStep: 0.12 }; // maxStep: biggest monthly move, share of the rate (at least 0.5)
+
+export const FISCAL = {
+  // scar: share of output held below potential by spending cuts that becomes permanent, per year
+  // (hysteresis: idle workers lose skills, firms put off investment). Only for cuts.
+  base: 0.8, slack: 0.5, zlb: 0.5, zlbRate: 1, fade: 48, okun: 0.45, speed: 0.12, scar: 0.35,
+  services: { welfare: 2.0, infrastructure: 1.0, admin: 0.8, defence: 0.2 }, gain: 0.4,
+};
+
 /** Business cycle and credit. */
 export const CYCLE = {
   period: 96, damping: 0.12, noise: 0.006, rateNudge: 0.0015,
@@ -92,9 +121,15 @@ export const SOCIETY = {
   carbonBurden: { low: 0.6, middle: 0.45, upper: 0.3, rich: 0.15 }, // % of income per carbon-tax level
   welfareShare: { low: 0.55, middle: 0.3, upper: 0.12, rich: 0.03 },
   inflationHit: { low: 1.2, middle: 0.8, upper: 0.4, rich: 0 }, // how far wages lag surprise inflation
+  // Very high inflation erodes real incomes even once it is expected (wages are set too rarely to keep up):
+  // share of income lost per month per point of inflation above `above`, × inflationHit.
+  hyperErosion: { above: 25, per: 0.00012 },
   wageCatchUp: 0.03, // per month, before union rights (see LABOUR)
+  // Each group judges its take-home pay against what it expects: growth of `expectGrowth` a year, while
+  // the expectation also slides toward what it actually gets (closing 1/`habit` of the gap a month),
+  // so years of slow growth sour moods without dragging them down forever.
+  expectGrowth: 0.015, habit: 96,
   ownShare: { low: 0.35, middle: 0.65, upper: 0.8, rich: 0.95 },
-  // The top-earner surcharge: who it falls on and how hard they dodge it.
   // The top-earner surcharge: who it falls on and how hard they dodge it. Above `free` points, top earners
   // also report less and some move abroad (flight, per (points above free / 100)²), so revenue peaks near 20%.
   topTax: { richShare: 0.05, avoidance: 0.9, flight: 4, free: 8 },
@@ -117,8 +152,9 @@ export const COST_PCT = {
   refugees: [0, 0.02, 0.06, 0.12],
   tuition: [0, 0.2, 0.4, 0.7],
   policeSize: [0.4, 0.7, 1.0, 1.4, 1.9],
+  policeArms: [0, 0, 0, 0.08, 0.2], // armoured vehicles, riot gear, training
   surveillance: [0, 0.03, 0.08, 0.15],
-  mandatoryMinimums: [0, 0.08, 0.18, 0.3],
+  mandatoryMinimums: [0, 0.12, 0.3, 0.55], // prisons fill up: places, guards, building
   drugPolicy: [0.1, 0.02, 0, 0], // prisons full of drug offenders
   nuclear: [0, 0, 0.2], // building new plants
 };
@@ -136,13 +172,16 @@ export const PROGRAMS = {
 
 /** Monthly effects of newer policies (programs.js policyEffects), per level or unit vs 2026. */
 export const EFFECTS = {
-  growth: { capitalGains: -0.0003, wealthTax: -0.0025, competition: 0.0005, stateOwnership: -0.0015, rd: 0.002, edu: 0.0006, green: 0.0003, fuelSubsidies: -0.0004, skilledVisas: 0.0005, foreignInvestment: -0.0008, nuclearGreen: 0.0004, crime: -0.00003 },
+  // crackdown: per level that police arms, surveillance, profiling and mandatory sentences sit above 2026
+  // (tourists and investors avoid a police state).
+  growth: { capitalGains: -0.00015, wealthTax: -0.001, competition: 0.0005, stateOwnership: -0.0015, rd: 0.002, edu: 0.0006, green: 0.0003, fuelSubsidies: -0.0004, skilledVisas: 0.0005, foreignInvestment: -0.0008, nuclearGreen: 0.0004, crime: -0.00003, crackdown: -0.0005 },
   unemployment: { unemploymentBenefits: 0.2, unionRights: 0.25, stateOwnership: -0.15, hoursCut: -0.04 },
   inflation: { competition: -0.15 },
   pop: { childBenefit: 0.0004, skilledVisas: 0.0003, refugees: 0.0002 },
   terms: {
-    low: { childBenefit: 1.2, unemploymentBenefits: 2.5, unionRights: 1, publicHousing: 0.8, tuition: 0.5, fuelSubsidies: 1.3, stateOwnership: 0.8, mandatoryMinimums: -0.6, profiling: -0.8, policeArms: -0.5, hoursCut: 0.2, wealthTax: 0.5, competition: 0.4 },
-    middle: { taxEnforcement: -0.6, childBenefit: 0.8, fuelSubsidies: 0.8, foreignBuyers: 0.8, mortgageRules: -0.8, tuition: 1, skilledVisas: -0.3, hoursCut: 0.2, wealthTax: 0.5, inheritanceTax: -0.06 },
+    // Civil liberties: the young, minorities and poorer neighbourhoods bear the brunt of hard policing.
+    low: { childBenefit: 1.2, unemploymentBenefits: 2.5, unionRights: 1, publicHousing: 0.8, tuition: 0.5, fuelSubsidies: 1.3, stateOwnership: 0.8, mandatoryMinimums: -1, profiling: -1.8, policeArms: -1.2, surveillance: -0.6, hoursCut: 0.2, wealthTax: 0.5, competition: 0.4 },
+    middle: { taxEnforcement: -0.6, childBenefit: 0.8, fuelSubsidies: 0.8, foreignBuyers: 0.8, mortgageRules: -0.8, tuition: 1, skilledVisas: -0.3, hoursCut: 0.2, wealthTax: 0.5, inheritanceTax: -0.06, profiling: -0.7, policeArms: -0.5, surveillance: -0.5 },
     upper: { taxEnforcement: -1, unionRights: -0.5, stateOwnership: -0.5, inheritanceTax: -0.1, capitalGains: -0.03, hoursCut: 0.05 },
     rich: { taxEnforcement: -2, unionRights: -2, stateOwnership: -2, wealthTax: -4, inheritanceTax: -0.12, capitalGains: -0.12, competition: -1.2, foreignBuyers: -0.8, hoursCut: -0.12 },
   },
@@ -196,7 +235,7 @@ export const SECTOR_FX = {
 /** Investment: corporate tax and the top rate hold back capital spending (growth, per point vs 2026). */
 export const INVESTMENT = {
   corporate: -0.0004, // growth per corporate-tax point vs 2026, once investment has adjusted (beyond TAXES.growth)
-  topTaxFlight: -0.0003, // growth per surcharge point above 10 (founders and capital leave)
+  topTaxFlight: -0.00015, // growth per surcharge point above 10 (founders and capital leave; small in the evidence)
   months: 36, // how long investment takes to adjust
   corporateFairness: 0.4, // approval (all but the rich) per point a corporate tax is cut below 2026: "giveaways"
 };
@@ -204,11 +243,31 @@ export const INVESTMENT = {
 /** Debt crises: what each way out costs, and for how long. game.js resolveDebtCrisis. */
 export const CRISIS = {
   print: { debtCut: 0.2, inflation: 8, months: 12, credibility: 0.25, lingering: 2, lingerMonths: 24, currency: -0.25, scar: 0.15, stain: 1.0 },
-  default: { haircut: 0.4, penalty: 1.5, exclusion: 30, growth: -0.035, growthMonths: 24, stain: 2.5, monetise: 0.5 },
+  // Defaulting: lenders take a haircut, but the country pays for years. Locked out of markets for
+  // `exclusion` months (deficits are printed), the rating can't rise above `ratingCaps` for years
+  // ([months after the default, best rating index: 3 = BBB, 4 = BB]), banks holding the bonds fail
+  // (a banking crash; recapitalising them adds `bankBailout` × GDP to the debt), savers and pensioners
+  // lose (`mood`, fading by `moodDecay` a month), part of the lost output never comes back (`scar`),
+  // and a floating currency crashes (`currencyCrash`, log points) while a peg breaks.
+  default: { haircut: 0.4, penalty: 1.5, exclusion: 30, growth: -0.035, growthMonths: 24, stain: 1.5, monetise: 0.5,
+    penaltyDecay: 0.985, ratingCaps: [[60, 4], [84, 3]], bankBailout: 0.06, scandal: 20, mood: -12, moodDecay: 0.985,
+    savers: -8, scar: 0.03, currencyCrash: 0.5,
+    reentry: 1.5, // extra premium (points) when markets reopen; it fades toward the rating's like any premium
+    reopenDeficit: 10 }, // markets stay shut while the deficit is above this (% of GDP)
+  // A euro member that defaults can't print or devalue: a redenomination scare. Deposits flee abroad,
+  // banks are shut for weeks and capital controls go up. Much harsher than taking the rescue.
+  unionDefault: { cut: 0.15, growth: -0.03, growthMonths: 24, scar: 0.03, mood: -8, savers: -10, scandal: 10 },
   austerity: { cut: 0.12, scandal: 6, calm: 3, growth: -0.015, growthMonths: 18 }, // spending cuts slow the economy
+  // An IMF programme (countries with their own currency): a loan and a seal of approval, for conditions.
+  // Spending cut by `cut` (`earlyCut` when asked for before markets panic), lenders calm (premium −calm),
+  // the bank borrows the IMF's credibility (+credibility; expected inflation falls), the currency steadies
+  // (+sentiment), and `months` of inspectors. Offered unprompted (event) when inflation passes `offerInflation`
+  // or the rating is `offerRating` (5 = B) or worse.
+  imf: { cut: 0.08, earlyCut: 0.05, calm: 4, credibility: 0.3, sentiment: 0.15, growth: -0.01, growthMonths: 12,
+    scandal: 5, capital: 15, months: 36, offerInflation: 30, offerRating: 5 },
   rescue: { cut: 0.1, debtCut: 0.08, growth: -0.012, growthMonths: 18, scandal: 8, capital: 20 },
-  unionDefaultCut: 0.15, // a euro member can't print: cut off, it must close the gap at once
-  stainDecay: 0.985, // per month: markets remember a default or a printing spree for years
+  forcedDefault: 3, // × the debt a country can carry (credit.debtCapacity): rated CCC past this, it defaults
+  stainDecay: 0.993, // per month (half-life ~8 years): markets remember a default or a printing spree
   scarDecay: 0.99, // per month: how fast a bank's lost standing comes back
   deficitWorry: { over: 5, per: 0.5, max: 8 }, // approval lost per point of deficit (% GDP) beyond `over`
 };
@@ -239,6 +298,17 @@ export const BALANCE = {
   qe: { step: 0.02, max: 0.25, rateCut: 5, credit: 0.008, inflation: 4, credibility: 0.004, currency: -0.4, ratingRisk: 1.5 },
   fund: { returnReal: 3.5, draw: 0.03 }, // sovereign wealth fund: real return, and the yearly draw when on
   // Sovereign funds at the start, 2026 dollars (rounded published estimates, all state funds combined).
+  // Share of government debt held at home (banks, pension funds, the central bank), rounded estimates.
+  // Debt owed to your own savers is far less likely to run: it raises the debt a country can carry
+  // (× 1 + homeRoom × (share − homeDefault)) and where growth starts to suffer.
+  homeHeld: { JPN: 0.9, CHN: 0.95, IND: 0.95, USA: 0.7, GBR: 0.72, ITA: 0.72, FRA: 0.5, DEU: 0.5, ESP: 0.55,
+    CAN: 0.75, KOR: 0.85, BRA: 0.9, RUS: 0.8, AUS: 0.55, SAU: 0.7, NOR: 0.6, ARG: 0.45, EGY: 0.6, TUR: 0.55,
+    NGA: 0.6, ZAF: 0.7, MEX: 0.7, IDN: 0.6, PAK: 0.5, GRC: 0.2, UKR: 0.3 },
+  // homeYield: home savers (and banks made to hold bonds) also accept lower interest: rate points off, per unit
+  // of share above homeDefault (below it, foreign lenders charge more).
+  homeDefault: 0.6, homeRoom: 1.5, homeYield: 4.5,
+  // Lenders remember: starting credit stain (risk points, fading like CRISIS.stainDecay) for recent serial defaulters.
+  defaultHistory: { ARG: 1.8, VEN: 3, LBN: 2.5, LKA: 2, ZMB: 1.5, GHA: 1.5, ECU: 1.5, GRC: 1, UKR: 1.5, RUS: 1 },
   funds0: { NOR: 1.8e12, ARE: 1.7e12, SAU: 0.9e12, KWT: 0.9e12, QAT: 0.5e12, SGP: 1.1e12, CHN: 1.3e12, KAZ: 0.06e12, AZE: 0.05e12, TLS: 0.018e12, BWA: 0.005e12 },
 };
 

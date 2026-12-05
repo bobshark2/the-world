@@ -103,8 +103,14 @@ export function billSupport(leg, changes, ctx) {
       if (moved === leg.promise.dir) score += 0.8;
     }
   }
+  // A bill from another party: members are wary of handing rivals a win (more so the more loyal they are),
+  // and back their own party's bills unless they really object.
+  if (ctx.sponsor && !ctx.byLeader) score += leg.party === ctx.sponsor ? PARTISAN.own : -PARTISAN.rival * leg.loyalty;
   return score + (ctx.noise?.[leg.id] ?? 0);
 }
+
+/** Partisanship on the legislature's own bills (support points). */
+export const PARTISAN = { own: 0.15, rival: 0.3 };
 
 export function makeNoise(members, size = 0.15) {
   return Object.fromEntries(members.map((m) => [m.id, (rand() - 0.5) * 2 * size]));

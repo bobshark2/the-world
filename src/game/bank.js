@@ -19,7 +19,7 @@ export const BANK_MODES = {
   government: { label: 'Government-controlled', blurb: 'You set interest rates yourself, but the bank has less credibility, so inflation is harder to control.' },
 };
 
-import { CRISIS, BALANCE } from './econConfig.js';
+import { CRISIS, BALANCE, BANK } from './econConfig.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const MAX_RATE = 200;
@@ -38,24 +38,31 @@ export class Bank {
   }
 
   /** What the governor's rule says the rate should be. */
-  ruleRate(inflation, unemployment, naturalUnemployment) {
+  ruleRate(inflation, unemployment, naturalUnemployment, expected = inflation) {
     const s = STANCES[this.governor?.stance || 'centrist'];
-    const r = NEUTRAL_REAL_RATE + inflation
+    // The real rate is set against the inflation people expect, so the rate falls as fast as
+    // expectations do when a programme or new governor wins trust.
+    const r = NEUTRAL_REAL_RATE + expected
       + s.inflation * Math.min(inflation - TARGET_INFLATION, 3) // don't crush the economy in high inflation
       - s.jobs * (unemployment - naturalUnemployment);
     return clamp(r, 0, MAX_RATE);
   }
 
   /** Monthly decision (independent mode). */
-  decide(inflation, unemployment, naturalUnemployment) {
+  decide(inflation, unemployment, naturalUnemployment, expected = inflation) {
     if (this.mode === 'government') { this.lastMove = 0; return; }
-    let target = this.ruleRate(inflation, unemployment, naturalUnemployment);
+    let target = this.ruleRate(inflation, unemployment, naturalUnemployment, expected);
     if (this.pressure) {
       target += this.pressure * STANCES[this.governor.stance].compliance;
       this.pressure = 0;
     }
-    const maxStep = Math.max(0.5, this.rate * 0.05); // bigger moves when rates are very high
-    const step = clamp(target - this.rate, -maxStep, maxStep);
+    // Don't tighten into falling inflation that is already near target.
+    const last = this.recent?.length ? this.recent[this.recent.length - 1] : inflation;
+    if (target > this.rate && inflation < last && inflation < TARGET_INFLATION + BANK.calm) target = this.rate;
+    const maxStep = Math.max(0.5, this.rate * BANK.maxStep); // bigger moves when rates are very high
+    // Small adjustments are made gradually; big gaps are closed as fast as the step limit allows.
+    const gap = target - this.rate;
+    const step = clamp(Math.abs(gap) < BANK.gradual ? gap * BANK.smooth : gap, -maxStep, maxStep);
     const next = clamp(quarter(this.rate + step), 0, MAX_RATE);
     this.lastMove = next - this.rate;
     this.rate = next;

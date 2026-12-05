@@ -9,7 +9,7 @@ import { money, fxRate } from '../format.js';
 import { BLOC, the, The } from './worldData.js';
 import { describeBenefits } from './diplomacy.js';
 import { isOilProducer, SECTORS } from './sectors.js';
-import { LABOUR } from './econConfig.js';
+import { LABOUR, CRISIS } from './econConfig.js';
 import { change3 } from './commodities.js';
 
 const pickOne = (list) => list[Math.floor(rand() * list.length)];
@@ -526,6 +526,55 @@ export const EVENTS = {
           { label: 'Back the police', run: () => { H.relate(g, ['national'], 0.1); H.relate(g, ['workers', 'green'], -0.1); H.mood(g, { low: -3, rich: 1 }); return 'You stand by the officers. Protests grow angrier.'; } },
           { label: 'Order an independent inquiry', run: () => { H.spend(g, 0.01); H.relate(g, ['workers', 'green', 'centre'], 0.05); H.relate(g, ['national'], -0.05); return 'An inquiry will report within a year. Tempers cool a little.'; } },
           { label: 'Promise sweeping police reform', run: () => { H.relate(g, ['workers', 'green'], 0.12); H.relate(g, ['national', 'liberty'], -0.1); H.mood(g, { low: 2, upper: -1 }); return 'Reformers cheer; police unions are furious.'; } },
+        ],
+      };
+    },
+  },
+  imfOffer: {
+    cooldown: 60,
+    // Runaway prices or junk credit (outside the euro): the IMF offers a programme before markets panic.
+    weight: (g) => {
+      const e = g.economy, c = CRISIS.imf;
+      // Not in default: then it's too late for a programme.
+      if (e.currency.regime === 'union' || e.defaulted || (g.imfUntil >= 0 && g.month < g.imfUntil + 24)) return 0;
+      if (e.inflation < c.offerInflation && e.rating < c.offerRating) return 0;
+      return Math.min(3, 1 + 0.03 * Math.max(0, e.inflation - c.offerInflation));
+    },
+    make(g) {
+      const e = g.economy, c = CRISIS.imf;
+      return {
+        icon: '🏦', title: 'The IMF offers a programme',
+        text: `With inflation at ${Math.round(e.inflation)}% and your debt rated ${g.rating}, the IMF offers a loan and its public backing: lenders and savers would trust your bank and currency more. In return it wants spending cut by ${Math.round(c.earlyCut * 100)}% and inspectors in the finance ministry for three years.`,
+        choices: [
+          { label: 'Accept the programme', run: () => { const pct = g.imfProgramme('early'); return `You sign. Budgets are cut by ${pct}%; expectations of inflation fall and lenders ease off. Nationalists call it a surrender.`; } },
+          { label: 'Turn it down', run: () => { H.relate(g, ['national'], 0.05); return 'You go it alone. Nationalists cheer; lenders and savers are not reassured.'; } },
+        ],
+      };
+    },
+  },
+  libertyProtests: {
+    cooldown: 30,
+    // A crackdown (arms, cameras, profiling, mandatory sentences well above 2026) brings people onto the streets.
+    weight: (g) => {
+      const p = g.policy, st = g.economy.start.policy;
+      const x = ['policeArms', 'surveillance', 'profiling', 'mandatoryMinimums'].reduce((a, k) => a + Math.max(0, (p[k] ?? 0) - (st[k] ?? 0)), 0);
+      return x >= 3 ? 0.06 * (x - 2) : 0;
+    },
+    make(g) {
+      const e = g.economy;
+      return {
+        icon: '✊', title: 'Civil liberties protests',
+        text: 'Tens of thousands march against stop-and-search, cameras on every corner and life sentences for minor crimes. Students and minority communities lead the marches, and foreign papers run pictures of riot police.',
+        choices: [
+          { label: 'Ban the marches', run: () => { H.scandal(g, 3); H.mood(g, { low: -4, middle: -2 }); H.relate(g, ['workers', 'green', 'centre'], -0.1); H.relate(g, ['national'], 0.05); H.sector(g, 'tourism', -3, 6); return 'Riot police clear the squares. The marches stop; the anger does not, and tourists stay away.'; } },
+          { label: 'Meet the organisers', run: () => { g.capital = Math.max(0, g.capital - 10); H.mood(g, { low: 2 }); H.relate(g, ['national'], -0.05); return 'You listen, and promise nothing. The marches shrink.'; } },
+          { label: 'Ease the crackdown', run: () => {
+            const ch = {};
+            for (const k of ['profiling', 'policeArms']) if ((g.policy[k] ?? 0) > (e.start.policy[k] ?? 0)) ch[k] = g.policy[k] - 1;
+            if (Object.keys(ch).length) { e.setPolicy(ch); if (g.lawSnapshot) Object.assign(g.lawSnapshot, ch); }
+            H.mood(g, { low: 4, middle: 2 }); H.relate(g, ['workers', 'green'], 0.08); H.relate(g, ['national'], -0.1);
+            return 'You scale back profiling and police weapons a step. Protesters claim victory; police unions are furious.';
+          } },
         ],
       };
     },

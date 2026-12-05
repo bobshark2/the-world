@@ -24,7 +24,7 @@ import { serialize, deserialize, hasOpenDecision } from './save.js';
 import { programCosts, PROGRAM_LABELS, REVENUE_LABELS, ADULT_SHARE } from './programs.js';
 import { forecastBill } from './forecast.js';
 import { COMMODITY_KEYS, COMMODITY_LABELS, change12 } from './commodities.js';
-import { BALANCE, TRADE } from './econConfig.js';
+import { BALANCE, TRADE, CRISIS } from './econConfig.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 import { visuals, setVisual, VISUAL_OPTIONS } from '../visuals.js';
 
@@ -648,7 +648,7 @@ function groupTable(e) {
       <td class="${a < 35 ? 'bad' : a >= 55 ? 'good' : ''}">${pct(a, 0)}</td>
     </tr>`;
   }).join('');
-  return `<table class="group-table"><thead><tr><th>Group</th><th>Income</th><th>Take-home</th><th>Approve</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table class="group-table"><thead><tr><th>Group</th><th title="Before tax, per worker a year, in 2026 money">Income</th><th title="After tax and benefits, in 2026 money: adjusted for inflation, so it falls when prices rise faster than pay. The change is since you took office.">Take-home <span class="muted small">(real, 2026 $)</span></th><th>Approve</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function housingRows(e) {
@@ -673,7 +673,7 @@ function renderEconomy() {
   const body = $('dash-body');
   body.dataset.tab = 'economy';
   const move = bank.lastMove > 0 ? `<span class="bad">▲ ${bank.lastMove.toFixed(2)}</span>` : bank.lastMove < 0 ? `<span class="good">▼ ${(-bank.lastMove).toFixed(2)}</span>` : '';
-  const advice = bank.ruleRate(e.inflation, e.unemployment, e.naturalUnemployment);
+  const advice = bank.ruleRate(e.inflation, e.unemployment, e.naturalUnemployment, e.expectedInflation);
   const gov = bank.governor;
   const cur = e.currency;
   const forced = cur.regime !== 'float' && !cur.isAnchor;
@@ -1846,12 +1846,15 @@ function showPrompt(p) {
       <div class="modal-actions"><button class="primary" data-act="ok">OK</button></div>`;
   } else if (p.type === 'desk') {
     const sp = PARTY[p.sponsor];
+    // Every party's majority voted for it: say so, rather than make it look like a party-line win.
+    const parties = Object.values(p.result.byParty);
+    const crossParty = parties.length > 1 && parties.every((v) => v.yes > v.no);
     html = `<h2>A bill is on your desk</h2>
       ${p.name ? `<p class="bill-name">${esc(p.name)}</p>` : ''}
-      <p>The legislature passed ${p.name ? 'it' : 'a bill'} from the <b style="color:${sp.color}">${sp.name}</b>, ${p.result.yes}–${p.result.no}:</p>
+      <p>The legislature passed ${p.name ? 'it' : 'a bill'} from the <b style="color:${sp.color}">${sp.name}</b>, ${p.result.yes}–${p.result.no}${crossParty ? ', with every party backing it (each party’s platform favours this change)' : ''}:</p>
       <ul><li>${esc(p.line)}</li></ul>
       ${partyBreakdown(p.result)}
-      <p class="muted small">Sign it into law, or veto it. A veto can be overridden with 67 votes, and ${the(sp)} won't like it.</p>
+      <p class="muted small">Sign it into law, or veto it. A veto can be overridden with 67 votes, and ${the(sp, 'name')} won't like it.</p>
       <div class="modal-actions"><button class="danger" data-act="veto">Veto</button><button class="primary" data-act="sign">Sign into law</button></div>`;
     wire = (root) => {
       root.querySelector('[data-act="sign"]').addEventListener('click', () => { game.sign(p); done(); });
@@ -1911,8 +1914,9 @@ function showPrompt(p) {
         <button class="choice" data-c="austerity"><b>Austerity</b><span>Cut every budget area by 12% right away. Lenders calm down and borrowing costs fall, but voters (especially low earners) are furious and growth slows.</span></button>
         ${e.currency.regime === 'union'
           ? `<button class="choice" data-c="rescue"><b>Ask for a rescue</b><span>You can't print ${esc(e.currency.name)}s. Your currency partners and the IMF lend you money and ease some of the debt, but only if you cut every budget area by 10%. Voters resent the outside control, and it costs political capital.</span></button>`
-          : `<button class="choice" data-c="print"><b>Print money</b><span>${game.bankMode === 'independent' ? 'Force the national bank to' : 'Have the national bank'} create money to buy a fifth of the debt. Painless today, but inflation jumps by about 10 points for a year and stays higher for three, the currency sags, and the bank and your credit rating carry the stain for years.${e.currency.regime === 'peg' ? ' The fixed exchange rate will come under heavy pressure.' : ''}</span></button>`}
-        <button class="choice danger" data-c="default"><b>Default</b><span>Stop paying: lenders get back only 60% of what they're owed. You're rated D and cut off for two and a half years, so any deficit must be printed; a recession follows, approval takes a big hit, and lenders stay wary long after.</span></button>
+          : `<button class="choice" data-c="imf"><b>Call in the IMF</b><span>A loan and the IMF's backing: lenders calm down, and people trust your bank and currency more, so inflation falls faster. In return every budget area is cut by ${Math.round(CRISIS.imf.cut * 100)}%, inspectors watch your books for three years, and nationalists call it a surrender.</span></button>
+            <button class="choice" data-c="print"><b>Print money</b><span>${game.bankMode === 'independent' ? 'Force the national bank to' : 'Have the national bank'} create money to buy a fifth of the debt. Painless today, but inflation jumps by about 10 points for a year and stays higher for three, the currency sags, and the bank and your credit rating carry the stain for years.${e.currency.regime === 'peg' ? ' The fixed exchange rate will come under heavy pressure.' : ''}</span></button>`}
+        <button class="choice danger" data-c="default"><b>Default</b><span>Stop paying: lenders get back only ${Math.round((1 - CRISIS.default.haircut) * 100)}% of what they're owed. Banks holding the bonds fail and must be rescued, savers lose, ${e.currency.regime === 'union' ? `people pull their ${esc(e.currency.name)}s out fearing a new currency, and the budget must be cut ${Math.round(CRISIS.unionDefault.cut * 100)}%` : 'the currency crashes'}. You're rated D and cut off for ${Math.round(CRISIS.default.exclusion / 12 * 10) / 10} years, so any deficit must be printed; a deep recession follows, approval takes a big hit, and ratings stay junk for years.</span></button>
       </div>`;
     wire = (root) => root.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { game.resolveDebtCrisis(b.dataset.c); done(); }));
   } else if (p.type === 'event') {

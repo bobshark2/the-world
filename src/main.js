@@ -948,12 +948,14 @@ const globeFx = createGlobeFx({
   lite: TOUCH || isPhone(),
 });
 
-const clock = new THREE.Clock();
+const timer = new THREE.Timer();
+timer.connect(document); // pauses cleanly while the tab is hidden
 let lastPointer = null;
 let lastCamPos = new THREE.Vector3();
-function animate() {
+function animate(timestamp) {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.1);
+  timer.update(timestamp);
+  const dt = Math.min(timer.getDelta(), 0.1);
 
   if (flight) {
     flight.t = Math.min(1, flight.t + dt / flight.duration);
