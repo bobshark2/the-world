@@ -356,6 +356,26 @@ The **Control** tab (only in these countries) holds the tools of a dictatorship.
   technocrats costs growth, and purging the secret police shrinks it.
 - **Show trials**: put a rival on trial. A confession removes them and feeds the cult; a refusal makes them a hero.
 
+The Control tab also runs the regime's economy and its place in the world:
+
+- **Five-year plan**: heavy industry (growth, empty shops), consumer goods (happier people, a smaller black market),
+  military first (a loyal army that is likelier to crush an uprising) or agriculture (less hunger). Each faction
+  prefers its own priority, and ripping up a plan early wastes half-built projects.
+- **Markets**: a black market grows when the state owns everything, the shops are empty or people are hungry. It
+  feeds people but dodges taxes and angers hardliners. Raid it, or make private markets legal.
+- **Food**: poor, isolated countries live close to hunger. Bad harvests, sanctions and neglect can bring famine:
+  people die, unrest builds and the cult fades. Beg for foreign aid, import grain on credit, or seize the grain
+  and hide the truth.
+- **Defections**: people flee when life is hard; officials, generals and scientists defect with secrets.
+- **Patron**: China backs North Korea and Laos, Russia backs Cuba. Aid flows while you stay friends, and they will
+  ask for things in return: a port, your mines, your silence. You can ask for more, or turn to another power.
+- **Sanctions** cost growth and food. Smuggling (front companies, ship-to-ship transfers, stolen crypto) gets round
+  them, until it is exposed.
+- **The bomb**: start a secret programme, test (a rally at home, leverage abroad, sanctions), trade leverage at
+  talks for aid and sanctions relief, or give it up for good, to the fury of the generals.
+
+North Korea and Cuba aren't IMF members: no IMF programme, and agencies rate them B at best.
+
 Events written for democracies (critical press reports, opposition leaders, protests over a new law) don't happen
 here. Instead come smuggled foreign news, open letters from intellectuals, riots in provincial towns and party
 bosses caught stealing.

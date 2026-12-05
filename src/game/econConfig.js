@@ -129,6 +129,23 @@ export const REGIME = {
     resent: 0.12, fearGain: 0.03, alarm: 0.08, techGrowth: -0.003, months: 24, gap: 3, factionGap: 12, obey: -0.3, prisoners: 40,
   },
   trial: { capital: 15, base: 0.5, police: 0.12, cult: 3, outrage: 2 },
+  // The regime's economy and the world (regimeEcon.js). Growth: yearly fractions; costs: % of GDP a year.
+  econ: {
+    planDrag: 0.0015, // per state-ownership level above 2: plans waste effort
+    sanctionDrag: 0.008, // × share of the world economy sanctioning you
+    marketsGrowth: 0.002, // legal markets
+    planCapital: 15, planSwitch: -0.006, // a new plan before five years are up wastes half-built projects
+    food: { base: 0.2, wealth: 0.18, min: 0.2, max: 0.9, markets: 0.05, black: 0.15, aid: 0.02, sanctions: 0.1, speed: 0.1,
+      badChance: 0.15, bad: 0.12, goodChance: 0.15, good: 0.05, hunger: 30 },
+    famine: { at: 0.3, end: 0.4, warn: 0.42, deaths: 0.004, unrest: 2, cult: 0.5, mood: 6, aidFood: 0.15, aidCult: 8, importCost: 0.02, importFood: 0.12 },
+    black: { base: 0.08, state: 0.07, hunger: 0.4, police: 0.03, markets: 0.1, max: 0.6, speed: 0.03, mood: 6, taxes: 2, irritate: 0.002 },
+    markets: { crackCapital: 10, crackCut: 0.12, legalCapital: 25, legalGrowth: 0.004 },
+    flee: { rate: 0.00004 },
+    patron: { full: 0, cut: -30, askCapital: 15, maxAid: 6, switchCapital: 25, switchRelation: 20, newAid: 1, candidates: ['CHN', 'RUS', 'SAU', 'ARE', 'IRN', 'QAT'] },
+    smuggle: { capital: 10, income: 0.6, risk: 0.02 },
+    nuke: { startCapital: 30, programCost: 0.4, build: 36, testCapital: 15, cult: 6, rally: 8, leverage: 35, leverageDecay: 1, outrage: 8, patronAnger: 6,
+      talkLeverage: 20, talkCapital: 15, aidPerLeverage: 0.04, lift: 3, disarmCapital: 30 },
+  },
 };
 
 /** The independent bank's habits. Gaps to its rule smaller than `gradual` points are closed `smooth` a month

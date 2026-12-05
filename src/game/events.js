@@ -11,6 +11,9 @@ import { describeBenefits } from './diplomacy.js';
 import { isOilProducer, SECTORS } from './sectors.js';
 import { LABOUR, CRISIS } from './econConfig.js';
 import { change3 } from './commodities.js';
+import { NO_ELECTIONS } from './intel.js';
+
+const NO_VOTE = new Set(NO_ELECTIONS);
 
 const pickOne = (list) => list[Math.floor(rand() * list.length)];
 
@@ -536,7 +539,7 @@ export const EVENTS = {
     weight: (g) => {
       const e = g.economy, c = CRISIS.imf;
       // Not in default: then it's too late for a programme.
-      if (e.currency.regime === 'union' || e.defaulted || (g.imfUntil >= 0 && g.month < g.imfUntil + 24)) return 0;
+      if (e.currency.regime === 'union' || e.defaulted || (g.imfUntil >= 0 && g.month < g.imfUntil + 24) || g.regime?.imf === false) return 0;
       if (e.inflation < c.offerInflation && e.rating < c.offerRating) return 0;
       return Math.min(3, 1 + 0.03 * Math.max(0, e.inflation - c.offerInflation));
     },
@@ -748,6 +751,53 @@ export const EVENTS = {
           { label: 'A public trial', run: () => { g.ctrl.cult = Math.min(100, g.ctrl.cult + 3); g.ctrl.terror = Math.min(1, g.ctrl.terror + 0.04); g.nudgeFactions({ [f.id]: -0.06 }); H.mood(g, { low: 1, middle: 1 }); return `${name} is sentenced to death, commuted to life. People cheer; ${f.name.toLowerCase()} is shaken.`; } },
           { label: 'Move them quietly to another post', run: () => { g.nudgeFactions({ [f.id]: 0.04 }); H.scandal(g, 1); return `${name} is moved to a ministry in the capital. ${f.name} is grateful.`; } },
           { label: 'Take a share and say nothing', run: () => { g.capital = Math.min(100, g.capital + 8); H.scandal(g, 2); g.nudgeFactions({ [f.id]: 0.06 }); return 'A villa by the sea appears in a cousin\u2019s name. The system takes care of its own.'; } },
+        ],
+      };
+    },
+  },
+
+  defector: {
+    regimeOnly: true, cooldown: 18,
+    weight: (g) => (g.ctrl ? Math.max(0, 0.08 + (g.approval < 40 ? 0.12 : 0) + (g.ctrl.food < 0.4 ? 0.1 : 0) - 0.02 * g.ctrl.police) : 0),
+    make(g) {
+      const free = Object.values(g.diplomacy.nations).filter((n) => !n.territory && !NO_VOTE.has(n.iso) && n.relation < 30).sort((a, b) => b.gdp - a.gdp).slice(0, 5);
+      const n = pickOne(free.length ? free : Object.values(g.diplomacy.nations));
+      const name = g.nameGen();
+      const who = pickOne([
+        { role: 'your ambassador in a European capital', what: 'the names of your agents abroad' },
+        { role: 'a senior general', what: 'army secrets' },
+        { role: g.ctrl.nuke ? 'a nuclear scientist' : 'a weapons engineer', what: 'weapons secrets' },
+        { role: 'the deputy head of the state bank', what: 'where the leadership hides its money' },
+        { role: 'a famous footballer on tour', what: 'stories of daily life' },
+      ]);
+      return {
+        icon: '🏃', title: 'A defector',
+        text: `${name}, ${who.role}, has fled to ${n.name} with ${who.what}. Foreign TV is interviewing them. Your people are not supposed to know.`,
+        choices: [
+          { label: 'Call it a kidnapping and demand them back', run: () => { g.diplomacy.nudge(n.iso, -10); g.ctrl.cult = Math.min(100, g.ctrl.cult + 1); return `${n.name} refuses. State TV says ${name} was abducted by foreign agents.`; } },
+          { label: 'Punish their family', run: () => { g.ctrl.terror = Math.min(1, g.ctrl.terror + 0.08); g.ctrl.prisoners += 12; g.nudgeFree(-3); g.nudgeFactions({ security: 0.03 }); return 'Their parents, brothers and sisters are sent to a camp. Every official thinking of fleeing knows it now.'; } },
+          { label: 'Say nothing', run: () => { g.ctrl.cult = Math.max(0, g.ctrl.cult - 3); H.scandal(g, 1); return 'Silence. But whispers spread: if even they ran, things must be bad.'; } },
+        ],
+      };
+    },
+  },
+  patronDemand: {
+    regimeOnly: true, cooldown: 30,
+    weight: (g) => (g.patronNation && g.ctrl.aid > 0 ? 0.12 : 0),
+    make(g) {
+      const n = g.patronNation;
+      const ask = pickOne([
+        { what: 'a 99-year lease on your best port for its navy', yes: { hard: -0.08, army: -0.04 }, label: 'Grant the lease' },
+        { what: 'to stop testing weapons near its border', yes: { army: -0.06 }, label: 'Agree', skip: !g.ctrl.nuke },
+        { what: 'the rights to your rare-earth and copper mines', yes: { hard: -0.06, tech: 0.03 }, label: 'Sign the mining deal', growth: 0.003 },
+        { what: 'you to hand over dissidents who fled to it, and to arrest its own', yes: { reform: -0.05, security: 0.03 }, label: 'Agree' },
+      ].filter((x) => !x.skip));
+      return {
+        icon: '🤝', title: `${n.name} wants something`,
+        text: `${n.name}, your patron, wants ${ask.what}. Its aid (about ${g.ctrl.aid}% of your GDP a year) keeps your economy afloat.`,
+        choices: [
+          { label: ask.label, run: () => { g.diplomacy.nudge(n.iso, 12); g.nudgeFactions(ask.yes); if (ask.growth) g.economy.growthShocks.push({ size: ask.growth, monthsLeft: 60 }); return `${n.name} is pleased, and the aid keeps flowing. Some in the Committee call it selling the country.`; } },
+          { label: 'Refuse', run: () => { g.diplomacy.nudge(n.iso, -20); g.nudgeFactions({ hard: 0.04 }); return `${n.name} is displeased. Its aid may not be so generous.`; } },
         ],
       };
     },

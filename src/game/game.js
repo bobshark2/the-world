@@ -19,6 +19,7 @@ import { StaffMethods } from './staff.js';
 import { IntelMethods } from './intel.js';
 import { HomeIntelMethods } from './domestic.js';
 import { RegimeMethods } from './regime.js';
+import { RegimeEconMethods } from './regimeEcon.js';
 import { InsurgencyMethods } from './insurgency.js';
 import { ResistanceMethods } from './resistance.js';
 import { billName } from './billNames.js';
@@ -961,6 +962,11 @@ export class Game {
 
   /** The best rating agencies will give after a default (index into RATINGS; 0 = no cap). */
   ratingCap() {
+    // Sanctioned countries outside the IMF (North Korea, Cuba) can't borrow on markets: B at best.
+    if (this.regime?.imf === false) return Math.max(5, this.defaultedAt == null ? 0 : this.defaultCap());
+    return this.defaultCap();
+  }
+  defaultCap() {
     if (this.defaultedAt == null) return 0;
     const since = this.month - this.defaultedAt;
     for (const [months, best] of CRISIS.default.ratingCaps) if (since < months) return best;
@@ -1886,5 +1892,6 @@ Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(StaffMe
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(IntelMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(HomeIntelMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(RegimeMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(RegimeEconMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(InsurgencyMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(ResistanceMethods));

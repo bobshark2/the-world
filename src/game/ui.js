@@ -4,6 +4,7 @@ import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, SHUTDOWN_ACTIO
 import { RATINGS, RATING_NOTES, PREMIUM } from './credit.js';
 import { REGIME_TYPES } from './regimes.js';
 import { POLICE_LEVELS, POLICE_BLURBS, CENSOR_LEVELS, CENSOR_BLURBS } from './regime.js';
+import { PLANS } from './regimeEcon.js';
 import { PARTIES, PARTY, POLICIES, POLICY, POLICY_GROUPS, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy, setPartySystem, partySystem, seatOrder } from './policies.js';
 import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
 import { lineChart, setChartContext, bindChartMarkers, clearChartHighlight } from './charts.js';
@@ -967,6 +968,86 @@ function renderTimeline() {
   body.querySelectorAll('[data-tl]').forEach((b) => b.addEventListener('click', () => { tlFilter = b.dataset.tl; renderTimeline(); }));
 }
 
+// ---------- Control (dictatorships): the plan, markets and food; the patron, sanctions and the bomb ----------
+function regimeEconHtml(g) {
+  const c = g.ctrl;
+  if (c.food === undefined) return '';
+  const K = REGIME.econ;
+  const plan = PLANS[c.plan];
+  const left = Math.max(0, 60 - (g.month - c.planSince));
+  const foodCls = c.famine ? 'bad' : c.food < K.famine.warn ? 'warn' : 'good';
+  return `
+    <div class="section">📋 Five-year plan</div>
+    ${row('Priority', `${plan.icon} ${esc(plan.label)}`)}
+    <div class="muted small">${esc(plan.blurb)} ${left ? `${Math.ceil(left / 12)} year${Math.ceil(left / 12) === 1 ? '' : 's'} left: a new plan before then wastes half-built projects.` : 'The plan has run its course: time for a new one.'}</div>
+    <div class="btns">${Object.entries(PLANS).map(([k, p]) => `<button class="${k === c.plan ? 'primary' : 'secondary'}" data-plan="${k}" ${k === c.plan || g.capital < K.planCapital ? 'disabled' : ''} title="${esc(p.blurb)}">${p.icon} ${esc(p.label)}</button>`).join('')}</div>
+    <div class="muted small">A new plan costs ⚡${K.planCapital}. Each faction prefers its own priority.</div>
+    <div class="section">🛒 Markets</div>
+    ${row('Black market', `${Math.round(c.black * 100)}% of what people buy`)}
+    ${row('Private markets', c.markets ? 'Legal' : 'Banned')}
+    <div class="muted small">The black market feeds people (approval) but dodges taxes, and hardliners hate it. It grows when the state owns everything, the plan neglects the shops, or people are hungry.</div>
+    <div class="btns"><button class="secondary" data-mkt="crackdown" ${g.capital >= K.markets.crackCapital ? '' : 'disabled'}>Raid the markets (⚡${K.markets.crackCapital})</button>
+      ${c.markets ? `<button class="secondary" data-mkt="close" ${g.capital >= K.markets.crackCapital ? '' : 'disabled'}>Ban private trade again (⚡${K.markets.crackCapital})</button>` : `<button class="primary" data-mkt="legalise" ${g.capital >= K.markets.legalCapital ? '' : 'disabled'}>Make markets legal (⚡${K.markets.legalCapital})</button>`}</div>
+    <div class="section">🌾 Food</div>
+    ${row('Food security', `<span class="${foodCls}">${c.famine ? 'Famine' : c.food < K.famine.warn ? 'Hungry' : c.food < 0.6 ? 'Tight' : 'Enough'}</span> (${Math.round(c.food * 100)} of 100)`)}
+    <div class="progress ${foodCls}"><i style="width:${Math.round(c.food * 100)}%"></i></div>
+    <div class="muted small">Famine below ${Math.round(K.famine.at * 100)}: people die, unrest builds and the cult fades. Wealth, an agricultural plan, legal markets, the black market and aid help; sanctions and bad harvests hurt. ${c.harvest < 0 ? '<b class="bad">This year\u2019s harvest was poor.</b>' : c.harvest > 0 ? 'This year\u2019s harvest was good.' : ''}</div>
+    ${c.famineDeaths ? row('Famine deaths', compact(c.famineDeaths)) : ''}
+    ${c.fled >= 100 ? row('Fled abroad', compact(c.fled)) : ''}`;
+}
+function regimeWorldHtml(g) {
+  const c = g.ctrl;
+  if (c.food === undefined) return '';
+  const K = REGIME.econ;
+  const n = g.patronNation;
+  const cands = g.patronCandidates();
+  const sanc = Object.values(g.diplomacy.nations).filter((x) => x.sanctionsUs);
+  const N = K.nuke;
+  const nukeLabel = ['None', 'Secret programme', 'Tested', 'Arsenal'][c.nuke];
+  return `
+    <div class="section">🤝 Patron</div>
+    ${n ? `${row('Patron', `<a class="link" data-iso="${n.iso}">${esc(n.name)}</a> · relations ${Math.round(n.relation)}`)}
+      ${row('Aid', `${g.aidFlow}% of GDP a year${g.aidFlow < c.aid ? ` <span class="bad">(cut from ${c.aid}%)</span>` : ''}`)}
+      <div class="muted small">Aid flows in full while relations stay at ${K.patron.full} or above, half down to ${K.patron.cut}, and stops below. It also brings food.</div>
+      <div class="btns"><button class="secondary" data-pat="ask" ${g.capital >= K.patron.askCapital && g.month - c.askedAt >= 12 ? '' : 'disabled'} title="Once a year. They will want something in return.">Ask for more aid (⚡${K.patron.askCapital})</button></div>`
+    : '<div class="muted small">No patron: you stand alone.</div>'}
+    ${cands.length ? `<div class="muted small">Could back you instead (relations ${K.patron.switchRelation}+): </div><div class="btns">${cands.map((x) => `<button class="secondary" data-pat="switch" data-k="${x.iso}" ${g.capital >= K.patron.switchCapital ? '' : 'disabled'}>Turn to ${esc(x.name)} (⚡${K.patron.switchCapital})</button>`).join('')}</div>` : ''}
+    <div class="section">🚫 Sanctions</div>
+    ${row('Countries sanctioning you', `${sanc.length} · ${Math.round(g.sanctionShare * 100)}% of the world economy`)}
+    <div class="muted small">${sanc.length ? esc(sanc.sort((a, b) => b.gdp - a.gdp).slice(0, 8).map((x) => x.name).join(', ')) + (sanc.length > 8 ? ' and others. ' : '. ') : ''}Sanctions cost about ${(K.sanctionDrag * g.sanctionShare * 100 * (c.smuggle ? 0.5 : 1)).toFixed(2)} points of growth a year and some food.</div>
+    ${row('Smuggling', c.smuggle ? 'Running' : 'Off')}
+    <div class="btns">${c.smuggle ? '<button class="secondary" data-smug="0">Wind it down</button>' : `<button class="secondary" data-smug="1" ${g.capital >= K.smuggle.capital && sanc.length ? '' : 'disabled'}>Smuggle round sanctions (⚡${K.smuggle.capital})</button>`}</div>
+    <div class="muted small">Front companies, ship-to-ship transfers and stolen cryptocurrency: about ${K.smuggle.income}% of GDP a year, and halves the sanctions' bite. Each month there is a ${Math.round(K.smuggle.risk * 100)}% chance it is exposed, and more countries sanction you.</div>
+    <div class="section">☢️ The bomb</div>
+    ${row('Nuclear weapons', nukeLabel)}
+    ${c.nuke === 1 ? row('Device ready', g.canTest ? 'Now' : `in about ${N.build - (g.month - c.nukeSince)} months`) : ''}
+    ${c.nuke ? row('Leverage abroad', `${Math.round(c.leverage)} of 100`) : ''}
+    ${g.month < c.freezeUntil ? `<div class="note warn">You promised to freeze testing until ${fmtMonth(new Date(Date.UTC(2026, c.freezeUntil, 1)))}. Testing before then breaks the deal.</div>` : ''}
+    <div class="btns">
+      ${c.nuke ? '' : `<button class="secondary" data-nuke="start" ${g.capital >= N.startCapital ? '' : 'disabled'}>Start a secret programme (⚡${N.startCapital})</button>`}
+      ${c.nuke ? `<button class="danger" data-nuke="test" ${g.canTest && g.capital >= N.testCapital ? '' : 'disabled'}>${c.nuke === 1 ? 'Test a nuclear device' : 'Nuclear and missile tests'} (⚡${N.testCapital})</button>` : ''}
+      ${c.nuke ? `<button class="secondary" data-nuke="talks" ${c.leverage >= N.talkLeverage && g.capital >= N.talkCapital ? '' : 'disabled'} title="Needs leverage ${N.talkLeverage}+">Talks: a freeze for aid (⚡${N.talkCapital})</button>` : ''}
+      ${c.nuke ? `<button class="secondary" data-nuke="disarm" ${g.capital >= N.disarmCapital ? '' : 'disabled'}>Give up the bomb (⚡${N.disarmCapital})</button>` : ''}
+    </div>
+    <div class="muted small">${c.nuke ? `Tests rally the country (cult +${N.cult}, unrest −${N.rally}) and build leverage, but bring sanctions and anger your patron. Spend leverage at talks: aid and some sanctions lifted for a two-year freeze. Giving up the bomb ends all sanctions, but the army and hardliners may never forgive you.` : `A programme costs ${N.programCost}% of GDP a year and takes about ${Math.round(N.build / 12)} years. Nuclear powers are rarely invaded.`}</div>`;
+}
+function bindRegimeEcon(body) {
+  const g = game;
+  const done = (msg) => { if (msg) toast(msg); render(); };
+  body.querySelectorAll('[data-plan]').forEach((b) => b.addEventListener('click', () => { const p = PLANS[b.dataset.plan]; confirmDialog(`New plan: ${p.label}?`, `${p.blurb}${g.month - g.ctrl.planSince < 60 ? ' The current plan isn\u2019t finished: switching now wastes half-built projects (growth falls for a year).' : ''}`, 'Adopt the plan', false, () => g.setPlan(b.dataset.plan)); }));
+  body.querySelectorAll('[data-mkt]').forEach((b) => b.addEventListener('click', () => done(g.marketAction(b.dataset.mkt))));
+  body.querySelectorAll('[data-pat]').forEach((b) => b.addEventListener('click', () => done(b.dataset.pat === 'ask' ? g.askPatron() : g.switchPatron(b.dataset.k))));
+  body.querySelectorAll('[data-smug]').forEach((b) => b.addEventListener('click', () => done(g.setSmuggling(b.dataset.smug === '1'))));
+  body.querySelectorAll('[data-nuke]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.nuke;
+    if (k === 'start') return confirmDialog('A nuclear programme?', `Build the bomb in secret: ${REGIME.econ.nuke.programCost}% of GDP a year for about ${Math.round(REGIME.econ.nuke.build / 12)} years before a device can be tested.`, 'Begin', true, () => g.startNukes());
+    if (k === 'test') return confirmDialog('Test?', 'A test rallies the country and builds leverage abroad. Free countries will add sanctions, and your patron will be angry.', 'Test', true, () => g.weaponsTest());
+    if (k === 'talks') return confirmDialog('Nuclear talks?', 'Trade your leverage for aid, food and some sanctions relief, and promise to freeze testing for two years. The generals won\u2019t like it.', 'Go to the summit', false, () => g.nuclearTalks());
+    if (k === 'disarm') return confirmDialog('Give up the bomb?', 'All sanctions end and the world warms to you. The army and the hardliners will be furious: a coup or a purge becomes much likelier. And without the bomb, you can be invaded.', 'Disarm', true, () => g.disarm());
+  }));
+  body.querySelectorAll('[data-iso]').forEach((el) => el.addEventListener('click', () => hooks.selectIso?.(el.dataset.iso)));
+}
+
 // ---------- Control (dictatorships): secret police, censorship, the cult, camps and purges ----------
 function renderControl() {
   const g = game;
@@ -997,7 +1078,8 @@ function renderControl() {
     ${row('Fear', `${Math.round(g.fear * 100)}%`)}
     ${row('Fear in the Committee', `${Math.round(c.terror * 100)}%`)}
     <div class="muted small">A frightened Committee plots less and is slower to vote against you. It fades a little every month.</div>
-    ${row('Cost of the secret police and the camps', `${money(e.regimeCost)}/yr (${pct((e.regimeCost / e.gdp) * 100, 2)} of GDP)`)}
+    ${row(e.regimeCost >= 0 ? 'Net cost of control, minus aid' : 'Net income: aid and smuggling, minus control', `${money(Math.abs(e.regimeCost))}/yr (${pct((Math.abs(e.regimeCost) / e.gdp) * 100, 2)} of GDP)`)}
+    ${regimeEconHtml(g)}
 
     <div class="section">🕵️ Secret police</div>
     ${levelBtns('police', POLICE_LEVELS, POLICE_BLURBS)}
@@ -1028,7 +1110,9 @@ function renderControl() {
     <div class="section">⚖️ Show trials</div>
     ${rivals.length ? rivals.map((r) => `<div class="bloc"><div class="bloc-head"><b>${esc(r.name)}</b> <span class="muted small">${esc(g.rivalRole(r.role).label)} · ${esc(PARTY[r.party]?.name || '')} · clout ${Math.round(r.clout)}</span></div>
       <div class="btns"><button class="secondary" data-trial="${r.id}" ${g.capital >= REGIME.trial.capital ? '' : 'disabled'}>Put on trial (⚡${REGIME.trial.capital})</button> <span class="muted small">${Math.round(g.trialChance * 100)}% chance they confess</span></div></div>`).join('') : '<div class="muted small">No rivals right now.</div>'}
-    <div class="muted small">A confession removes them and feeds the cult. If they refuse, they become a hero.</div>`;
+    <div class="muted small">A confession removes them and feeds the cult. If they refuse, they become a hero.</div>
+    ${regimeWorldHtml(g)}`;
+  bindRegimeEcon(body);
   body.querySelectorAll('[data-ctl]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.ctl;
     if (k === 'police' || k === 'censor') return confirmDialog(`${k === 'police' ? 'Secret police' : 'Censorship'}: ${(k === 'police' ? POLICE_LEVELS : CENSOR_LEVELS)[+b.dataset.k]}?`, (k === 'police' ? POLICE_BLURBS : CENSOR_BLURBS)[+b.dataset.k], 'Do it', false, () => g.setControl(k, +b.dataset.k));

@@ -164,6 +164,7 @@ export function fillDefaults(game) {
   game.unrest ??= 0; // dictatorships: how close the streets are to rising
   game.unrestWarned ??= false;
   if (game.ctrl === undefined) game.initControl(); // dictatorships: the tools of control (secret police, cult, camps)
+  else if (game.ctrl && game.ctrl.food === undefined) { game.initRegimeEcon(); game.applyControl(); } // and their economy
   if (game.defaultedAt === undefined) game.defaultedAt = e.defaulted ? game.month : null;
   for (const m of game.members || []) m.credit ??= 0;
   e.fillDefaults?.();

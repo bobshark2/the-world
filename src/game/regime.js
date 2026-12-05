@@ -10,6 +10,7 @@ import { regimeOf, REGIME_TYPES } from './regimes.js';
 import { PARTY, PARTIES } from './policies.js';
 import { makeNoise, createLegislator } from './legislature.js';
 import { markOther } from './timeline.js';
+import { PLANS } from './regimeEcon.js';
 import { NO_ELECTIONS } from './intel.js';
 import { the } from './worldData.js';
 
@@ -39,6 +40,7 @@ export const RegimeMethods = {
   initControl() {
     const c = this.regime?.control;
     this.ctrl = c ? { police: c.police, censor: c.censor, cult: c.cult, prisoners: c.prisoners, terror: 0, lastPurge: -99, purged: 0, trials: 0, arrests: 0, grewAt: this.month, leakAt: -99 } : null;
+    this.initRegimeEcon();
     this.applyControl();
   },
   /** What the regime's tools cost and do to the economy (read by the economy next month). */
@@ -47,9 +49,10 @@ export const RegimeMethods = {
     const c = this.ctrl;
     if (!c) { e.regimeCost = 0; e.regimeMood = 0; e.regimeDrag = 0; return; }
     const perHead = e.gdp / Math.max(1, e.population);
-    e.regimeCost = (e.gdp * REGIME.police.cost[c.police]) / 100 + c.prisoners * REGIME.camps.perPrisoner * perHead;
-    e.regimeMood = c.cult * REGIME.cult.mood;
-    e.regimeDrag = c.censor * REGIME.censor.growth;
+    const fx = this.regimeEconFx();
+    e.regimeCost = (e.gdp * (REGIME.police.cost[c.police] + fx.cost)) / 100 + c.prisoners * REGIME.camps.perPrisoner * perHead;
+    e.regimeMood = c.cult * REGIME.cult.mood + fx.mood;
+    e.regimeDrag = c.censor * REGIME.censor.growth + fx.drag;
   },
   /** Free countries' governments react to what you do. */
   nudgeFree(v) {
@@ -90,6 +93,7 @@ export const RegimeMethods = {
       c.leakAt = m;
       this.campLeak();
     }
+    this.stepRegimeEcon();
     this.applyControl();
   },
 
@@ -368,7 +372,7 @@ export const RegimeMethods = {
     const C = REGIME.crush;
     const p = this.policy;
     const lo = (fid) => (PARTY[fid] ? (this.factionLoyalty(fid) + 1) / 2 : 0.5);
-    const chance = Math.min(C.max, C.base + C.security * lo('security') + C.army * lo('army') + C.arms * (p.policeArms ?? 2));
+    const chance = Math.min(C.max, C.base + C.security * lo('security') + C.army * lo('army') + C.arms * (p.policeArms ?? 2) + (PLANS[this.ctrl?.plan]?.crush || 0));
     const e = this.economy;
     this.unrest = 99; // until a choice is made
     this.prompts.push({
