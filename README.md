@@ -374,6 +374,23 @@ The Control tab also runs the regime's economy and its place in the world:
 - **The bomb**: start a secret programme, test (a rally at home, leverage abroad, sanctions), trade leverage at
   talks for aid and sanctions relief, or give it up for good, to the fury of the generals.
 
+How it ends:
+
+- **Succession.** You inherit the real leader's age, and the old fall ill and die (roughly real mortality). Name
+  an heir, your son or daughter (a dynasty: the cult mostly carries over) or a protégé from your faction, and when
+  you die you play on as them. Die without one and the factions fight over what you leave. With an heir you can
+  also retire on your own terms.
+- **The way out.** Open up (free the press and the internet), then legalise opposition parties and call free
+  elections a year later. Each step angers hardliners, the secret police and the army, who may try a coup: call
+  the people into the streets, or give in. An uprising can also end at a round table, with elections in six
+  months. At the first free elections the Committee's factions become ordinary parties, sanctions are lifted, and
+  you face the voters. Win and you lead a democracy; lose and you leave as the one who brought freedom.
+- **Collapse.** Purges, coups and uprisings, as above.
+
+Other countries' dictatorships change too: coups, crushed protests, deaths in office, and now and then a dictatorship
+becomes a democracy or a poorer democracy slides into dictatorship. Regime changes in big countries appear on the
+Timeline.
+
 North Korea and Cuba aren't IMF members: no IMF programme, and agencies rate them B at best.
 
 Events written for democracies (critical press reports, opposition leaders, protests over a new law) don't happen

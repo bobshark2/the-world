@@ -5,6 +5,7 @@ import { RATINGS, RATING_NOTES, PREMIUM } from './credit.js';
 import { REGIME_TYPES } from './regimes.js';
 import { POLICE_LEVELS, POLICE_BLURBS, CENSOR_LEVELS, CENSOR_BLURBS } from './regime.js';
 import { PLANS } from './regimeEcon.js';
+import { HEIRS } from './regimeEnd.js';
 import { PARTIES, PARTY, POLICIES, POLICY, POLICY_GROUPS, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy, setPartySystem, partySystem, seatOrder } from './policies.js';
 import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
 import { lineChart, setChartContext, bindChartMarkers, clearChartHighlight } from './charts.js';
@@ -109,7 +110,7 @@ export function showSetup(country, onStart) {
     root.querySelectorAll('input[name="world"]').forEach((r) => r.addEventListener('change', () => { settings.world = r.value; render(); }));
     root.querySelector('[data-act="cancel"]').addEventListener('click', () => {
       closeModal();
-      if (game) setPartySystem(game.country.stats.iso3); // back to the parties of the game in progress
+      if (game) setPartySystem(game.country.stats.iso3, { free: !!game.freed }); // back to the parties of the game in progress
     });
     root.querySelector('[data-act="start"]').addEventListener('click', () => { closeModal(); onStart(party); });
   };
@@ -487,7 +488,7 @@ function newsSummary(p) {
     const diff = mine - p.before[game.leaderParty];
     return { tone: mine > 50 ? 'good' : diff < 0 ? 'bad' : '', icon: '🏛', title: 'Election results', text: `Your party won ${mine} seats (${diff >= 0 ? '+' : ''}${diff}). ${mine > 50 ? 'A majority!' : 'No majority: you\'ll need allies.'}` };
   }
-  if (p.type === 'leaderElection') return { tone: 'good', icon: '🎉', title: 'You were re-elected!', text: `You won ${pct(p.share)} of the vote.` };
+  if (p.type === 'leaderElection') return { tone: 'good', icon: '🎉', title: p.founding ? 'You won the first free election!' : 'You were re-elected!', text: `You won ${pct(p.share)} of the vote.` };
   const t = p.text || '';
   return { tone: GOOD_NEWS.test(p.title) ? 'good' : BAD_NEWS.test(p.title) ? 'bad' : '', icon: '📰', title: p.title, text: t.length > 150 ? `${t.slice(0, 147).replace(/\s+\S*$/, '')}…` : t };
 }
@@ -1031,6 +1032,42 @@ function regimeWorldHtml(g) {
     </div>
     <div class="muted small">${c.nuke ? `Tests rally the country (cult +${N.cult}, unrest −${N.rally}) and build leverage, but bring sanctions and anger your patron. Spend leverage at talks: aid and some sanctions lifted for a two-year freeze. Giving up the bomb ends all sanctions, but the army and hardliners may never forgive you.` : `A programme costs ${N.programCost}% of GDP a year and takes about ${Math.round(N.build / 12)} years. Nuclear powers are rarely invaded.`}</div>`;
 }
+function regimeEndHtml(g) {
+  const r = g.ruler;
+  const t = g.transition;
+  const K = REGIME.end;
+  const heir = r?.heir;
+  const step = !t ? 0 : t.stage;
+  return `
+    ${r ? `<div class="section">👑 Succession</div>
+    ${row('Your age', `${r.age}`)}
+    ${row('Health', `<span class="${r.health < 0.5 ? 'bad' : r.health < 0.8 ? 'warn' : ''}">${g.rulerHealthLabel}</span>`)}
+    ${r.generation > 1 ? row('Generation', `${r.generation}${r.generation === 2 ? 'nd' : r.generation === 3 ? 'rd' : 'th'} ruler of your line`) : ''}
+    ${row('Heir', heir ? `${esc(heir.name)} · ${heir.type === 'family' ? 'your child' : 'a protégé'}` : '<span class="warn">None</span>')}
+    <div class="muted small">When you die, your heir takes over and you play on as them. Die without one and the factions fight over what you leave: you may lose everything. ${heir ? '' : 'The old ruler\u2019s chance of dying grows every year.'}</div>
+    <div class="btns">${Object.entries(HEIRS).map(([k, h]) => `<button class="secondary" data-heir="${k}" ${g.capital >= K.heir.capital && heir?.type !== k ? '' : 'disabled'} title="${esc(h.blurb)}">${heir ? 'Instead: ' : 'Name '}${esc(h.label.toLowerCase())} (⚡${K.heir.capital})</button>`).join('')}
+      ${heir ? `<button class="secondary" data-end="retire" ${g.capital >= K.heir.capital ? '' : 'disabled'}>Retire and hand over power</button>` : ''}</div>` : ''}
+    <div class="section">🕊️ The way out</div>
+    <div class="muted small">Lead your country to democracy: first open up, then legalise opposition parties, then hold free elections. Each step angers hardliners, the secret police and the army, who may try a coup. If you get there, the Committee's factions become ordinary parties and you face the voters.</div>
+    ${t ? row('Stage', ['', 'Openness', 'Free elections set', 'Democracy'][step]) : ''}
+    ${t?.electionAt != null && step === 2 ? row('Free elections', `${fmtMonth(new Date(Date.UTC(2026, t.electionAt, 1)))} (${t.electionAt - g.month} months)`) : ''}
+    <div class="btns">
+      ${!t ? `<button class="primary" data-end="open" ${g.capital >= K.reform.openCapital ? '' : 'disabled'}>1. Open up: free the press and the internet (⚡${K.reform.openCapital})</button>` : ''}
+      ${step === 1 ? `<button class="primary" data-end="parties" ${g.capital >= K.reform.partiesCapital && g.month - t.since >= K.reform.gap ? '' : 'disabled'} title="${g.month - t.since < K.reform.gap ? `Possible in ${K.reform.gap - (g.month - t.since)} months` : ''}">2. Legalise opposition parties and call elections (⚡${K.reform.partiesCapital})</button>` : ''}
+    </div>
+    ${step === 1 && g.month - t.since < K.reform.gap ? `<div class="muted small">Step 2 is possible in ${K.reform.gap - (g.month - t.since)} months.</div>` : ''}`;
+}
+function bindRegimeEnd(body) {
+  const g = game;
+  body.querySelectorAll('[data-heir]').forEach((b) => b.addEventListener('click', () => confirmDialog(`Heir: ${HEIRS[b.dataset.heir].label.toLowerCase()}?`, HEIRS[b.dataset.heir].blurb, 'Name them', false, () => g.nameHeir(b.dataset.heir))));
+  body.querySelectorAll('[data-end]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.end;
+    if (k === 'retire') return confirmDialog('Retire?', `Hand power to ${g.ruler.heir.name} and retire. This ends your game, on your own terms.`, 'Retire', true, () => g.stepDown());
+    if (k === 'open') return confirmDialog('Open up?', 'Censors go home, the press may criticise you, foreign websites are unblocked. Unrest rises at first as people speak out; reformers and the free world cheer; hardliners, the secret police and the army are alarmed.', 'Open up', false, () => g.reformOpen());
+    if (k === 'parties') return confirmDialog('Legalise opposition parties?', `Free elections in ${REGIME.end.reform.electionIn} months. If you lose, your game ends, but as the one who brought freedom. Hardliners may try a coup before then.`, 'Call elections', true, () => g.reformParties());
+  }));
+}
+
 function bindRegimeEcon(body) {
   const g = game;
   const done = (msg) => { if (msg) toast(msg); render(); };
@@ -1111,8 +1148,10 @@ function renderControl() {
     ${rivals.length ? rivals.map((r) => `<div class="bloc"><div class="bloc-head"><b>${esc(r.name)}</b> <span class="muted small">${esc(g.rivalRole(r.role).label)} · ${esc(PARTY[r.party]?.name || '')} · clout ${Math.round(r.clout)}</span></div>
       <div class="btns"><button class="secondary" data-trial="${r.id}" ${g.capital >= REGIME.trial.capital ? '' : 'disabled'}>Put on trial (⚡${REGIME.trial.capital})</button> <span class="muted small">${Math.round(g.trialChance * 100)}% chance they confess</span></div></div>`).join('') : '<div class="muted small">No rivals right now.</div>'}
     <div class="muted small">A confession removes them and feeds the cult. If they refuse, they become a hero.</div>
-    ${regimeWorldHtml(g)}`;
+    ${regimeWorldHtml(g)}
+    ${regimeEndHtml(g)}`;
   bindRegimeEcon(body);
+  bindRegimeEnd(body);
   body.querySelectorAll('[data-ctl]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.ctl;
     if (k === 'police' || k === 'censor') return confirmDialog(`${k === 'police' ? 'Secret police' : 'Censorship'}: ${(k === 'police' ? POLICE_LEVELS : CENSOR_LEVELS)[+b.dataset.k]}?`, (k === 'police' ? POLICE_BLURBS : CENSOR_BLURBS)[+b.dataset.k], 'Do it', false, () => g.setControl(k, +b.dataset.k));
@@ -2184,7 +2223,7 @@ function showPrompt(p) {
     }));
   } else if (p.type === 'leaderElection') {
     const opp = PARTY[p.opponent.party];
-    html = `<h2 class="${p.won ? 'good' : 'bad'}">${p.won ? 'You were re-elected!' : 'You lost the election'}</h2>
+    html = `<h2 class="${p.won ? 'good' : 'bad'}">${p.won ? (p.founding ? 'You won the first free election!' : 'You were re-elected!') : 'You lost the election'}</h2>
       <div class="breakdown">
         ${row(`<i class="dot" style="background:${PARTY[game.leaderParty].color}"></i>You (${PARTY[game.leaderParty].short})`, `<b>${pct(p.share)}</b>`)}
         ${row(`<i class="dot" style="background:${opp.color}"></i>${esc(p.opponent.name)} (${opp.short})`, `<b>${pct(100 - p.share)}</b>`)}

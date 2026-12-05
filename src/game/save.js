@@ -165,6 +165,10 @@ export function fillDefaults(game) {
   game.unrestWarned ??= false;
   if (game.ctrl === undefined) game.initControl(); // dictatorships: the tools of control (secret police, cult, camps)
   else if (game.ctrl && game.ctrl.food === undefined) { game.initRegimeEcon(); game.applyControl(); } // and their economy
+  game.transition ??= null; // how a dictatorship ends: succession, reform, and the world's dictatorships
+  game.freed ??= false;
+  if (game.ruler === undefined) game.initSuccession();
+  game.initWorldRegimes();
   if (game.defaultedAt === undefined) game.defaultedAt = e.defaulted ? game.month : null;
   for (const m of game.members || []) m.credit ??= 0;
   e.fillDefaults?.();
@@ -184,7 +188,7 @@ export function deserialize(text) {
   if (!(data.v >= 1 && data.v <= SAVE_VERSION)) throw new Error('This save is from an incompatible version of the game.');
   const game = decode(data.nodes);
   if (!(game instanceof Game)) throw new Error('Not a saved game.');
-  setPartySystem(game.country.stats.iso3);
+  setPartySystem(game.country.stats.iso3, { free: !!game.freed });
   // Saves before version 3 had no seeded stream: start one.
   if (!game.rng) game.rng = makeStream();
   useStream(game.rng);

@@ -11,7 +11,6 @@ import { PARTY, PARTIES } from './policies.js';
 import { makeNoise, createLegislator } from './legislature.js';
 import { markOther } from './timeline.js';
 import { PLANS } from './regimeEcon.js';
-import { NO_ELECTIONS } from './intel.js';
 import { the } from './worldData.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -23,7 +22,7 @@ export const CENSOR_BLURBS = ['Foreign news and sites are open. Growth isn\u2019
 
 export const RegimeMethods = {
   /** The regime you lead, or null in a country with real elections. */
-  get regime() { return regimeOf(this.country.stats.iso3); },
+  get regime() { return this.freed ? null : regimeOf(this.country.stats.iso3); },
   get regimeType() { return this.regime ? REGIME_TYPES[this.regime.type] : null; },
   /** "General Secretary", "President"... */
   get regimeTitle() { return this.regime?.title || 'Leader'; },
@@ -31,7 +30,10 @@ export const RegimeMethods = {
   initRegime() {
     this.unrest = 0; // 0–100: at 100 the streets rise
     this.unrestWarned = false;
+    this.transition = null; // the way out: { stage 1 (open) | 2 (elections set) | 3 (done), since, electionAt, coupAt }
+    this.freed = false; // a former dictatorship that held free elections
     this.initControl();
+    this.initSuccession();
   },
 
   // ---------- The tools of control ----------
@@ -56,7 +58,7 @@ export const RegimeMethods = {
   },
   /** Free countries' governments react to what you do. */
   nudgeFree(v) {
-    for (const n of Object.values(this.diplomacy.nations)) if (!n.territory && !NO_ELECTIONS.includes(n.iso)) this.diplomacy.nudge(n.iso, v);
+    for (const n of Object.values(this.diplomacy.nations)) if (!n.territory && this.isFree(n.iso)) this.diplomacy.nudge(n.iso, v);
   },
   nudgeFactions(map) {
     for (const m of this.members) if (map[m.party]) m.relationship = clamp(m.relationship + map[m.party], -1, 1);
@@ -343,6 +345,10 @@ export const RegimeMethods = {
   stepRegime() {
     const m = this.month;
     if (this.ctrl) this.stepControl();
+    this.stepSuccession();
+    if (this.over) return;
+    this.stepTransition();
+    if (this.over || this.freed) return;
     const p = this.policy;
     const U = REGIME.unrest;
     // Unrest builds while people are miserable; cameras and police slow it, they don't stop it.
@@ -385,7 +391,7 @@ export const RegimeMethods = {
             e.addScandal(15);
             if (this.ctrl) { this.ctrl.cult = Math.max(0, this.ctrl.cult - REGIME.cult.crisis); this.ctrl.terror = Math.min(1, this.ctrl.terror + 0.2); }
             e.groupBoost.low -= 4; e.groupBoost.middle -= 3;
-            for (const n of Object.values(this.diplomacy.nations)) if (!n.territory && !NO_ELECTIONS.includes(n.iso)) this.diplomacy.nudge(n.iso, -8);
+            for (const n of Object.values(this.diplomacy.nations)) if (!n.territory && this.isFree(n.iso)) this.diplomacy.nudge(n.iso, -8);
             markOther(this, { kind: 'election', icon: '🔥', title: 'Crushed an uprising', imp: 3 });
             this.log('The uprising was crushed. The world condemns the killings.', 'bad');
             return 'Tanks clear the squares. Hundreds are dead and thousands arrested. Order returns; the hatred does not go away, and free countries condemn you.';
@@ -410,6 +416,7 @@ export const RegimeMethods = {
           markOther(this, { kind: 'election', icon: '🕊️', title: 'Gave ground to an uprising', imp: 3 });
           return 'The crowds thin as you promise change. Hardliners and the secret police call it weakness.';
         } },
+        { label: 'Open round-table talks with the opposition: free elections in six months', run: () => this.roundTable() },
         { label: 'Flee abroad', run: () => {
           this.over = true;
           this.prompts.push({ type: 'gameover', reason: 'You fled abroad with what you could carry as the crowds stormed the palace.' });

@@ -20,6 +20,7 @@ import { IntelMethods } from './intel.js';
 import { HomeIntelMethods } from './domestic.js';
 import { RegimeMethods } from './regime.js';
 import { RegimeEconMethods } from './regimeEcon.js';
+import { RegimeEndMethods } from './regimeEnd.js';
 import { InsurgencyMethods } from './insurgency.js';
 import { ResistanceMethods } from './resistance.js';
 import { billName } from './billNames.js';
@@ -153,6 +154,7 @@ export class Game {
     this.initStaff();
     this.initIntel();
     this.initHome();
+    this.initWorldRegimes();
     this.initRegime();
     this.history = [];
     this.timeline = []; // laws passed and major events, for the chart markers
@@ -1812,6 +1814,7 @@ export class Game {
     this.stepStaff();
     this.stepIntel();
     this.stepHome();
+    this.stepWorldRegimes();
     this.stepCurrency();
     this.stepCycle();
     this.stepEvents();
@@ -1893,5 +1896,6 @@ Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(IntelMe
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(HomeIntelMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(RegimeMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(RegimeEconMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(RegimeEndMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(InsurgencyMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(ResistanceMethods));

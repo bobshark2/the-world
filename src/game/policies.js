@@ -179,9 +179,10 @@ export const PARTY = { ...ARCHETYPE };
 export const partySystem = { real: false, chamber: 'Legislature', electionEvery: 24, firstElection: 22, threshold: 0, regime: null };
 
 /** Use a country's real parties if we have them, otherwise the generic five. */
-export function setPartySystem(iso3) {
-  // Totalitarian and one-party states: the ruling party's factions stand in for parties (regimes.js).
-  const sys = REAL_SYSTEMS[iso3] || regimeSystem(iso3);
+export function setPartySystem(iso3, { free = false } = {}) {
+  // Totalitarian and one-party states: the ruling party's factions stand in for parties (regimes.js),
+  // until free elections (free: true) bring ordinary parties.
+  const sys = REAL_SYSTEMS[iso3] || (free ? null : regimeSystem(iso3));
   PARTIES.length = 0;
   for (const k of Object.keys(PARTY)) delete PARTY[k];
   if (sys) {

@@ -10,7 +10,6 @@
 // - The bomb: tests rally the country and buy leverage abroad, which you can trade for aid at talks.
 import { rand } from './rng.js';
 import { REGIME } from './econConfig.js';
-import { NO_ELECTIONS } from './intel.js';
 import { markOther } from './timeline.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -290,7 +289,7 @@ export const RegimeEconMethods = {
     return on ? 'Front companies, ship-to-ship transfers at sea and hackers stealing cryptocurrency: money gets round the sanctions.' : 'The smuggling networks are wound down.';
   },
   smugglingExposed() {
-    const free = Object.values(this.diplomacy.nations).filter((n) => !n.territory && !NO_ELECTIONS.includes(n.iso) && !n.sanctionsUs && n.relation < 20).sort((a, b) => b.gdp - a.gdp);
+    const free = Object.values(this.diplomacy.nations).filter((n) => !n.territory && this.isFree(n.iso) && !n.sanctionsUs && n.relation < 20).sort((a, b) => b.gdp - a.gdp);
     const hit = free.slice(0, 2);
     for (const n of hit) { n.sanctionsUs = true; this.diplomacy.nudge(n.iso, -10); }
     this.nudgeFree(-2);
@@ -332,7 +331,7 @@ export const RegimeEconMethods = {
     const broke = this.month < c.freezeUntil;
     if (broke) { this.nudgeFree(-K.outrage); c.freezeUntil = -1; }
     // The closest neighbours and the biggest free economies add sanctions.
-    const add = Object.values(this.diplomacy.nations).filter((n) => !n.territory && !NO_ELECTIONS.includes(n.iso) && !n.sanctionsUs).sort((a, b) => b.gdp - a.gdp).slice(0, first ? 4 : 2);
+    const add = Object.values(this.diplomacy.nations).filter((n) => !n.territory && this.isFree(n.iso) && !n.sanctionsUs).sort((a, b) => b.gdp - a.gdp).slice(0, first ? 4 : 2);
     for (const n of add) n.sanctionsUs = true;
     this.applyControl();
     markOther(this, { kind: 'event', icon: '☢️', title: first ? 'First nuclear test' : 'Nuclear and missile tests', imp: 3 });

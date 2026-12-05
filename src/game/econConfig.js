@@ -146,6 +146,13 @@ export const REGIME = {
     nuke: { startCapital: 30, programCost: 0.4, build: 36, testCapital: 15, cult: 6, rally: 8, leverage: 35, leverageDecay: 1, outrage: 8, patronAnger: 6,
       talkLeverage: 20, talkCapital: 15, aidPerLeverage: 0.04, lift: 3, disarmCapital: 30 },
   },
+  // How it ends (regimeEnd.js): health, heirs, reform, and the world's dictatorships (monthly chances).
+  end: {
+    health: { from: 62, per: 0.0006, hit: 0.35, heal: 0.008, mortality: 0.00012, ageing: 0.09 }, // death: 0.4%/yr at 60, 4%/yr at 80
+    heir: { capital: 15, familyAge: 34, protegeAge: 58, familyCult: 0.7, protegeCult: 0.35 },
+    reform: { openCapital: 20, openUnrest: 10, partiesCapital: 30, gap: 12, electionIn: 12, coup: 0.05, coupLoyalty: -0.2 },
+    world: { fall: 0.0009, die: 0.0005, slide: 0.00015, slideGdp: 15000, bigGdp: 3e11 },
+  },
 };
 
 /** The independent bank's habits. Gaps to its rule smaller than `gradual` points are closed `smooth` a month

@@ -11,9 +11,7 @@ import { describeBenefits } from './diplomacy.js';
 import { isOilProducer, SECTORS } from './sectors.js';
 import { LABOUR, CRISIS } from './econConfig.js';
 import { change3 } from './commodities.js';
-import { NO_ELECTIONS } from './intel.js';
 
-const NO_VOTE = new Set(NO_ELECTIONS);
 
 const pickOne = (list) => list[Math.floor(rand() * list.length)];
 
@@ -760,7 +758,7 @@ export const EVENTS = {
     regimeOnly: true, cooldown: 18,
     weight: (g) => (g.ctrl ? Math.max(0, 0.08 + (g.approval < 40 ? 0.12 : 0) + (g.ctrl.food < 0.4 ? 0.1 : 0) - 0.02 * g.ctrl.police) : 0),
     make(g) {
-      const free = Object.values(g.diplomacy.nations).filter((n) => !n.territory && !NO_VOTE.has(n.iso) && n.relation < 30).sort((a, b) => b.gdp - a.gdp).slice(0, 5);
+      const free = Object.values(g.diplomacy.nations).filter((n) => !n.territory && g.isFree(n.iso) && n.relation < 30).sort((a, b) => b.gdp - a.gdp).slice(0, 5);
       const n = pickOne(free.length ? free : Object.values(g.diplomacy.nations));
       const name = g.nameGen();
       const who = pickOne([
@@ -798,6 +796,51 @@ export const EVENTS = {
         choices: [
           { label: ask.label, run: () => { g.diplomacy.nudge(n.iso, 12); g.nudgeFactions(ask.yes); if (ask.growth) g.economy.growthShocks.push({ size: ask.growth, monthsLeft: 60 }); return `${n.name} is pleased, and the aid keeps flowing. Some in the Committee call it selling the country.`; } },
           { label: 'Refuse', run: () => { g.diplomacy.nudge(n.iso, -20); g.nudgeFactions({ hard: 0.04 }); return `${n.name} is displeased. Its aid may not be so generous.`; } },
+        ],
+      };
+    },
+  },
+
+  studentProtest: {
+    regimeOnly: true, cooldown: 36,
+    weight: (g) => (g.ctrl ? 0.04 + (g.transition ? 0.25 : 0) + (g.ctrl.censor <= 1 ? 0.1 : 0) + (g.approval < 40 ? 0.08 : 0) : 0),
+    make(g) {
+      return {
+        icon: '🎓', title: 'Students occupy the main square',
+        text: 'Tens of thousands of students have occupied the capital\u2019s main square, demanding free speech and an end to corruption. Some are on hunger strike. Workers are starting to join them, and foreign cameras are filming everything.',
+        choices: [
+          { label: 'Declare martial law and clear the square', run: () => {
+            g.unrest = Math.max(0, g.unrest - 20);
+            g.ctrl.terror = Math.min(1, g.ctrl.terror + 0.2);
+            g.ctrl.cult = Math.max(0, g.ctrl.cult - 5);
+            g.nudgeFree(-15);
+            for (const n of Object.values(g.diplomacy.nations).filter((x) => !x.territory && g.isFree(x.iso) && !x.sanctionsUs).sort((a, b) => b.gdp - a.gdp).slice(0, 3)) n.sanctionsUs = true;
+            g.nudgeFactions({ reform: -0.2, hard: 0.08, army: 0.03 });
+            if (g.transition) { g.transition = null; g.ctrl.censor = Math.max(g.ctrl.censor, 2); g.applyControl(); }
+            return 'The army clears the square at night. Nobody knows how many died. The world imposes sanctions; at home, nobody speaks of it again.';
+          } },
+          { label: 'Meet the student leaders on television', run: () => {
+            g.unrest = Math.max(0, g.unrest - 5);
+            g.nudgeFactions({ reform: 0.12, hard: -0.12, security: -0.05 });
+            g.nudgeFree(4);
+            return 'A televised meeting: students lecture the leadership live. The country is electrified; hardliners are horrified.';
+          } },
+          { label: 'Wait for them to tire', run: () => { g.unrest = Math.min(99, g.unrest + 15); return 'The occupation grows, and spreads to other cities.'; } },
+        ],
+      };
+    },
+  },
+  revolutionDay: {
+    regimeOnly: true, cooldown: 30,
+    weight: (g) => (g.ctrl ? 0.12 : 0),
+    make(g) {
+      return {
+        icon: '🎆', title: 'Anniversary of the revolution',
+        text: 'A big anniversary of the revolution is coming. The organisers want to know how grand to make it.',
+        choices: [
+          { label: 'A giant military parade', run: () => { H.spend(g, 0.08); g.ctrl.cult = Math.min(100, g.ctrl.cult + 6); g.nudgeFactions({ army: 0.05 }); return 'Missiles roll past the reviewing stand while a hundred thousand perform in perfect unison.'; } },
+          { label: 'A modest celebration', run: () => { g.ctrl.cult = Math.min(100, g.ctrl.cult + 1); g.nudgeFactions({ tech: 0.02 }); return 'Speeches, flags and fireworks, at a sensible cost.'; } },
+          { label: 'Celebrate with an amnesty', run: () => { const n = Math.round(g.ctrl.prisoners * 0.1); g.ctrl.prisoners -= n; g.ctrl.cult = Math.min(100, g.ctrl.cult + 2); g.nudgeFree(2); g.nudgeFactions({ reform: 0.04, security: -0.03 }); g.applyControl(); return `In a show of mercy, ${n.toLocaleString('en')} prisoners are freed for the anniversary.`; } },
         ],
       };
     },
