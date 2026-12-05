@@ -120,6 +120,9 @@ export class Economy {
     this.scandal = 0; // approval penalty that fades over time
     this.warMood = 0; // rallying round the flag (+) or war weariness (-), set by the game
     this.agencyPct = 0.08; // intelligence agency, % of GDP (set by the game)
+    this.regimeCost = 0; // dictatorships: secret police and camps, per year (set by the game)
+    this.regimeMood = 0; // dictatorships: the personality cult's pull on approval
+    this.regimeDrag = 0; // dictatorships: growth lost to censorship (yearly fraction)
     this.spyMood = 0; // home effects of foreign meddling (set by the game)
     this.pressMood = 0; // how the press covers the government (set by the game)
     this.draftMood = 0; // conscription and foreign bases (−), set by the game
@@ -270,7 +273,7 @@ export class Economy {
   get blocDues() { return this.diplomacy ? Math.max(0, -this.diplomacy.blocBudget(this)) : 0; }
   get agencyCost() { return (this.gdp * (this.agencyPct || 0)) / 100; }
   get basesCost() { return (this.gdp * (this.basesPct || 0)) / 100; }
-  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.programCost + this.interest + this.blocDues + this.agencyCost + this.basesCost; }
+  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.programCost + this.interest + this.blocDues + this.agencyCost + this.basesCost + (this.regimeCost || 0); }
   get balance() { return this.income.total - this.spending; }
   get debtPct() { return (this.debt / this.gdp) * 100; }
   get treasury() { return -this.debt; }
@@ -466,6 +469,7 @@ export class Economy {
     growth -= K.highInflationGrowth * (Math.max(15, this.inflation) - Math.max(15, this.start.inflation));
     // Hyperinflation: shortages, barter and capital flight (relative to the start, like the line above).
     growth -= hyperDrag;
+    growth -= this.regimeDrag || 0; // dictatorships: censorship cuts off ideas and trade
     this.productivity *= 1 + (growth + noise() * K.growthNoise) / 12;
 
     // ---- People ----
@@ -547,6 +551,7 @@ export class Economy {
       + this.draftMood
       + this.spyMood
       + (this.pressMood || 0)
+      + (this.regimeMood || 0)
       + (this.defaultMood || 0)
       - (this.shutdown ? this.shutdown.penalty : 0)
       - worry;

@@ -687,6 +687,72 @@ export const EVENTS = {
     },
   },
 
+  // ----- Dictatorships (regime.js) -----
+  samizdat: {
+    regimeOnly: true, cooldown: 14,
+    weight: (g) => 0.15 + 0.1 * (3 - (g.ctrl?.censor ?? 3)) + (g.approval < 40 ? 0.15 : 0),
+    make(g) {
+      return {
+        icon: '💾', title: 'Smuggled news',
+        text: 'USB sticks loaded with foreign films, news and pop songs are passing from hand to hand. Some carry articles about you that your people were never meant to read.',
+        choices: [
+          { label: 'Hunt down the smugglers', run: () => { g.ctrl.terror = Math.min(1, g.ctrl.terror + 0.05); g.ctrl.prisoners += 200; g.unrest = Math.max(0, g.unrest - 5); H.mood(g, { low: -1, middle: -1 }); return 'Raids, arrests and public warnings. The sticks get harder to find, for now.'; } },
+          { label: 'Jam broadcasts and tighten the border', run: () => { g.capital = Math.max(0, g.capital - 5); H.spend(g, 0.02); g.unrest = Math.max(0, g.unrest - 3); return 'New jamming stations and border patrols. The trade goes further underground.'; } },
+          { label: 'Look the other way', run: () => { g.unrest = Math.min(99, g.unrest + 8); g.nudgeFactions({ reform: 0.05, hard: -0.04 }); H.mood(g, { middle: 1 }); return 'Young people watch foreign shows in secret and start asking questions.'; } },
+        ],
+      };
+    },
+  },
+  openLetter: {
+    regimeOnly: true, cooldown: 24,
+    weight: (g) => 0.12 + ((g.ctrl?.police ?? 3) < 2 ? 0.15 : 0),
+    make(g) {
+      const name = g.nameGen();
+      return {
+        icon: '✍️', title: 'An open letter',
+        text: `Writer ${name} and about 200 scientists, lawyers and artists have signed a letter asking for free speech and an end to arbitrary arrests. Foreign radio is reading it out every hour.`,
+        choices: [
+          { label: 'Arrest the signatories', run: () => { g.ctrl.prisoners += 200; g.ctrl.terror = Math.min(1, g.ctrl.terror + 0.05); g.nudgeFree(-3); g.nudgeFactions({ reform: -0.08, security: 0.04 }); g.unrest = Math.max(0, g.unrest - 5); return `${name} and the others are in prison. Free countries protest; at home, people learn to keep quiet.`; } },
+          { label: 'Meet a delegation', run: () => { g.capital = Math.max(0, g.capital - 10); g.nudgeFactions({ reform: 0.08, hard: -0.05 }); g.unrest = Math.max(0, g.unrest - 8); g.nudgeFree(2); return 'You listen and promise to study their ideas. Reformers take heart; hardliners call it weakness.'; } },
+          { label: 'Ignore it', run: () => { g.unrest = Math.min(99, g.unrest + 6); return 'The state press says nothing. The letter keeps circulating.'; } },
+        ],
+      };
+    },
+  },
+  provincialRiot: {
+    regimeOnly: true, cooldown: 12,
+    weight: (g) => (g.approval < 40 ? 0.3 + (40 - g.approval) * 0.02 : 0.03),
+    make(g) {
+      const what = pickOne(['ration cuts', 'unpaid wages at the steel works', 'a land seizure for a new factory', 'the price of rice']);
+      return {
+        icon: '🔥', title: 'Riot in a provincial town',
+        text: `Thousands rioted over ${what} and burned the local party office. Local police have fled.`,
+        choices: [
+          { label: 'Send in the troops', run: () => { g.unrest = Math.max(0, g.unrest - 10); g.ctrl.terror = Math.min(1, g.ctrl.terror + 0.05); H.scandal(g, 3); H.mood(g, { low: -2 }); return 'Soldiers restore order. Dozens are dead and hundreds arrested.'; } },
+          { label: 'Send grain and money', run: () => { H.spend(g, 0.1); g.unrest = Math.max(0, g.unrest - 12); H.mood(g, { low: 2 }); return 'Trucks of grain and back pay arrive. The town calms down.'; } },
+          { label: 'Arrest the local party chief', run: () => { g.unrest = Math.max(0, g.unrest - 6); g.nudgeFactions({ hard: -0.03 }); g.ctrl.cult = Math.min(100, g.ctrl.cult + 2); return 'You blame the local boss, who is led away in handcuffs on television. The leader is wise; it was the officials who failed.'; } },
+        ],
+      };
+    },
+  },
+  corruptBoss: {
+    regimeOnly: true, cooldown: 18,
+    weight: () => 0.2,
+    make(g) {
+      const name = g.nameGen();
+      const f = pickOne(PARTIES.filter((p) => p.id !== g.leaderParty)) || PARTIES[0];
+      return {
+        icon: '💰', title: 'A party boss caught stealing',
+        text: `${name}, a provincial party secretary close to ${f.name.toLowerCase()}, has been caught with millions in a foreign bank. Everybody knows; nobody says so out loud.`,
+        choices: [
+          { label: 'A public trial', run: () => { g.ctrl.cult = Math.min(100, g.ctrl.cult + 3); g.ctrl.terror = Math.min(1, g.ctrl.terror + 0.04); g.nudgeFactions({ [f.id]: -0.06 }); H.mood(g, { low: 1, middle: 1 }); return `${name} is sentenced to death, commuted to life. People cheer; ${f.name.toLowerCase()} is shaken.`; } },
+          { label: 'Move them quietly to another post', run: () => { g.nudgeFactions({ [f.id]: 0.04 }); H.scandal(g, 1); return `${name} is moved to a ministry in the capital. ${f.name} is grateful.`; } },
+          { label: 'Take a share and say nothing', run: () => { g.capital = Math.min(100, g.capital + 8); H.scandal(g, 2); g.nudgeFactions({ [f.id]: 0.06 }); return 'A villa by the sea appears in a cousin\u2019s name. The system takes care of its own.'; } },
+        ],
+      };
+    },
+  },
+
   // ----- Good news -----
   tourism: {
     cooldown: 36,
@@ -1100,7 +1166,7 @@ const WORLD_EVENTS = {
   coupPlot: {
     cooldown: 60,
     // In a dictatorship the generals don't wait for the polls: a disgruntled military faction is enough.
-    weight: (g) => (g.military && (g.approval < 35 || (g.regime && g.factionLoyalty('army') < -0.2)) && Object.values(g.military.commands).some((x) => x && x.loyalty <= 3 && x.popularity >= 45) ? 0.5 : 0),
+    weight: (g) => (g.military && (g.approval < 35 || (g.regime && g.factionLoyalty('army') < -0.2)) && Object.values(g.military.commands).some((x) => x && x.loyalty <= 3 && x.popularity >= 45) ? 0.5 * (1 - 0.15 * (g.ctrl?.police ?? 0)) : 0), // the secret police watches the generals
     make(g) {
       const plotter = Object.values(g.military.commands).filter((x) => x && x.loyalty <= 3 && x.popularity >= 45).sort((x, y) => y.popularity - x.popularity)[0];
       if (!plotter) return null;
@@ -1395,11 +1461,16 @@ EVENTS.banksSold = {
   },
 };
 
+/** Events that only make sense with a free press, real opposition parties and elections. */
+const DEMOCRACY_ONLY = new Set(['lawProtest', 'housingProtest', 'policeScandal', 'libertyProtests', 'ministerScandal', 'defection', 'newLeader', 'media', 'surveillanceLeak']);
+
 /** Pick a random event, weighted by how likely each is right now. */
 export function drawEvent(g) {
   const options = [];
+  const regime = !!g.regime;
   for (const [id, ev] of Object.entries(EVENTS)) {
     if (ev.followUpOnly) continue;
+    if (regime ? DEMOCRACY_ONLY.has(id) : ev.regimeOnly) continue;
     if (g.month < (g.eventState.cooldown[id] ?? 0)) continue;
     const w = ev.weight(g);
     if (w > 0) options.push([id, w]);

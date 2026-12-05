@@ -5,6 +5,10 @@
 // reuses the legislature for it: factions take the place of parties, bills need the Committee's backing,
 // and there are no elections. The leader falls to a purge, a coup or an uprising instead.
 //
+// control: the regime's tools in late 2025: secret police and censorship (0–3), the leader's personality cult
+// (0–100) and political prisoners (rough public estimates: North Korea's camps hold 80–120 thousand, and
+// China's Xinjiang camps held up to a million at their peak).
+//
 // Faction strengths are rough judgements of each regime's balance of power in late 2025, scaled to 100
 // seats. Starting laws are in each policy's own units (level indexes for the level policies).
 
@@ -50,36 +54,43 @@ export const REGIMES = {
   PRK: {
     type: 'totalitarian', ruling: "Workers' Party of Korea", title: 'General Secretary', lead: 'hard',
     seats: { hard: 32, army: 30, security: 24, tech: 10, reform: 4 },
+    control: { police: 3, censor: 3, cult: 90, prisoners: 120000 },
     laws: { pressFreedom: 3, surveillance: 3, stateOwnership: 4, capitalControls: 4, immigration: 0, foreignInvestment: 3, unionRights: 0, competition: 0, policeSize: 4, policeArms: 4, profiling: 3, mandatoryMinimums: 3, drugPolicy: 0, refugees: 0, skilledVisas: 0, foreignBuyers: 2, tariffs: 20 },
   },
   ERI: {
     type: 'totalitarian', ruling: 'People’s Front for Democracy and Justice', title: 'President', lead: 'army',
     seats: { army: 44, security: 26, hard: 24, tech: 6 },
+    control: { police: 2, censor: 3, cult: 40, prisoners: 10000 },
     laws: { pressFreedom: 3, surveillance: 2, stateOwnership: 4, capitalControls: 4, immigration: 0, foreignInvestment: 3, unionRights: 0, competition: 0, policeSize: 3, mandatoryMinimums: 3, refugees: 0 },
   },
   TKM: {
     type: 'totalitarian', ruling: 'Democratic Party of Turkmenistan', title: 'President', lead: 'security',
     seats: { security: 34, hard: 30, army: 24, tech: 12 },
+    control: { police: 3, censor: 3, cult: 75, prisoners: 4000 },
     laws: { pressFreedom: 3, surveillance: 3, stateOwnership: 4, capitalControls: 4, immigration: 0, foreignInvestment: 3, unionRights: 0, competition: 0, policeSize: 4, policeArms: 3, profiling: 3, fuelSubsidies: 3, refugees: 0 },
   },
   CUB: {
     type: 'oneParty', ruling: 'Communist Party of Cuba', title: 'First Secretary', lead: 'hard',
     seats: { hard: 34, army: 26, reform: 20, security: 14, tech: 6 },
+    control: { police: 2, censor: 2, cult: 25, prisoners: 1000 },
     laws: { pressFreedom: 3, surveillance: 2, stateOwnership: 4, capitalControls: 3, immigration: 0, foreignInvestment: 2, unionRights: 1, competition: 0, healthcare: 4, tuition: 3, policeSize: 3, drugPolicy: 0, refugees: 0, foreignBuyers: 2 },
   },
   CHN: {
     type: 'oneParty', ruling: 'Chinese Communist Party', title: 'General Secretary', lead: 'hard',
     seats: { tech: 30, hard: 26, security: 16, army: 15, reform: 13 },
+    control: { police: 2, censor: 2, cult: 45, prisoners: 1000000 },
     laws: { pressFreedom: 3, surveillance: 3, stateOwnership: 3, capitalControls: 3, immigration: 1, foreignInvestment: 2, unionRights: 1, industrialPolicy: 4, policeSize: 3, profiling: 3, drugPolicy: 0, refugees: 0 },
   },
   VNM: {
     type: 'oneParty', ruling: 'Communist Party of Vietnam', title: 'General Secretary', lead: 'security',
     seats: { reform: 28, tech: 24, security: 20, hard: 16, army: 12 },
+    control: { police: 2, censor: 2, cult: 15, prisoners: 200 },
     laws: { pressFreedom: 3, surveillance: 2, stateOwnership: 3, capitalControls: 2, immigration: 1, foreignInvestment: 1, unionRights: 1, industrialPolicy: 3, drugPolicy: 0, refugees: 0 },
   },
   LAO: {
     type: 'oneParty', ruling: 'Lao People’s Revolutionary Party', title: 'General Secretary', lead: 'hard',
     seats: { hard: 30, army: 22, reform: 22, tech: 14, security: 12 },
+    control: { police: 1, censor: 2, cult: 10, prisoners: 300 },
     laws: { pressFreedom: 3, surveillance: 1, stateOwnership: 3, capitalControls: 2, foreignInvestment: 1, unionRights: 1, drugPolicy: 0, refugees: 0 },
   },
 };

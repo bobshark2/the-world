@@ -163,6 +163,7 @@ export function fillDefaults(game) {
   game.imfUntil ??= -1;
   game.unrest ??= 0; // dictatorships: how close the streets are to rising
   game.unrestWarned ??= false;
+  if (game.ctrl === undefined) game.initControl(); // dictatorships: the tools of control (secret police, cult, camps)
   if (game.defaultedAt === undefined) game.defaultedAt = e.defaulted ? game.month : null;
   for (const m of game.members || []) m.credit ??= 0;
   e.fillDefaults?.();

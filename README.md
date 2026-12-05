@@ -337,6 +337,29 @@ You can't be voted out, but you can fall three ways:
   100 the country rises, and you choose: send in the army (it may refuse), give ground (loosen the press and the
   cameras, and anger hardliners and the secret police), or flee.
 
+The **Control** tab (only in these countries) holds the tools of a dictatorship. Each has a price:
+
+- **Secret police** (disbanded to everywhere): more fear and slower unrest, plots found early, fewer army plots
+  and more honest reports. It costs money, and from "Large" up its officers take seats on the Committee, so the
+  security faction grows.
+- **Censorship** (open internet to sealed off): more fear and slower unrest, but less growth. When the country is
+  sealed off, even you hear less of the truth.
+- **Cult of personality** (0 to 100): portraits, statues and parades add to approval, slow unrest and keep the
+  Committee's hands down. It fades unless you keep it up, crushing an uprising damages it, and reformers find it
+  embarrassing.
+- **Camps**: mass arrests cut unrest at once and fill the camps; an amnesty empties half of them. Prisoners cost
+  money to hold, free countries condemn you, and big camps get exposed abroad.
+- **Purges**: arrest a faction's most hostile member, its leaders or two thirds of the whole faction, and give
+  their seats to your loyalists. The secret police carries it out (or the army, if you purge the secret police)
+  and may refuse if it is disloyal, and then the faction plots against you. Smaller purges cow the rest of the
+  Committee; wiping out a faction alarms everyone. Purging the military guts the officer corps, purging the
+  technocrats costs growth, and purging the secret police shrinks it.
+- **Show trials**: put a rival on trial. A confession removes them and feeds the cult; a refusal makes them a hero.
+
+Events written for democracies (critical press reports, opposition leaders, protests over a new law) don't happen
+here. Instead come smuggled foreign news, open letters from intellectuals, riots in provincial towns and party
+bosses caught stealing.
+
 Nobody can poll a frightened people, so you see only an estimate of the public mood. It is a range, and it is
 flattering where fear is high. Regime data is in `src/game/regimes.js` and tunables are in the `REGIME` block of
 `src/game/econConfig.js`.

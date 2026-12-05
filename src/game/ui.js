@@ -3,6 +3,7 @@ import { billName } from './billNames.js';
 import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, SHUTDOWN_ACTIONS, describeChanges, FORECAST_TOL } from './game.js';
 import { RATINGS, RATING_NOTES, PREMIUM } from './credit.js';
 import { REGIME_TYPES } from './regimes.js';
+import { POLICE_LEVELS, POLICE_BLURBS, CENSOR_LEVELS, CENSOR_BLURBS } from './regime.js';
 import { PARTIES, PARTY, POLICIES, POLICY, POLICY_GROUPS, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy, setPartySystem, partySystem, seatOrder } from './policies.js';
 import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
 import { lineChart, setChartContext, bindChartMarkers, clearChartHighlight } from './charts.js';
@@ -25,7 +26,7 @@ import { serialize, deserialize, hasOpenDecision } from './save.js';
 import { programCosts, PROGRAM_LABELS, REVENUE_LABELS, ADULT_SHARE } from './programs.js';
 import { forecastBill } from './forecast.js';
 import { COMMODITY_KEYS, COMMODITY_LABELS, change12 } from './commodities.js';
-import { BALANCE, TRADE, CRISIS } from './econConfig.js';
+import { BALANCE, TRADE, CRISIS, REGIME } from './econConfig.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 import { visuals, setVisual, VISUAL_OPTIONS } from '../visuals.js';
 
@@ -540,6 +541,10 @@ function render({ monthly = false } = {}) {
   for (const b of document.querySelectorAll('#dash-tabs [data-tab]')) b.classList.toggle('active', b.dataset.tab === tab);
   const legTab = document.querySelector('#dash-tabs [data-tab="legislature"]');
   legTab.classList.toggle('alert', !!game.noConfidence);
+  const ctlTab = document.querySelector('#dash-tabs [data-tab="control"]');
+  ctlTab.hidden = !game.ctrl;
+  ctlTab.classList.toggle('alert', !!game.ctrl && game.unrest >= REGIME.unrest.warn);
+  if (tab === 'control' && !game.ctrl) tab = 'country';
   if (tab === 'country') renderCountry();
   if (tab === 'economy') renderEconomy();
   if (tab === 'budget') renderBudget();
@@ -548,6 +553,7 @@ function render({ monthly = false } = {}) {
   if (tab === 'world') renderWorld();
   if (tab === 'military') renderMilitary();
   if (tab === 'intel') renderIntel();
+  if (tab === 'control') renderControl();
   if (tab === 'timeline') renderTimeline();
   hooks.onUpdate?.({ monthly });
 }
@@ -959,6 +965,85 @@ function renderTimeline() {
     <div class="tl-filters">${TL_CATS.map(([k, label]) => `<button class="${tlFilter === k ? 'primary' : 'secondary'}" data-tl="${k}">${label} <span class="muted">${count(k)}</span></button>`).join('')}</div>
     <div class="tl-list">${html || '<div class="muted small">Nothing yet.</div>'}</div>`;
   body.querySelectorAll('[data-tl]').forEach((b) => b.addEventListener('click', () => { tlFilter = b.dataset.tl; renderTimeline(); }));
+}
+
+// ---------- Control (dictatorships): secret police, censorship, the cult, camps and purges ----------
+function renderControl() {
+  const g = game;
+  const c = g.ctrl;
+  const e = g.economy;
+  const body = $('dash-body');
+  body.dataset.tab = 'control';
+  const est = g.moodEstimate;
+  const meter = (v, cls = '') => `<div class="progress ${cls}"><i style="width:${Math.max(0, Math.min(100, v))}%"></i></div>`;
+  const P = REGIME.purge2;
+  const levelBtns = (kind, names, blurbs) => `<div class="btns">${names.map((n, i) => `<button class="${i === c[kind] ? 'primary' : 'secondary'}" data-ctl="${kind}" data-k="${i}" ${i === c[kind] || g.capital < REGIME[kind].capital ? 'disabled' : ''} title="${esc(blurbs[i])}">${esc(n)}</button>`).join('')}</div>
+    <div class="muted small">${esc(blurbs[c[kind]])} Changing it costs ⚡${REGIME[kind].capital}.</div>`;
+  const factions = PARTIES.filter((p) => g.seats[p.id] > 0).sort((a, b) => g.factionLoyalty(a.id) - g.factionLoyalty(b.id));
+  const rivals = (g.home?.rivals || []).filter((r) => r.status === 'active');
+  const purgeBtn = (fid, scope, label) => {
+    const chk = g.purgeCheck(fid, scope);
+    return `<button class="${scope === 'faction' ? 'danger' : 'secondary'}" data-purge="${fid}" data-scope="${scope}" ${chk.ok ? '' : 'disabled'} title="${esc(chk.ok ? `${chk.by === 'army' ? 'The army' : 'The secret police'} carries it out${chk.obeys ? '' : ', and may not obey'}` : chk.why)}">${label} (⚡${P[scope].capital})</button>`;
+  };
+  body.innerHTML = `
+    <div class="title">Control</div>
+    <div class="status">${esc(g.regimeTitle)} · ${esc(g.regimeType.label)}</div>
+    <div class="section">The state of the country</div>
+    ${row('Public mood (your officials\u2019 estimate)', `${Math.round(est.lo)}–${Math.round(est.hi)}%`)}
+    <div class="muted small">${c.police >= 2 ? 'Your informants keep the reports fairly honest.' : 'Officials tell you what you want to hear.'} ${c.censor >= 3 ? 'With the country sealed off, even you hear less of the truth.' : ''}</div>
+    ${row('Unrest', `<span class="${g.unrest >= REGIME.unrest.warn ? 'bad' : ''}">${Math.round(g.unrest)} of 100</span>`)}
+    ${meter(g.unrest, g.unrest >= REGIME.unrest.warn ? 'bad' : '')}
+    <div class="muted small">Builds while the public mood is below about ${REGIME.unrest.below}%. Your tools slow it to ${Math.round(g.controlDamp * 100)}% of its pace. At 100 the country rises.</div>
+    ${row('Fear', `${Math.round(g.fear * 100)}%`)}
+    ${row('Fear in the Committee', `${Math.round(c.terror * 100)}%`)}
+    <div class="muted small">A frightened Committee plots less and is slower to vote against you. It fades a little every month.</div>
+    ${row('Cost of the secret police and the camps', `${money(e.regimeCost)}/yr (${pct((e.regimeCost / e.gdp) * 100, 2)} of GDP)`)}
+
+    <div class="section">🕵️ Secret police</div>
+    ${levelBtns('police', POLICE_LEVELS, POLICE_BLURBS)}
+    <div class="muted small">Each level: more fear, slower unrest, a ${Math.round(REGIME.police.detect * 100)}% chance of finding plots early, fewer army plots, and more honest reports. It costs ${REGIME.police.cost[c.police]}% of GDP a year. From "Large" up, its officers take seats on the Committee: the security faction holds ${g.seats.security ?? 0} now.</div>
+
+    <div class="section">📵 Censorship</div>
+    ${levelBtns('censor', CENSOR_LEVELS, CENSOR_BLURBS)}
+    <div class="muted small">Each level: more fear and slower unrest, but about ${(REGIME.censor.growth * 100).toFixed(2)} points less growth a year. Now costing about ${(e.regimeDrag * 100).toFixed(2)} points.</div>
+
+    <div class="section">🖼️ Cult of personality</div>
+    ${row('Cult', `${Math.round(c.cult)} of 100`)}
+    ${meter(c.cult)}
+    <div class="muted small">Adds about +${(c.cult * REGIME.cult.mood).toFixed(1)} to approval, slows unrest and makes the Committee slower to turn on you. It fades by ${REGIME.cult.decay} a month, and crushing an uprising costs ${REGIME.cult.crisis}. Reformers and technocrats find it embarrassing.</div>
+    <div class="btns"><button class="secondary" data-ctl="cult" ${g.capital >= REGIME.cult.capital && c.cult < 100 ? '' : 'disabled'}>Portraits, statues and parades (⚡${REGIME.cult.capital})</button></div>
+
+    <div class="section">⛓️ Camps</div>
+    ${row('Political prisoners', Math.round(c.prisoners).toLocaleString('en'))}
+    <div class="muted small">Each prisoner costs about half a person's yearly output to hold. Big camps risk exposure abroad.</div>
+    <div class="btns"><button class="danger" data-ctl="arrest" ${g.capital >= REGIME.camps.capital ? '' : 'disabled'}>Mass arrests (⚡${REGIME.camps.capital})</button>
+      <button class="secondary" data-ctl="amnesty" ${g.capital >= REGIME.camps.capital && c.prisoners >= 10 ? '' : 'disabled'}>Amnesty (⚡${REGIME.camps.capital})</button></div>
+    <div class="muted small">Arrests: about ${compact(e.population * REGIME.camps.arrest)} people taken, unrest −${REGIME.camps.unrestCut}, more fear; free countries condemn you. Amnesty frees half: people and reformers are grateful, hardliners and the secret police are not.</div>
+
+    <div class="section">🩸 Purges</div>
+    <div class="muted small">Your loyalists take the seats of those purged. Purging cows the rest of the Committee, but wiping out a whole faction alarms everyone. ${c.purged ? `${c.purged} purged so far.` : ''}</div>
+    ${factions.map((f) => { const l = g.factionLoyalty(f.id); return `<div class="bloc"><div class="bloc-head"><i class="dot" style="background:${f.color}"></i> <b>${esc(f.name)}</b>${f.id === g.leaderParty ? ' <span class="badge">Yours</span>' : ''} <span class="muted small">${g.seats[f.id]} seats · loyalty <span class="${l < -0.15 ? 'bad' : l > 0.2 ? 'good' : ''}">${l >= 0 ? '+' : ''}${Math.round(l * 100)}</span></span></div>
+      <div class="btns">${purgeBtn(f.id, 'member', 'Its most hostile member')}${f.id === g.leaderParty ? '' : purgeBtn(f.id, 'leaders', 'Its leaders') + purgeBtn(f.id, 'faction', 'The whole faction')}</div></div>`; }).join('')}
+
+    <div class="section">⚖️ Show trials</div>
+    ${rivals.length ? rivals.map((r) => `<div class="bloc"><div class="bloc-head"><b>${esc(r.name)}</b> <span class="muted small">${esc(g.rivalRole(r.role).label)} · ${esc(PARTY[r.party]?.name || '')} · clout ${Math.round(r.clout)}</span></div>
+      <div class="btns"><button class="secondary" data-trial="${r.id}" ${g.capital >= REGIME.trial.capital ? '' : 'disabled'}>Put on trial (⚡${REGIME.trial.capital})</button> <span class="muted small">${Math.round(g.trialChance * 100)}% chance they confess</span></div></div>`).join('') : '<div class="muted small">No rivals right now.</div>'}
+    <div class="muted small">A confession removes them and feeds the cult. If they refuse, they become a hero.</div>`;
+  body.querySelectorAll('[data-ctl]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.ctl;
+    if (k === 'police' || k === 'censor') return confirmDialog(`${k === 'police' ? 'Secret police' : 'Censorship'}: ${(k === 'police' ? POLICE_LEVELS : CENSOR_LEVELS)[+b.dataset.k]}?`, (k === 'police' ? POLICE_BLURBS : CENSOR_BLURBS)[+b.dataset.k], 'Do it', false, () => g.setControl(k, +b.dataset.k));
+    if (k === 'cult') { const msg = g.buildCult(); if (msg) toast(msg); return render(); }
+    if (k === 'arrest') return confirmDialog('Mass arrests?', `Night raids will take about ${compact(e.population * REGIME.camps.arrest)} people to the camps. Unrest falls at once; free countries will condemn you.`, 'Order the raids', true, () => g.massArrests());
+    if (k === 'amnesty') return confirmDialog('An amnesty?', `Free about ${compact(c.prisoners * REGIME.camps.amnesty)} political prisoners. The public and reformers will welcome it; hardliners and the secret police will not.`, 'Free them', false, () => g.amnesty());
+  }));
+  body.querySelectorAll('[data-purge]').forEach((b) => b.addEventListener('click', () => {
+    const f = PARTY[b.dataset.purge];
+    const scope = b.dataset.scope;
+    const chk = g.purgeCheck(f.id, scope);
+    const what = { member: `its most hostile member`, leaders: `its ${P.leaders.n} most hostile members`, faction: 'two thirds of its members' }[scope];
+    confirmDialog(`Purge ${f.name.toLowerCase()}?`, `Arrest ${what} and give their seats to your loyalists. ${chk.obeys ? '' : `Warning: ${chk.by === 'army' ? 'the army' : 'the secret police'} is disloyal and may refuse, and the faction would find out. `}${f.id === 'army' && scope !== 'member' ? 'Your generals will be worse at war. ' : ''}${f.id === 'tech' ? 'The economy will lose skilled planners. ' : ''}`, 'Purge them', true, () => g.purge(f.id, scope));
+  }));
+  body.querySelectorAll('[data-trial]').forEach((b) => b.addEventListener('click', () => { const msg = g.showTrial(+b.dataset.trial); if (msg) toast(msg); render(); }));
 }
 
 function renderWorld() {

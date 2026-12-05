@@ -110,6 +110,25 @@ export const REGIME = {
   unrest: { below: 30, rise: 0.12, fear: 0.12, fall: 3, warn: 60 },
   crush: { base: 0.3, security: 0.35, army: 0.25, arms: 0.05, max: 0.92 },
   estimate: { spread: 18, perLevel: 4, min: 4, flattery: 10 },
+  // Tools of control (regime.js). Costs are % of GDP a year; growth is a yearly fraction.
+  police: {
+    cost: [0, 0.15, 0.35, 0.6], // secret police budget by level
+    fear: 0.08, unrest: 0.14, // per level: more fear, slower unrest
+    detect: 0.25, // per level: chance a Committee plot is found early (two more months to act)
+    honest: 0.2, // per level: informants cut the flattery in the mood estimate
+    grow: 18, // months between seats moving to the security faction, at level 2+ (faster at 3)
+    capital: 10,
+  },
+  censor: { fear: 0.06, unrest: 0.1, growth: 0.0015, blind: 2, capital: 10 },
+  cult: { decay: 0.3, build: 8, capital: 10, cost: 0.0005, mood: 0.06, stay: 0.004, unrest: 0.004, crisis: 12, irritate: 0.03 },
+  // camps: arrest share of people taken; perPrisoner: yearly cost as a share of GDP per person
+  camps: { arrest: 0.0008, unrestCut: 30, perPrisoner: 0.5, outrage: 3, leak: 0.004, amnesty: 0.5, capital: 10, terror: 0.15 },
+  terror: { decay: 0.95, plotCut: 0.6 }, // a frightened elite plots less; fear fades 5% a month
+  purge2: { // purges you order
+    member: { n: 1, capital: 15 }, leaders: { n: 5, capital: 30 }, faction: { n: 99, capital: 60 },
+    resent: 0.12, fearGain: 0.03, alarm: 0.08, techGrowth: -0.003, months: 24, gap: 3, factionGap: 12, obey: -0.3, prisoners: 40,
+  },
+  trial: { capital: 15, base: 0.5, police: 0.12, cult: 3, outrage: 2 },
 };
 
 /** The independent bank's habits. Gaps to its rule smaller than `gradual` points are closed `smooth` a month
