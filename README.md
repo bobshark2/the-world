@@ -47,6 +47,14 @@ You lead a country, but a 100-seat legislature keeps your power in check.
      **Meet** them (learn what they want, improve relations), **offer policy** (promise their pet change
      within a year; break it and they turn on you), or **bribe** them (works on the corruptible; the honest
      ones may go to the press, and bribes can leak).
+   - **Party leader and favours:** you lead your party, so its legislators lean toward your bills even when they
+     stray from the platform: their objections count for 30% less. **Favours:** when a law passes that a legislator
+     wanted (your bill, or one of theirs you sign, which earns half as much), they owe you a favour; your own party
+     owes you more. Favours cover their objection to a later bill of yours they'd otherwise oppose, and are used
+     up only when they actually change a vote (just enough to tip it). They fade over a few years. Example: lead a
+     labour party, raise the minimum wage, and its members will then back a tax cut they would have voted down. A
+     big enough objection is beyond what favours can cover. Bill previews show how many votes come from favours
+     and how many legislators would owe you one; legislators who owe you favours have a ⭐.
    - **Your Chief of Staff** (called the **Chief Whip** where the leader is a prime minister or chancellor) works the
      legislature for you, but only when ordered: win votes for your bill, negotiate your budget (the band of what the
      legislature accepts widens), fight a no-confidence motion, or spend six months building goodwill. Choose how:

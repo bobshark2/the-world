@@ -24,7 +24,7 @@ import { billName } from './billNames.js';
 import { forecastBill } from './forecast.js';
 import { markEvent, markLaw, markOther } from './timeline.js';
 import {
-  SEATS, createLegislator, billSupport, makeNoise, tally, whipCount,
+  SEATS, createLegislator, billSupport, makeNoise, tally, whipCount, ideologyScore, creditCover, MAX_CREDIT,
   allocateSeats, startingPopularity, electionResult, reseat, petPolicy,
 } from './legislature.js';
 
@@ -222,8 +222,9 @@ export class Game {
     const passed = result.yes > SEATS / 2;
     const lines = describeChanges(b.changes, this.policy);
     const name = b.name || 'Your bill';
+    const favours = passed ? this.settleFavours(b.changes, result, 1) : null;
     if (passed) { this.lawPassed(name, b.changes, 'bill'); this.economy.setPolicy(b.changes); }
-    this.log(`The ${name} ${passed ? 'passed' : 'failed'} ${result.yes}–${result.no}.`, passed ? 'good' : 'bad');
+    this.log(`The ${name} ${passed ? 'passed' : 'failed'} ${result.yes}–${result.no}.${favours ? this.favourText(favours) : ''}`, passed ? 'good' : 'bad');
     this.prompts.push({ type: 'vote', title: passed ? 'Your bill passed' : 'Your bill failed', name, passed, result, lines, needed: 51 });
   }
 
@@ -344,7 +345,55 @@ export class Game {
     }
   }
 
+  /**
+   * A law passed: legislators who wanted it now owe you a favour (your own party most), and
+   * those who voted for it against their beliefs used up favours they owed. rate: 1 for your
+   * bills, less for signing theirs. Call before the policy changes.
+   */
+  settleFavours(changes, result, rate = 1) {
+    const ctx = this.ctx(true);
+    let earned = 0;
+    let spent = 0;
+    for (const m of this.members) {
+      const own = m.party === this.leaderParty;
+      const ideo = ideologyScore(m, changes, ctx);
+      if (ideo > 0.05) {
+        const add = Math.min(MAX_CREDIT - (m.credit || 0), ideo * (own ? 0.6 : 0.35) * rate);
+        if (add > 0.01) { m.credit = (m.credit || 0) + add; earned += 1; }
+      } else if (ideo < 0 && result && result.votes[m.id] > 0) {
+        // Only favours that made the difference are used up: just enough to tip them to yes.
+        const cover = creditCover(m, own ? ideo * 0.7 : ideo);
+        const without = result.votes[m.id] - cover;
+        const used = without > 0 ? 0 : Math.min(cover, -without + 0.05);
+        if (used > 0) { m.credit -= used; spent += 1; }
+      }
+    }
+    return { earned, spent };
+  }
+  /** For a bill preview: votes that only come from favours owed, and who would owe you one if it passed. */
+  favourPreview(changes, noise) {
+    const ctx = this.ctx(true);
+    let tipped = 0;
+    let wouldOwe = 0;
+    for (const m of this.members) {
+      const ideo = ideologyScore(m, changes, ctx);
+      if (ideo > 0.05) { if ((m.credit || 0) < MAX_CREDIT - 0.01) wouldOwe += 1; continue; }
+      const s = this.support(m, changes, true, noise);
+      const cover = creditCover(m, m.party === this.leaderParty ? ideo * 0.7 : ideo);
+      if (s > 0 && s - cover <= 0) tipped += 1;
+    }
+    return { tipped, wouldOwe };
+  }
+  favourText({ earned, spent }) {
+    const parts = [];
+    if (earned) parts.push(`${earned} legislator${earned === 1 ? '' : 's'} who wanted it owe${earned === 1 ? 's' : ''} you a favour`);
+    if (spent) parts.push(`${spent} called in favour${spent === 1 ? '' : 's'} they owed you to back it`);
+    return parts.length ? ` ${parts.join('; ')}.` : '';
+  }
+
   sign(prompt) {
+    const favours = this.settleFavours(prompt.changes, null, 0.5);
+    if (favours.earned) this.log(`Signing it earned goodwill:${this.favourText(favours)}`);
     this.lawPassed(prompt.name, prompt.changes, 'signed');
     this.economy.setPolicy(prompt.changes);
     this.log(prompt.name ? `You signed the ${prompt.name} into law.` : `You signed ${the(PARTY[prompt.sponsor])} bill into law.`);
@@ -1711,6 +1760,7 @@ export class Game {
       }
       // Relationships fade slowly toward neutral.
       leg.relationship *= 0.995;
+      if (leg.credit) leg.credit *= 0.985; // favours are remembered for a few years
     }
 
     if (this.bill && m >= this.bill.voteAt) this.callVote();

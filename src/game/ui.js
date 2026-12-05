@@ -1497,6 +1497,13 @@ function refreshPolicyRow(key) {
   bindResets(el);
 }
 
+function favourLine(g, changes, noise) {
+  const { tipped, wouldOwe } = g.favourPreview(changes, noise);
+  const parts = [];
+  if (tipped) parts.push(`⭐ ${tipped} vote${tipped === 1 ? '' : 's'} only because they owe you favours (they'll use them up)`);
+  if (wouldOwe) parts.push(`${wouldOwe} legislator${wouldOwe === 1 ? '' : 's'} would owe you a favour if it passes`);
+  return parts.length ? `<div class="small muted">${parts.join(' · ')}</div>` : '';
+}
 function renderPolicySummary() {
   const g = game;
   const bill = g.bill;
@@ -1509,6 +1516,7 @@ function renderPolicySummary() {
         <div class="box-title">${bill.name ? `<span class="bill-name">${esc(bill.name)}</span> · ` : 'Your bill is being debated · '}vote in ${months} month${months === 1 ? '' : 's'}</div>
         <ul>${describeChanges(bill.changes, g.policy).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
         ${whipBar(w)}
+        ${favourLine(g, bill.changes, bill.noise)}
         ${g.staff.task?.kind === 'bill' ? taskStatus(g) : '<div class="muted small">Lobby legislators in the Legislature tab to win votes.</div>'}
         <div class="btns"><button class="primary" data-act="vote">Call the vote now</button>${g.staff.chief && g.staff.task?.kind !== 'bill' ? `<button class="secondary" data-aide="bill" ${g.canOrder('bill').ok ? '' : 'disabled'}>Send ${esc(g.staff.chief.name.split(' ')[0])} to win votes (⚡${TASKS.bill.cost})</button>` : ''}<button class="secondary" data-act="withdraw">Withdraw</button></div>
       </div>`;
@@ -1542,6 +1550,7 @@ function renderPolicySummary() {
     <div class="box-title">Draft: <span class="bill-name">${esc(billName(changes, g.policy, g.date.getUTCFullYear()))}</span> · ${n} change${n === 1 ? '' : 's'}</div>
     <ul class="draft-list">${Object.entries(changes).map(([k, v]) => `<li><button class="link" data-pgroup-go="${POLICY[k].group}">${POLICY_GROUPS[POLICY[k].group].icon} ${esc(POLICY[k].label)}</button>: ${esc(formatPolicy(k, g.policy[k]))} → <b>${esc(formatPolicy(k, v))}</b> <button class="link" data-reset="${k}" title="Undo this change">↺</button></li>`).join('')}</ul>
     ${whipBar(w)}
+    ${favourLine(g, changes)}
     <div id="forecast">${forecastHtml(g, changes)}</div>
     <div class="btns">
       <button class="primary" data-act="introduce" ${bill ? 'disabled title="A bill is already being debated"' : ''}>Introduce bill</button>
@@ -1685,6 +1694,7 @@ function hemicycle(members) {
 }
 
 const relLabel = (r) => (r > 0.6 ? 'Ally' : r > 0.25 ? 'Friendly' : r > -0.25 ? 'Neutral' : r > -0.6 ? 'Cool' : 'Hostile');
+const favourLabel = (c = 0) => (c >= 1 ? '<span class="good">Owes you a lot</span>' : c >= 0.5 ? '<span class="good">Owes you a few</span>' : c >= 0.15 ? 'Owes you one' : '<span class="muted">None</span>');
 const relClass = (r) => (r > 0.25 ? 'good' : r < -0.25 ? 'bad' : '');
 function stanceLabel(s) {
   if (s > 0.25) return '<span class="good">Yes</span>';
@@ -1714,6 +1724,8 @@ function legislatorCard(m) {
       <div class="leg-name">${esc(m.name)}</div>
       <div class="muted small"><i class="dot" style="background:${p.color}"></i>${p.name}${m.party === g.leaderParty ? ' (your party)' : ''} · ${loyalty}</div>
       ${row('Relationship', `<span class="${relClass(m.relationship)}">${relLabel(m.relationship)}</span>`)}
+      ${row('Favours owed', favourLabel(m.credit))}
+      <div class="muted small">${m.party === g.leaderParty ? 'You lead their party, so they lean toward your bills and their objections count for less. ' : ''}Passing laws they want banks favours; they spend them backing your bills they would otherwise oppose.</div>
       ${m.known ? row('Cares most about', pet) + row('Integrity', honesty) : row('Cares most about', '<span class="muted">Meet them to find out</span>')}
       ${stances.join('')}
       ${tags.map((t) => `<div class="small">${t}</div>`).join('')}
@@ -1773,7 +1785,7 @@ function renderLegislature() {
         <div class="leg-row ${m.id === selectedLeg ? 'sel' : ''}" data-leg="${m.id}">
           <i class="dot" style="background:${PARTY[m.party].color}"></i>
           <span class="leg-row-name">${esc(m.name)}</span>
-          <span class="leg-icons">${m.bribedUntil >= g.month ? '💰' : ''}${m.promise ? '🤝' : ''}${m.betrayed ? '💔' : ''}${m.known ? '' : '<span class="muted" title="Not met yet">?</span>'}</span>
+          <span class="leg-icons">${m.bribedUntil >= g.month ? '💰' : ''}${m.promise ? '🤝' : ''}${(m.credit || 0) >= 0.3 ? `<span title="Owes you favours">⭐</span>` : ''}${m.betrayed ? '💔' : ''}${m.known ? '' : '<span class="muted" title="Not met yet">?</span>'}</span>
           <span class="${relClass(m.relationship)} leg-rel">${relLabel(m.relationship)}</span>
         </div>`).join('')}
     </div>`;

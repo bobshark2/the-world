@@ -29,6 +29,7 @@ export function createLegislator(partyId, nameGen, start, startBudget) {
     loyalty: 0.45 + rand() * 0.45, // how closely they follow the party line
     corruptibility: rand() ** 2.2, // most are honest
     relationship: 0, // -1 (hates you) .. 1 (loyal ally)
+    credit: 0, // favours owed for laws they wanted that you passed (spent backing your bills they dislike)
     known: false, // you've met them: stance and price are visible
     lastMet: -99,
     bribedUntil: -1,
@@ -63,16 +64,37 @@ function gain(ideals, policy, changes, start) {
  * A legislator's support for a bill: > 0 means yes.
  * ctx: { policy, start, partyIdeals, approval, month, leaderParty, byLeader, noise }
  */
-export function billSupport(leg, changes, ctx) {
+/** How much a legislator's beliefs (their own and their party's) favour a bill, -1.5..1.5. */
+export function ideologyScore(leg, changes, ctx) {
   const personal = gain(leg.ideals, ctx.policy, changes, ctx.start);
   const partyLine = gain(ctx.partyIdeals[leg.party], ctx.policy, changes, ctx.start);
-  let score = leg.loyalty * partyLine + (1 - leg.loyalty) * personal;
-  score = Math.max(-1.5, Math.min(1.5, score)); // keep ideology from swamping everything else
+  const score = leg.loyalty * partyLine + (1 - leg.loyalty) * personal;
+  return Math.max(-1.5, Math.min(1.5, score)); // keep ideology from swamping everything else
+}
+
+/** Most favours a legislator can owe you. */
+export const MAX_CREDIT = 1.5;
+/**
+ * How much of a legislator's objection to a bill their goodwill can cover. Your own party
+ * also gives its leader the benefit of the doubt: their objections count for less.
+ */
+export function creditCover(leg, ideology, ctx) {
+  if (ideology >= 0) return 0;
+  return Math.min(leg.credit || 0, -ideology);
+}
+
+export function billSupport(leg, changes, ctx) {
+  let score = ideologyScore(leg, changes, ctx);
 
   if (ctx.byLeader) {
+    const own = leg.party === ctx.leaderParty;
+    // You lead their party: they lean your way, and objections to your bills count for less.
+    if (own && score < 0) score *= 0.7;
+    // Favours they owe you for passing things they wanted.
+    score += creditCover(leg, score, ctx);
     score += 0.45 * leg.relationship;
     score += 0.35 * ((ctx.approval - 50) / 50);
-    if (leg.party === ctx.leaderParty) score += 0.3;
+    if (own) score += 0.45;
     if (leg.bribedUntil >= ctx.month) score += 0.7;
     if (leg.pressured && leg.pressured.until >= ctx.month) score += leg.pressured.bonus; // arm-twisting
     // Promises: they back bills that deliver their pet change.
