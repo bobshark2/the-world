@@ -2,18 +2,17 @@
 // Costs and revenues are counted as the change since January 2026 (whatever the country already did
 // is part of its starting budget and taxes), so a new game starts exactly where it did before.
 import { rand } from './rng.js';
-import { modelValue } from './policies.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const at = (table, i) => table[clamp(Math.round(i ?? 0), 0, table.length - 1)];
 
 // Yearly cost as a share of GDP (%) by level, and the other coefficients: see econConfig.js.
-import { COST_PCT, PROGRAMS, EFFECTS, NEW_TAXES, CRIME, AGEING } from './econConfig.js';
+import { COST_PCT, PROGRAMS, EFFECTS, NEW_TAXES, CRIME, AGEING, POP } from './econConfig.js';
 import { pensionPressure } from './demography.js';
 export const PROGRAM_LABELS = {
   childBenefit: 'Child benefit', unemploymentBenefits: 'Unemployment benefits', basicIncome: 'Basic income',
   publicHousing: 'Public housing', research: 'Public research', renewables: 'Renewable energy subsidies',
-  fuelSubsidies: 'Fuel subsidies', refugees: 'Refugees', tuition: 'Universities', policeSize: 'Police',
+  fuelSubsidies: 'Fuel subsidies', refugees: 'Refugees', migrantBenefits: 'Migrant benefits', integration: 'Integration programs', tuition: 'Universities', policeSize: 'Police',
   surveillance: 'Surveillance cameras', ageing: 'Pensions and care for an older population', taxEnforcement: 'Tax inspectors', mandatoryMinimums: 'Prisons (mandatory sentences)', drugPolicy: 'Prisons (drug offences)', nuclear: 'New nuclear plants',
 };
 export const REVENUE_LABELS = { capitalGains: 'Capital gains tax', wealthTax: 'Wealth tax', inheritanceTax: 'Inheritance tax', drugTax: 'Tax on legal drugs' };
@@ -32,6 +31,10 @@ function costs(e, p, oilFactor = 1) {
   const unemployed = e.laborForce * (e.unemployment / 100);
   out.unemploymentBenefits = unemployed * meanPay(e) * 0.7 * at(REPLACEMENT, p.unemploymentBenefits ?? 2);
   out.basicIncome = (p.basicIncome || 0) * 12 * e.population * ADULT_SHARE;
+  // Newcomer programmes scale with how many immigrants there are (per 10% of the population).
+  const imm = (e.peopleFx?.immShare ?? 0.1) / 0.1;
+  out.migrantBenefits = (e.gdp * at(POP.cost.benefits, p.migrantBenefits) * imm) / 100;
+  out.integration = (e.gdp * at(POP.cost.programs, p.integration) * imm) / 100;
   return out;
 }
 /** Each programme's yearly cost compared with the 2026 laws (negative: savings). */
@@ -135,7 +138,6 @@ export function crimeDrivers(e) {
   const p = e.policy;
   const st = e.start.policy;
   const d = (k) => (p[k] ?? 0) - (st[k] ?? 0);
-  const imm = (v) => CRIME.immigrationOpen * Math.max(0, v - 3) - (-CRIME.immigrationClosed) * Math.max(0, 1 - v); // only the extremes, and not by much
   const soc = e.society;
   const years = e.month / 12;
   const poverty = soc?.takeHome0 ? CRIME.poverty * Math.log(soc.takeHome('low', e) / (soc.takeHome0.low * 1.015 ** years)) : 0;
@@ -144,7 +146,8 @@ export function crimeDrivers(e) {
     police: CRIME.policeSize * d('policeSize') + CRIME.policeArms * d('policeArms') + CRIME.surveillance * d('surveillance') + CRIME.profiling * d('profiling'),
     courts: CRIME.mandatoryMinimums * d('mandatoryMinimums') + CRIME.judgeLenient * d('judgeLenient') + CRIME.judgeHarsh * d('judgeHarsh') + at(DRUG_CRIME, p.drugPolicy) - at(DRUG_CRIME, st.drugPolicy),
     welfare: CRIME.welfare * d('unemploymentBenefits'),
-    immigration: imm(modelValue('immigration', p.immigration)) - imm(modelValue('immigration', st.immigration)),
+    // Newcomers who haven't integrated, and are poor and out of work; and angry minorities (peoples.js).
+    integration: e.peopleFx?.crime || 0,
   };
 }
 /** Monthly: crime moves slowly toward what its drivers say. 100 = the 2026 level. */

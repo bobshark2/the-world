@@ -16,6 +16,7 @@ import { startingLeader } from './leaders.js';
 import { bumpLegislatorIds } from './legislature.js';
 import { bumpAideIds } from './staff.js';
 import { bumpSpyIds } from './intel.js';
+import { peopleLaws } from './peoplesData.js';
 
 export const SAVE_VERSION = 5;
 const CLASSES = { Game, Economy, Bank, World, Currency, Diplomacy, Military, War, Sectors, Society };
@@ -147,7 +148,8 @@ export function fillDefaults(game) {
   // Policies added since the save was made: start them at the country's usual level everywhere.
   const missing = POLICIES.filter((p) => e.policy[p.key] === undefined || e.start.policy[p.key] === undefined);
   if (missing.length) {
-    const laws = startingLaws(e.start.gdp / Math.max(1, e.start.population));
+    const perHead = e.start.gdp / Math.max(1, e.start.population);
+    const laws = { ...startingLaws(perHead), ...peopleLaws(game.country.stats.iso3, perHead) };
     for (const obj of new Set([e.policy, e.start.policy, e.start.rates, game.start].filter(Boolean))) {
       for (const p of missing) if (obj[p.key] === undefined) obj[p.key] = clampPolicy(p.key, laws[p.key] ?? 0);
     }
@@ -169,6 +171,7 @@ export function fillDefaults(game) {
   game.freed ??= false;
   if (game.ruler === undefined) game.initSuccession();
   game.initWorldRegimes();
+  if (game.peoples === undefined) game.initPeoples(); // peoples: minorities, immigrants and integration
   if (game.defaultedAt === undefined) game.defaultedAt = e.defaulted ? game.month : null;
   for (const m of game.members || []) m.credit ??= 0;
   e.fillDefaults?.();

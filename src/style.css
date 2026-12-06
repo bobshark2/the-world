@@ -666,3 +666,11 @@ body.mobile #map-modes button.active .lbl { display: inline; }
 .coal-list { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; max-height: 220px; overflow-y: auto; }
 .coal-opt { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.04); cursor: pointer; }
 button.primary .muted { color: inherit; opacity: 0.75; }
+
+/* People */
+.comp-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin: 8px 0 4px; background: rgba(255,255,255,0.08); }
+.comp-bar i { display: block; height: 100%; }
+.status-btns button { font-size: 11px; padding: 5px 8px; }
+/* Ten or eleven tabs: let them wrap onto two rows on a desktop panel rather than run together. */
+body:not(.mobile) #dash-tabs { flex-wrap: wrap; }
+body:not(.mobile) #dash-tabs button { flex: 1 0 auto; padding: 10px 6px; }

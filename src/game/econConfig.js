@@ -267,7 +267,6 @@ export const CRIME = {
   mandatoryMinimums: -0.035, judgeLenient: -0.04, judgeHarsh: 0.03,
   drug: [0.02, 0, -0.02, -0.04], // harsh laws feed gangs; legal drugs starve them
   welfare: -0.015,
-  immigrationOpen: 0.03, immigrationClosed: -0.02, // only at the extremes, and not by much
   speed: 0.04, noise: 0.6, range: [30, 300],
 };
 
@@ -405,4 +404,54 @@ export const COMPLIANCE = {
   rating: 2, // rating risk per unit lost
   bribeLeak: 0.015, // lost when a bribe leaks
   range: [0.4, 0.98],
+};
+
+/** Peoples: minorities, immigrants and how well newcomers integrate (peoples.js). */
+export const POP = {
+  // New arrivals a year, as a share of the population, by law level (before the country's pull).
+  arrive: {
+    low: [0, 0.0005, 0.0015, 0.0035, 0.007, 0.011, 0.016], // Immigration (mostly low-income work and family)
+    skilled: [0, 0.0003, 0.0008, 0.0015, 0.0025], // Skilled work visas
+    refugee: [0, 0.0002, 0.0006, 0.0012], // Refugee intake
+  },
+  pullFrom: 3.3, pullSpan: 1.3, pullMax: 1.2, // pull: log10(GDP per person) from 3.3 (≈ $2,000) over 1.3 decades
+  regimePull: 0.4, // fewer want to move to a dictatorship
+  benefitPull: 0.12, // more low-income arrivals per level of migrant benefits
+  startInteg: { low: 10, skilled: 30, refugee: 4 }, // integration of a newcomer (before cultural distance)
+  startSkill: { low: 0.2, skilled: 0.85, refugee: 0.08 }, // share in middle or higher incomes
+  // Integration: points a year = rate × (100 − integration) / 100 × the factors below.
+  rate: { imm: 4.5, native: 0.6 },
+  programs: [0.6, 1, 1.45, 1.9], // Integration programs (language, jobs)
+  citizenship: [0.65, 0.85, 1, 1.15],
+  model: [0.4, 0.8, 1.1, 1.35], // segregated, multicultural, integrationist, assimilationist
+  benefits: [0.85, 1, 1.1, 1.15], // less poverty, easier start
+  status: { protected: 0.9, equal: 1, tolerated: 0.8, discriminated: 0.5, persecuted: 0.35 },
+  skillSpeed: 0.8, // skilled people integrate this much faster
+  distance: 0.5, // a culture far from the majority's integrates this much slower (at distance 1)
+  concentration: 3, // slower for groups above 3% of the population (enclaves)
+  // Absorption capacity: arrivals a year (share of population) a country can take in without strain.
+  capacity: { base: 0.004, nation: 0.003, programs: [0.7, 1, 1.5, 2.1], slump: 0.8 },
+  overload: 1.2, // how sharply integration slows when arrivals exceed capacity
+  // Grievance (0–100) moves toward a target: what the state does to the group.
+  griev: {
+    status: { protected: -15, equal: 0, tolerated: 12, discriminated: 30, persecuted: 50 },
+    model: [8, -4, 0, 10], // segregated, multicultural, integrationist, assimilationist (× distance; ×1.5 for old minorities)
+    profiling: 4, // per level of profiling, for visible minorities
+    jobs: 1.2, // per point of the group's unemployment above where it started
+    noCitizenship: 6, // immigrants with no path to citizenship
+    speed: 0.04,
+  },
+  // Group unemployment: the national rate × (1 + this × low-income share × not yet integrated).
+  jobGap: 1.5,
+  // Leaving: groups treated badly emigrate (share of the group a year).
+  leave: { discriminated: 0.008, persecuted: 0.025 },
+  // Effects, relative to 2026.
+  crime: { unintegrated: 0.022, aggrieved: 0.006, maxCut: 0.1, maxAdd: 0.7 }, // log-points per point of the population (capped)
+  jobs: 0.05, // unemployment points per point of unintegrated low-income people
+  tension: { unint: 1.2, aggrieved: 0.8, pace: 9, crime: 0.15, speed: 0.08 },
+  habit: 0.03, // a month: people get used to a steady pace of arrivals
+  mood: { minority: 0.6, tension: 0.12, lowTension: 0.06 }, // approval
+  nationalVote: 0.012, // national parties' vote share × (1 + this × tension above 2026)
+  cost: { benefits: [0, 0.03, 0.08, 0.16], programs: [0, 0.03, 0.08, 0.15], protected: 0.4 }, // % of GDP per 10% immigrants; protected: per 10% of people
+  statusCapital: { up: 8, down: 12 }, // political capital to change how a group is treated
 };

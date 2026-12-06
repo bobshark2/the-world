@@ -13,6 +13,7 @@ import { programTotal, policyRevenue, policyEffects, stepStocks, stepCrime, hour
 import { NEUTRAL_REAL_RATE, TARGET_INFLATION } from './game/bank.js';
 import { Society, GROUPS, GROUP_KEYS } from './game/society.js';
 import { regimeOf } from './game/regimes.js';
+import { peopleLaws } from './game/peoplesData.js';
 import { creditRisk, ratingFor, PREMIUM, debtRoom, debtCapacity, homeYield } from './game/credit.js';
 import { Sectors } from './game/sectors.js';
 import { Currency } from './game/currency.js';
@@ -86,7 +87,7 @@ export class Economy {
     const s = snapshot(stats);
     const laws = startingLaws(s.gdp / Math.max(1, s.population));
     // Dictatorships start with their own laws: state media, surveillance, a state-run economy, closed borders.
-    this.policy = { ...s.rates, ...laws, ...(regimeOf(stats.iso3)?.laws || {}) };
+    this.policy = { ...s.rates, ...laws, ...peopleLaws(stats.iso3, s.gdp / Math.max(1, s.population)), ...(regimeOf(stats.iso3)?.laws || {}) };
 
     this.inflation = clamp(stats.inflation, -2, MAX_START_INFLATION);
     this.expectedInflation = this.inflation;
@@ -120,6 +121,7 @@ export class Economy {
     this.scandal = 0; // approval penalty that fades over time
     this.warMood = 0; // rallying round the flag (+) or war weariness (-), set by the game
     this.agencyPct = 0.08; // intelligence agency, % of GDP (set by the game)
+    this.peopleFx = null; // peoples: what integration (or its failure) does, relative to 2026 (set by the game)
     this.regimeCost = 0; // dictatorships: secret police and camps, per year (set by the game)
     this.regimeMood = 0; // dictatorships: the personality cult's pull on approval
     this.regimeDrag = 0; // dictatorships: growth lost to censorship (yearly fraction)
@@ -273,7 +275,7 @@ export class Economy {
   get blocDues() { return this.diplomacy ? Math.max(0, -this.diplomacy.blocBudget(this)) : 0; }
   get agencyCost() { return (this.gdp * (this.agencyPct || 0)) / 100; }
   get basesCost() { return (this.gdp * (this.basesPct || 0)) / 100; }
-  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.programCost + this.interest + this.blocDues + this.agencyCost + this.basesCost + (this.regimeCost || 0); }
+  get spending() { return this.programSpending + this.subsidyCost + this.industryCost + this.programCost + this.interest + this.blocDues + this.agencyCost + this.basesCost + (this.regimeCost || 0) + (this.peopleFx?.cost || 0); }
   get balance() { return this.income.total - this.spending; }
   get debtPct() { return (this.debt / this.gdp) * 100; }
   get treasury() { return -this.debt; }
@@ -424,7 +426,8 @@ export class Economy {
       this.start.unemployment + sum((t) => t.jobs) + K.minWageJobs * (p.minimumWage - st.minimumWage)
         + K.welfareJobs * (b.welfare - sb.welfare) + K.infraJobs * (b.infrastructure - sb.infrastructure) + fx2.unemployment,
       0.5, 45,
-    ) + K.displacedJobs * sec.displaced; // people who lost jobs in shrinking industries take time to find new ones
+    ) + K.displacedJobs * sec.displaced // people who lost jobs in shrinking industries take time to find new ones
+      + (this.peopleFx?.jobs || 0); // newcomers who haven't found their feet
     const hyper = (x) => Math.min(K.hyperDrag.max, K.hyperDrag.quad * Math.max(0, x - K.hyperDrag.above) ** 2);
     const hyperDrag = Math.max(0, hyper(this.inflation) - hyper(this.start.inflation)); // yearly growth lost to runaway prices
     const uTarget = clamp(this.naturalUnemployment + K.rateJobs * realGap - K.cycleJobs * cx + K.hyperDrag.jobs * hyperDrag
@@ -552,6 +555,7 @@ export class Economy {
       + this.spyMood
       + (this.pressMood || 0)
       + (this.regimeMood || 0)
+      + (this.peopleFx?.mood || 0)
       + (this.defaultMood || 0)
       - (this.shutdown ? this.shutdown.penalty : 0)
       - worry;
@@ -563,7 +567,7 @@ export class Economy {
     let overall = 0;
     for (const g of GROUPS) {
       const k = g.key;
-      const target = clamp(common - pain * painWeight[k] + this.society.approvalTerms[k] + (k === 'rich' ? 0 : fairness) + this.groupBoost[k], 2, 95);
+      const target = clamp(common - pain * painWeight[k] + this.society.approvalTerms[k] + (k === 'rich' ? 0 : fairness) + this.groupBoost[k] + (k === 'low' ? this.peopleFx?.low || 0 : 0), 2, 95);
       this.groupBoost[k] *= 0.9;
       this.groupApproval[k] += (target - this.groupApproval[k]) * 0.1;
       overall += g.vote * this.groupApproval[k];

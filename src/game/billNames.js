@@ -64,6 +64,7 @@ const AREA = {
   business: { noun: 'Industry', up: ['Industrial Strategy', 'Economic Security'], down: ['Free Enterprise', 'Deregulation'], mixed: ['Economic Competitiveness'] },
   energy: { noun: 'Energy', up: ['Clean Energy', 'Climate'], down: ['Affordable Energy', 'Energy Security'], mixed: ['Climate and Energy'] },
   trade: { noun: 'Borders', up: ['Open Borders', 'Open Society'], down: ['Sovereignty', 'Secure Borders'], mixed: ['Trade and Borders'] },
+  people: { noun: 'Immigration', up: ['Open Society', 'New Citizens'], down: ['Secure Borders', 'Integration and Belonging'], mixed: ['Immigration and Integration'] },
   crime: { noun: 'Justice', up: ['Tough on Crime', 'Law and Order'], down: ['Justice Reform', 'Civil Liberties'], mixed: ['Crime and Policing'] },
   society: { noun: 'Education', up: ['Education and Media'], down: ['Education and Media'], mixed: ['Education and Media'] },
 };

@@ -6,6 +6,7 @@ import { REGIME_TYPES } from './regimes.js';
 import { POLICE_LEVELS, POLICE_BLURBS, CENSOR_LEVELS, CENSOR_BLURBS } from './regime.js';
 import { PLANS } from './regimeEcon.js';
 import { HEIRS } from './regimeEnd.js';
+import { STATUSES, STATUS_LABEL, STATUS_BLURB, KIND_LABEL } from './peoples.js';
 import { PARTIES, PARTY, POLICIES, POLICY, POLICY_GROUPS, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy, setPartySystem, partySystem, seatOrder } from './policies.js';
 import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
 import { lineChart, setChartContext, bindChartMarkers, clearChartHighlight } from './charts.js';
@@ -28,7 +29,7 @@ import { serialize, deserialize, hasOpenDecision } from './save.js';
 import { programCosts, PROGRAM_LABELS, REVENUE_LABELS, ADULT_SHARE } from './programs.js';
 import { forecastBill } from './forecast.js';
 import { COMMODITY_KEYS, COMMODITY_LABELS, change12 } from './commodities.js';
-import { BALANCE, TRADE, CRISIS, REGIME } from './econConfig.js';
+import { BALANCE, TRADE, CRISIS, REGIME, POP } from './econConfig.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 import { visuals, setVisual, VISUAL_OPTIONS } from '../visuals.js';
 
@@ -556,6 +557,7 @@ function render({ monthly = false } = {}) {
   if (tab === 'military') renderMilitary();
   if (tab === 'intel') renderIntel();
   if (tab === 'control') renderControl();
+  if (tab === 'people') renderPeople();
   if (tab === 'timeline') renderTimeline();
   hooks.onUpdate?.({ monthly });
 }
@@ -851,7 +853,7 @@ const HOW_LAW = { bill: 'Your bill passed the legislature', signed: 'You signed 
 /** Everything worth remembering, newest first: { month, cat, icon, title, detail, imp, tone }. */
 function timelineEntries(g) {
   const out = [];
-  const CAT = { bill: 'laws', event: 'events', rating: 'events', diplo: 'diplomacy', election: 'elections', office: 'elections', occupation: 'wars' };
+  const CAT = { bill: 'laws', event: 'events', rating: 'events', diplo: 'diplomacy', election: 'elections', office: 'elections', occupation: 'wars', people: 'elections' };
   for (const t of g.timeline || []) {
     if (t.kind === 'event' && (t.id === 'war' || t.imp < 2)) continue; // wars come from the war records below
     let detail = t.detail || '';
@@ -1086,6 +1088,79 @@ function bindRegimeEcon(body) {
 }
 
 // ---------- Control (dictatorships): secret police, censorship, the cult, camps and purges ----------
+// ---------- People: minorities, immigrants and integration ----------
+const PEOPLE_COLORS = ['#8ecae6', '#ffb703', '#e5989b', '#7bd88f', '#c77dff', '#ff8f3d', '#4cc9f0', '#f4a261', '#90be6d'];
+const PEOPLE_LAW_KEYS = ['immigration', 'skilledVisas', 'refugees', 'migrantBenefits', 'integration', 'citizenship', 'integrationModel'];
+function renderPeople() {
+  const g = game;
+  const p = g.peoples;
+  const e = g.economy;
+  const body = $('dash-body');
+  body.dataset.tab = 'people';
+  if (!p) { body.innerHTML = '<div class="title">People</div>'; return; }
+  const meter = (v, cls = '') => `<div class="progress ${cls}"><i style="width:${Math.max(0, Math.min(100, v))}%"></i></div>`;
+  const groups = p.groups.filter((x) => x.share > 0.0005);
+  const minority = groups.reduce((a, x) => a + x.share, 0);
+  const comp = [{ name: p.majority.name, share: Math.max(0, 1 - minority), color: '#3a506b' }, ...groups.map((x, i) => ({ name: x.name, share: x.share, color: PEOPLE_COLORS[i % PEOPLE_COLORS.length] }))];
+  const dT = p.tension - p.tension0;
+  const cap = g.absorbCapacity();
+  const over = p.rate > cap * 1.05;
+  const lvl = (k) => esc(formatPolicy(k, e.policy[k]));
+  const statusBtns = (x) => `<div class="btns status-btns">${STATUSES.map((st) => {
+    const chk = g.statusCheck(x.id, st);
+    if (st === 'persecuted' && !g.regime && x.status !== st) return '';
+    const cur = st === x.status;
+    return `<button class="${cur ? 'primary' : STATUSES.indexOf(st) >= 3 ? 'danger' : 'secondary'}" data-status="${st}" data-gid="${x.id}" ${cur || !chk.ok ? 'disabled' : ''} title="${esc(cur ? STATUS_BLURB[st] : chk.ok ? `${STATUS_BLURB[st]} (⚡${chk.cost})` : chk.why || STATUS_BLURB[st])}">${esc(STATUS_LABEL[st])}${cur || !chk.cost ? '' : ` ⚡${chk.cost}`}</button>`;
+  }).join('')}</div>`;
+  const card = (x, i) => {
+    const color = PEOPLE_COLORS[i % PEOPLE_COLORS.length];
+    const dI = x.integ - x.integ0;
+    const dG = x.griev - x.griev0;
+    const arrow = (d, goodUp) => (Math.abs(d) < 1 ? '' : ` <span class="${(d > 0) === goodUp ? 'good' : 'bad'}">${d > 0 ? '▲' : '▼'}${Math.abs(Math.round(d))}</span>`);
+    const home = x.home && g.diplomacy.nations[x.home] ? g.diplomacy.nations[x.home].name : null;
+    return `<div class="bloc"><div class="bloc-head"><i class="dot" style="background:${color}"></i> <b>${esc(x.name)}</b> <span class="muted small">${pct(x.share * 100, x.share < 0.01 ? 1 : 0)} · ${esc(KIND_LABEL[x.kind] || '')}${x.dir ? ` · mostly ${esc(DIR_WORDS[x.dir] || '')}` : ''}${home ? ` · kin in ${esc(home)}` : ''}</span></div>
+      ${row(x.kind === 'imm' ? 'Integration' : 'Belonging', `${Math.round(x.integ)} of 100${arrow(dI, true)}`)}
+      ${meter(x.integ, x.integ < 35 ? 'bad' : '')}
+      ${row('Grievance', `<span class="${x.griev >= 50 ? 'bad' : ''}">${Math.round(x.griev)} of 100</span>${arrow(dG, false)}`)}
+      ${meter(x.griev, x.griev >= 50 ? 'bad' : '')}
+      ${row('In middle or higher incomes', pct(x.skill * 100, 0))}
+      ${row('Out of work (est.)', pct(x.gu ?? e.unemployment, 1))}
+      <div class="muted small">Treated as: <b>${esc(STATUS_LABEL[x.status])}</b>${x.status !== x.status0 ? ` (was ${esc(STATUS_LABEL[x.status0].toLowerCase())} in 2026)` : ''}</div>
+      ${statusBtns(x)}</div>`;
+  };
+  body.innerHTML = `
+    <div class="title">People</div>
+    <div class="status">${esc(p.majority.name)} and ${groups.length} other group${groups.length === 1 ? '' : 's'}</div>
+    <div class="comp-bar">${comp.map((c) => `<i style="width:${(c.share * 100).toFixed(2)}%;background:${c.color}" title="${esc(c.name)}: ${pct(c.share * 100, 1)}"></i>`).join('')}</div>
+    <div class="muted small">${esc(p.majority.name)}: ${pct(Math.max(0, 1 - minority) * 100, 0)} · immigrants and their children: ${pct(g.immigrantShare * 100, 1)}</div>
+
+    <div class="section">Social tension</div>
+    ${row('Tension', `<span class="${p.tension >= 50 ? 'bad' : ''}">${Math.round(p.tension)} of 100</span> <span class="muted small">(2026: ${Math.round(p.tension0)})</span>`)}
+    ${meter(p.tension, p.tension >= 50 ? 'bad' : '')}
+    <div class="muted small">Rises with newcomers who haven't settled in and are poor and out of work, with angry minorities, with crime, and when arrivals come faster than people are used to. ${dT > 3 ? `Nationalist parties are drawing about ${Math.round((g.tensionVote('national') - 1) * 100)}% more votes than they would.` : ''}</div>
+    ${row('Unsettled, low-income people', `${p.unint.toFixed(1)} per 100 <span class="muted small">(2026: ${p.unint0.toFixed(1)})</span>`)}
+    ${row('Crime from failed integration', `<span class="${(e.peopleFx?.crime || 0) > 0.02 ? 'bad' : (e.peopleFx?.crime || 0) < -0.02 ? 'good' : ''}">${(e.peopleFx?.crime || 0) >= 0 ? '+' : ''}${Math.round((e.peopleFx?.crime || 0) * 100)}%</span>`)}
+
+    <div class="section">Arrivals</div>
+    ${row('New arrivals a year', `<span class="${over ? 'bad' : ''}">${pct(p.rate * 100, 2)}</span> of the population`)}
+    ${row('What the country can absorb', `about ${pct(cap * 100, 2)} a year`)}
+    <div class="muted small">${over ? 'Arrivals are outpacing integration: newcomers settle in more slowly, and the backlog will show up as crime and tension in a few years.' : 'Newcomers are arriving at a pace the country can absorb.'} Skilled arrivals earn more, find work and settle in fast; low-income arrivals and refugees take longer. Integration programs raise what the country can absorb; a recession lowers it.</div>
+    ${PEOPLE_LAW_KEYS.map((k) => row(esc(POLICY[k].label), lvl(k))).join('')}
+    <div class="btns"><button class="secondary" data-go-policy>Change these laws (Policy → Immigration &amp; integration)</button></div>
+
+    <div class="section">Groups</div>
+    <div class="muted small">How you treat a group is your choice. Protecting it costs money and angers nationalists; discriminating against it pleases them, but the group's grievance grows, it integrates more slowly, some of it emigrates, and other countries notice. ${g.regime ? 'A dictatorship can also persecute it.' : ''}</div>
+    ${groups.map(card).join('')}`;
+  body.querySelector('[data-go-policy]')?.addEventListener('click', () => { policyGroup = 'people'; tab = 'policy'; render(); });
+  body.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', () => {
+    const x = g.peopleGroup(+b.dataset.gid);
+    const st = b.dataset.status;
+    const chk = g.statusCheck(x.id, st);
+    confirmDialog(`${x.name}: ${STATUS_LABEL[st].toLowerCase()}?`, `${STATUS_BLURB[st]} Costs ⚡${chk.cost}.`, st === 'protected' ? 'Protect them' : STATUSES.indexOf(st) > STATUSES.indexOf(x.status) ? 'Do it' : 'Restore their rights', STATUSES.indexOf(st) >= 3, () => g.setGroupStatus(x.id, st));
+  }));
+}
+const DIR_WORDS = { N: 'in the north', NE: 'in the north-east', E: 'in the east', SE: 'in the south-east', S: 'in the south', SW: 'in the south-west', W: 'in the west', NW: 'in the north-west' };
+
 function renderControl() {
   const g = game;
   const c = g.ctrl;

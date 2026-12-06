@@ -981,6 +981,125 @@ const WORLD_EVENTS = {
       };
     },
   },
+  // ---------- Peoples: when integration fails (or works) ----------
+  suburbRiots: {
+    cooldown: 18,
+    weight: (g) => {
+      const p = g.peoples;
+      if (!p || !g.newsGroup()) return 0;
+      return Math.max(0, 0.005 + 0.05 * Math.max(0, p.unint - p.unint0) + 0.01 * Math.max(0, p.tension - p.tension0));
+    },
+    make(g) {
+      const x = g.newsGroup();
+      if (!x) return null;
+      const where = x.kind === 'imm' ? 'the poor outer districts where many newcomers live' : `neighbourhoods where many ${x.name} live`;
+      return {
+        icon: '🔥', title: 'Riots in the outer districts',
+        text: `Three nights of riots have shaken ${where}. Cars and a school were burned after a young man died in a police chase. Residents complain of no jobs and no future; others want order restored.`,
+        choices: [
+          { label: 'Riot police and a curfew', run: () => { H.relate(g, ['national'], 0.08); H.relate(g, ['green', 'workers'], -0.05); H.mood(g, { upper: 2, rich: 1, middle: 1 }); x.griev = Math.min(100, x.griev + 8); g.peoples.tension += 3; return 'The streets are cleared within days. Anger in the districts runs deep.'; } },
+          { label: 'Jobs and youth programs for the districts', run: () => { H.spend(g, 0.12); H.relate(g, ['workers', 'green'], 0.08); H.relate(g, ['national'], -0.05); x.griev = Math.max(0, x.griev - 6); x.integ = Math.min(99, x.integ + 2); return 'Money flows into the districts. Critics say you rewarded rioters.'; } },
+          { label: 'Call for calm', run: () => { g.peoples.tension += 2; return 'The riots burn out on their own. Nothing much changes.'; } },
+        ],
+      };
+    },
+  },
+  shockingCrime: {
+    cooldown: 24,
+    weight: (g) => {
+      const p = g.peoples;
+      if (!p) return 0;
+      return Math.max(0, 0.004 + 0.04 * Math.max(0, p.unint - p.unint0) + Math.max(0, (g.economy.crime - 105) / 300));
+    },
+    make(g) {
+      const x = g.newsGroup();
+      if (!x || x.kind !== 'imm') return null;
+      return {
+        icon: '📰', title: 'A crime that shocked the country',
+        text: `A man who arrived two years ago has been charged with a killing that dominates the news. He had been refused work papers and was living rough. Nationalists say the borders are out of control; ${x.name} fear a backlash.`,
+        choices: [
+          { label: 'Promise to get tough on immigration', run: () => { H.relate(g, ['national'], 0.1); H.relate(g, ['liberty', 'green'], -0.06); H.mood(g, { low: 2, middle: 1 }); g.addBacklash(6); g.peoples.tension += 3; return 'Your words lead every bulletin. Immigrant families keep their children home.'; } },
+          { label: 'Warn against blaming a whole community', run: () => { H.relate(g, ['green', 'liberty'], 0.06); H.relate(g, ['national'], -0.08); H.mood(g, { low: -2 }); x.griev = Math.max(0, x.griev - 3); return 'Some praise your restraint. Many think you are out of touch.'; } },
+          { label: 'Fund faster work permits and integration', run: () => { H.spend(g, 0.05); H.relate(g, ['centre'], 0.05); x.integ = Math.min(99, x.integ + 1.5); return 'A quieter answer: fewer newcomers left idle and on the streets.'; } },
+        ],
+      };
+    },
+  },
+  backlash: {
+    cooldown: 24,
+    weight: (g) => {
+      const p = g.peoples;
+      if (!p || !g.newsGroup('griev')) return 0;
+      return Math.max(0, 0.004 * Math.max(0, p.tension - 25) + 0.008 * Math.max(0, p.tension - p.tension0));
+    },
+    make(g) {
+      const x = g.newsGroup('unint') || g.newsGroup('griev');
+      if (!x) return null;
+      return {
+        icon: '🕯️', title: `Attacks on ${x.name}`,
+        text: `A place of worship used by ${x.name} has been set on fire, the latest in a run of attacks. Community leaders say they no longer feel safe.`,
+        choices: [
+          { label: 'Condemn it and protect them', run: () => { H.spend(g, 0.02); H.relate(g, ['green', 'liberty', 'centre'], 0.05); H.relate(g, ['national'], -0.06); g.peoples.backlash = Math.max(0, g.peoples.backlash - 5); x.griev = Math.max(0, x.griev - 4); return 'Police guard mosques, temples and community centres. The attackers are hunted down.'; } },
+          { label: 'Say nothing', run: () => { g.addBacklash(8); return 'Your silence is noticed, by the attackers too.'; } },
+          { label: 'Say people are angry about immigration', run: () => { g.addBacklash(14); H.relate(g, ['national'], 0.08); H.relate(g, ['green', 'liberty', 'workers'], -0.08); g.peoples.tension += 4; return 'Nationalists nod along. Minorities hear a green light.'; } },
+        ],
+      };
+    },
+  },
+  parallelSociety: {
+    cooldown: 36,
+    weight: (g) => {
+      const x = (g.peoples?.groups || []).find((y) => y.kind === 'imm' && y.share > 0.02 && y.integ < 40);
+      return x ? 0.02 + ((g.policy.integrationModel ?? 2) <= 1 ? 0.02 : 0) : 0;
+    },
+    make(g) {
+      const x = (g.peoples?.groups || []).filter((y) => y.kind === 'imm' && y.share > 0.02 && y.integ < 40).sort((a, b) => b.share - a.share)[0];
+      if (!x) return null;
+      return {
+        icon: '🏘️', title: 'A country apart',
+        text: `A report finds whole districts where ${x.name} live apart: their own schools, their own courts settling disputes, few who speak the national language, and few jobs outside. Some call it a parallel society.`,
+        choices: [
+          { label: 'Language and job drive in those districts', run: () => { H.spend(g, 0.08); H.relate(g, ['centre', 'workers'], 0.05); x.integ = Math.min(99, x.integ + 3); return 'Teachers and job advisers move in. It will take years.'; } },
+          { label: 'Ban the informal courts and enforce the law', run: () => { H.relate(g, ['national', 'liberty'], 0.05); x.integ = Math.min(99, x.integ + 2); x.griev = Math.min(100, x.griev + 8); return 'The law is enforced. The community feels singled out.'; } },
+          { label: 'Leave them to their own ways', run: () => { H.relate(g, ['national'], -0.05); g.peoples.tension += 2; return 'Nothing changes. Critics say you are looking away.'; } },
+        ],
+      };
+    },
+  },
+  minorityMarch: {
+    cooldown: 30,
+    weight: (g) => ((g.peoples?.groups || []).some((y) => y.share > 0.005 && y.griev >= 55 && ['tolerated', 'discriminated'].includes(y.status)) ? 0.04 : 0),
+    make(g) {
+      const x = (g.peoples?.groups || []).filter((y) => y.share > 0.005 && y.griev >= 55 && ['tolerated', 'discriminated'].includes(y.status)).sort((a, b) => b.griev - a.griev)[0];
+      if (!x) return null;
+      const better = x.status === 'discriminated' ? 'tolerated' : 'equal';
+      return {
+        icon: '✊', title: `${x.name} march for their rights`,
+        text: `Huge crowds of ${x.name} are marching in the capital, demanding ${x.status === 'discriminated' ? 'an end to the laws against them' : 'equal treatment'}${x.kind === 'native' ? ' and a say over their own region' : ''}.`,
+        choices: [
+          { label: g.regime ? 'Disperse them' : 'Let the police clear the streets', run: () => { x.griev = Math.min(100, x.griev + 10); H.relate(g, ['national'], 0.06); if (g.regime) g.unrest = Math.max(0, (g.unrest || 0) - 3); return 'The march is broken up. Its leaders vow to return.'; } },
+          { label: 'Promise talks', run: () => { x.griev = Math.max(0, x.griev - 4); return 'Talks are promised. The marchers go home, for now.'; } },
+          { label: `Make them ${STATUS_WORD[better]}`, run: () => { x.status = better; x.griev = Math.max(0, x.griev - 8); H.relate(g, ['national'], -0.08); H.relate(g, ['green', 'liberty', 'workers'], 0.06); if (x.home && g.diplomacy.nations[x.home]) g.diplomacy.nudge(x.home, 8); g.applyPeopleFx(); return `${x.name} are now ${STATUS_WORD[better]}. Nationalists are furious.`; } },
+        ],
+      };
+    },
+  },
+  integrationSuccess: {
+    cooldown: 36,
+    weight: (g) => ((g.peoples?.groups || []).some((y) => y.kind === 'imm' && y.share > 0.01 && y.integ >= y.integ0 + 8) ? 0.05 : 0),
+    make(g) {
+      const x = (g.peoples?.groups || []).filter((y) => y.kind === 'imm' && y.share > 0.01 && y.integ >= y.integ0 + 8).sort((a, b) => (b.integ - b.integ0) - (a.integ - a.integ0))[0];
+      if (!x) return null;
+      return {
+        icon: '🎓', title: 'A new generation',
+        text: `A study finds the children of ${x.name} now finish school, find jobs and start businesses almost as often as everyone else. Their footballers, doctors and entrepreneurs are household names.`,
+        choices: [
+          { label: 'Celebrate it', run: () => { H.mood(g, { middle: 1, low: 1 }); H.relate(g, ['green', 'liberty', 'centre'], 0.04); g.peoples.tension = Math.max(0, g.peoples.tension - 3); return 'A good news story, for once.'; } },
+        ],
+      };
+    },
+  },
+
   refugees: {
     cooldown: 60,
     weight: (g) => (states(g).some((n) => n.neighbor && poorer(g, n, 0.35)) ? 0.1 : 0.03),
@@ -1553,6 +1672,8 @@ EVENTS.banksSold = {
     };
   },
 };
+
+const STATUS_WORD = { equal: 'equal citizens', tolerated: 'tolerated' };
 
 /** Events that only make sense with a free press, real opposition parties and elections. */
 const DEMOCRACY_ONLY = new Set(['lawProtest', 'housingProtest', 'policeScandal', 'libertyProtests', 'ministerScandal', 'defection', 'newLeader', 'media', 'surveillanceLeak']);

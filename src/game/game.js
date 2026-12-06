@@ -21,6 +21,7 @@ import { HomeIntelMethods } from './domestic.js';
 import { RegimeMethods } from './regime.js';
 import { RegimeEconMethods } from './regimeEcon.js';
 import { RegimeEndMethods } from './regimeEnd.js';
+import { PeoplesMethods } from './peoples.js';
 import { InsurgencyMethods } from './insurgency.js';
 import { ResistanceMethods } from './resistance.js';
 import { billName } from './billNames.js';
@@ -156,6 +157,7 @@ export class Game {
     this.initHome();
     this.initWorldRegimes();
     this.initRegime();
+    this.initPeoples();
     this.history = [];
     this.timeline = []; // laws passed and major events, for the chart markers
     this.forecasts = []; // forecasts made when laws passed, checked a year later
@@ -492,6 +494,7 @@ export class Game {
     // Strong opposition figures lift their parties; fallen ones leave them adrift.
     const pop = { ...this.basePopularity };
     for (const r of this.rivals || []) if (r.role !== 'insider' && pop[r.party] != null) pop[r.party] *= 1 + (r.clout - 50) / 250;
+    for (const id in pop) pop[id] *= this.tensionVote(id); // social tension feeds nationalists
     const shares = electionResult(pop, this.leaderParty, this.economy.groupApproval, this.campaign);
     // Some countries require a minimum share of the vote to win any seats.
     const qualified = Object.fromEntries(Object.entries(shares).map(([id, v]) => [id, v * 100 >= this.threshold ? v : 0]));
@@ -1815,6 +1818,7 @@ export class Game {
     this.stepIntel();
     this.stepHome();
     this.stepWorldRegimes();
+    this.stepPeoples();
     this.stepCurrency();
     this.stepCycle();
     this.stepEvents();
@@ -1897,5 +1901,6 @@ Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(HomeInt
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(RegimeMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(RegimeEconMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(RegimeEndMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(PeoplesMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(InsurgencyMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(ResistanceMethods));

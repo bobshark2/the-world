@@ -28,8 +28,9 @@ You lead a country, but a 100-seat legislature keeps your power in check.
        ownership and public research.
      - 🌿 **Energy & climate:** carbon tax ($/tonne); oil, gas and mining; renewable subsidies; nuclear power;
        fuel subsidies.
-     - 🌐 **Trade & borders:** tariffs, capital controls, foreign investment screening, immigration, skilled
-       visas and refugees.
+     - 🌐 **Trade & borders:** tariffs, capital controls and foreign investment screening.
+     - 🧳 **Immigration & integration:** immigration, skilled visas, refugees, migrant benefits, integration
+       programs, the path to citizenship and the integration model (see [Peoples](#peoples-minorities-immigrants-and-integration)).
      - ⚖️ **Crime & justice:** police force size, how heavily armed police are, surveillance cameras, mandatory
        minimum sentences, oversight of lenient judges (removes judges soft on criminals: lowers crime, angers
        liberals), oversight of harsh judges (the reverse), profiling, and drug laws.
@@ -119,8 +120,8 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 - **Your economic advisor** sometimes notices warning signs and tells you. They are not always right.
 - **Random events** ask for a decision: earthquakes, storms, floods, wildfires, droughts and heatwaves (only where they really happen, with local names like typhoon or cyclone), harsh flu seasons, oil price swings (which help oil producers and hurt everyone else), strikes, protests over new laws or housing costs, crime waves, minister scandals, defections, rival party leaders, critical media reports (respond with a statement, ignore, attack, or admit it), and some good news too. Choices don't say what they'll do: you find out afterwards, and some come back to haunt you.
 - **Crime.** A crime index (2026 = 100, on the Country tab) moves slowly with unemployment and poverty, police
-  numbers, arms and cameras, sentencing, judges, drug laws and benefits. Very open borders nudge it up a little and
-  very closed ones nudge it down a little, but immigration is a small force either way. High crime costs approval,
+  numbers, arms and cameras, sentencing, judges, drug laws and benefits, and with newcomers who haven't
+  integrated and are poor and out of work (see Peoples below). High crime costs approval,
   scares off tourists and makes crime waves likelier. Armed police and profiling raise the chance of a police
   shooting or profiling scandal; nuclear power carries a tiny risk of an incident; strong unions strike more; and
   years of renewable subsidies soften oil price shocks.
@@ -318,6 +319,41 @@ Germany early 2029 with its 5% threshold, UK mid-2029, Canada October 2029) and 
 You can lead any of them: the governing party, or a small party as a challenge. Future elections follow the polls,
 moved by how each income group feels about you. Every country's seats are allocated proportionally, so it is a
 simplification of real electoral systems. Party data is in `src/game/realParties.js`.
+
+## Peoples: minorities, immigrants and integration
+
+Every country has a majority and the groups that matter politically, with real names and rounded census shares:
+old minorities with a homeland region (Catalans, Kurds, Russians in Estonia, Tamils), indigenous peoples
+(Māori, Mapuche, Native Americans) and immigrants and their children (Turkish Germans, British South Asians,
+Hispanic and Latino Americans). About 80 countries have their own list (`src/game/peoplesData.js`); the rest
+get a majority and an immigrant group sized from their wealth. The **People** tab shows each group's share,
+integration, grievance, incomes and how the state treats it.
+
+- **Arrivals.** The Immigration law brings mostly low-income workers and families; Skilled work visas bring
+  engineers, doctors and researchers; Refugee intake brings people who arrive with almost nothing. Rich, free
+  countries draw more people; dictatorships draw few; generous migrant benefits draw more low-income arrivals.
+- **Integration (0–100)** is how settled in a group is: language, jobs, schooling, belonging. Skilled people
+  integrate fast. Low-income arrivals and refugees take years, and longer still for large, concentrated groups,
+  for cultures far from the majority's, and for groups that are discriminated against or out of work. It speeds
+  up with integration programs, migrant benefits (less poverty), a path to citizenship and the integration model
+  (assimilationist is fastest but breeds resentment; multicultural is gentle but slow; segregated keeps guest
+  workers apart). Children and the well settled gradually stop counting as immigrants.
+- **Absorption capacity.** Each country can absorb newcomers at some pace (more for countries of immigrants
+  like the US and Canada, more with integration programs, less in a recession). Arrivals faster than that slow
+  integration for everyone, and the backlog shows up years later.
+- **When integration fails**, poor, idle, unsettled people raise **crime** (low-income newcomers far more than
+  skilled ones) and **social tension** (0–100), which also rises with angry minorities, crime and arrivals
+  faster than people are used to. Tension lowers approval, hits low earners hardest, and **feeds nationalist
+  parties at the polls**. Riots in the outer districts, a shocking crime, attacks on minorities, "parallel
+  societies" and marches for rights become likelier. When it works, integrated newcomers fill jobs and slow
+  ageing, and a new generation is a success story.
+- **How you treat each group** is your choice: protected (funded language and culture, guaranteed seats,
+  regional self-rule; costs money and angers nationalists), equal, tolerated, discriminated (nationalists
+  cheer; the group's grievance grows, it integrates more slowly, some of it emigrates, and its kin state and
+  free countries cool on you) or, in a dictatorship only, persecuted (camps and forced assimilation). Grievance
+  raises crime and tension and costs you the group's votes.
+- Everything is measured against January 2026: today's laws and flows are the steady state, so only what you
+  (or the legislature) change moves things. Tunables are in `econConfig.js` (`POP`).
 
 ## Dictatorships and one-party states
 

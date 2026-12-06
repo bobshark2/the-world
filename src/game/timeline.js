@@ -30,6 +30,10 @@ export const EVENT_INFO = {
   farmProtest: { imp: 1, kind: 'unrest', origin: 'self' },
   factoryClosure: { imp: 1, kind: 'unrest', origin: 'self' },
   crime: { imp: 1, kind: 'unrest', origin: 'self' },
+  suburbRiots: { imp: 2, kind: 'unrest', origin: 'self' },
+  backlash: { imp: 2, kind: 'unrest', origin: 'self' },
+  minorityMarch: { imp: 1, kind: 'unrest', origin: 'self' },
+  shockingCrime: { imp: 1, kind: 'unrest', origin: 'self' },
   // Good news
   techBoom: { imp: 2, kind: 'good', origin: 'self' },
   discovery: { imp: 2, kind: 'good', origin: 'self' },
