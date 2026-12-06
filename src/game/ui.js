@@ -24,6 +24,7 @@ import { FUNDING, FOCUS, OPS, SPY_TRAITS, SPY_COSTS, sstat } from './intel.js';
 import { HOME_OPS } from './domestic.js';
 import { COIN, COIN_ACTIONS, COIN_COSTS, COIN_ENDS } from './insurgency.js';
 import { OCC_POLICIES } from './occupation.js';
+import { KIN_ACTIONS, CLAIM_ANSWERS, KIN_STATUS_LABEL } from './kin.js';
 import { AID_LEVELS, RESIST_COSTS } from './resistance.js';
 import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
@@ -1151,6 +1152,7 @@ function renderPeople() {
     <div class="btns"><button class="secondary" data-go-policy>Change these laws (Policy → Immigration &amp; integration)</button></div>
 
     ${migrationHtml(g)}
+    ${kinHtml(g)}
 
     <div class="section">Groups</div>
     <div class="muted small">How you treat a group is your choice. Protecting it costs money and angers nationalists; discriminating against it pleases them, but the group's grievance grows, it integrates more slowly, some of it emigrates, and other countries notice. ${g.regime ? 'A dictatorship can also persecute it.' : ''}</div>
@@ -1165,12 +1167,47 @@ function renderPeople() {
     if (!o) return;
     confirmDialog(`Border deal with ${o.name}?`, `${o.name} holds the border for ${POP.illegal.deal.months / 12} years: about ${Math.round(POP.illegal.deal.cut * 100)}% fewer people cross from or through it. You pay about ${(o.cost / e.gdp * 100).toFixed(3)}% of GDP a year, and rights groups will say you are paying others to do the dirty work. Costs ⚡${POP.illegal.deal.capital}.`, 'Sign it', false, () => g.borderDeal(o.iso));
   }));
+  body.querySelectorAll('.bloc [data-iso]').forEach((el) => el.addEventListener('click', () => hooks.selectIso?.(el.dataset.iso)));
+  body.querySelectorAll('[data-kin]').forEach((b) => b.addEventListener('click', () => {
+    const a = g.kinAbroad(+b.dataset.kin);
+    const A = KIN_ACTIONS[b.dataset.k];
+    const n = g.diplomacy.nations[a.iso];
+    const war = b.dataset.k === 'claim' ? ` A war to take it would get about ${g.warVoteEstimate?.(a.iso, 'territory') ?? '?'} votes today, more once you claim it.` : '';
+    confirmDialog(`${A.label}: the ${a.name} in ${n.name}?`, `${A.blurb}${war} Costs ⚡${A.capital}.`, A.label, b.dataset.k === 'claim' || b.dataset.k === 'passports', () => g.kinAction(+b.dataset.kin, b.dataset.k));
+  }));
+  body.querySelectorAll('[data-claim]').forEach((b) => b.addEventListener('click', () => {
+    const A = CLAIM_ANSWERS[b.dataset.k];
+    const n = g.diplomacy.nations[b.dataset.claim];
+    confirmDialog(`${A.label} with ${n.name}?`, `${A.blurb} Costs ⚡${A.capital}.`, A.label, false, () => g.answerClaim(b.dataset.claim, b.dataset.k));
+  }));
   body.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', () => {
     const x = g.peopleGroup(+b.dataset.gid);
     const st = b.dataset.status;
     const chk = g.statusCheck(x.id, st);
     confirmDialog(`${x.name}: ${STATUS_LABEL[st].toLowerCase()}?`, `${STATUS_BLURB[st]} Costs ⚡${chk.cost}.`, st === 'protected' ? 'Protect them' : STATUSES.indexOf(st) > STATUSES.indexOf(x.status) ? 'Do it' : 'Restore their rights', STATUSES.indexOf(st) >= 3, () => g.setGroupStatus(x.id, st));
   }));
+}
+/** Your people abroad, and other countries' claims on your land (kin.js). */
+function kinHtml(g) {
+  const k = g.kin;
+  if (!k) return '';
+  const d = g.diplomacy;
+  const abroad = k.abroad.map((a, i) => ({ a, i, n: d.nations[a.iso] })).filter((x) => x.n && !x.n.removed && x.a.share >= 0.001);
+  const claims = k.claims.filter((c) => c.declared && !c.treaty && d.nations[c.iso]);
+  const brewing = k.claims.filter((c) => !c.declared && !c.treaty && c.heat >= 40 && d.nations[c.iso]);
+  if (!abroad.length && !claims.length && !brewing.length) return '';
+  const bad = (st) => st === 'discriminated' || st === 'persecuted';
+  return `<div class="section">Your people abroad</div>
+    ${abroad.length ? `<div class="muted small">Minorities in other countries whose homeland is yours. Nationalists expect you to stand up for them; their hosts resent it. Claiming the land they live on makes a war for it easier to win at home and less outrageous abroad.</div>
+    ${abroad.map(({ a, i, n }) => `<div class="bloc"><div class="bloc-head"><b>${esc(a.name)}</b> <span class="muted small">in <a class="link" data-iso="${n.iso}">${esc(n.name)}</a> · ${pct(a.share * 100, a.share < 0.01 ? 1 : 0)} of its people · about ${num(a.share * n.stats.population)}${a.dir ? ` · ${esc(DIR_WORDS[a.dir] || '')}` : ''}</span></div>
+      <div class="small">Treated as: <b class="${bad(a.status) ? 'bad' : a.status === 'tolerated' ? 'warn' : 'good'}">${esc(KIN_STATUS_LABEL[a.status])}</b> · Grievance <span class="${a.griev >= 55 ? 'bad' : ''}">${Math.round(a.griev)}</span>${a.passports ? ' · hold your passports' : ''}${g.month < a.fundedUntil ? ' · you fund them' : ''}${a.claim ? ' · <b class="warn">you claim their land</b>' : ''}</div>
+      <div class="btns">${Object.entries(KIN_ACTIONS).filter(([key]) => (key === 'renounce') === !!a.claim || (key !== 'claim' && key !== 'renounce')).map(([key, A]) => { const c = g.kinCheck(i, key); return `<button class="${key === 'claim' || key === 'passports' ? 'danger' : 'secondary'}" data-kin="${i}" data-k="${key}" ${c.ok ? '' : 'disabled'} title="${esc(c.ok ? A.blurb : c.why || A.blurb)}">${esc(A.label)} ⚡${A.capital}</button>`; }).join('')}</div></div>`).join('')}` : '<div class="muted small">No sizeable minorities of your people live in other countries.</div>'}
+    ${claims.length || brewing.length ? `<div class="section">Claims on your land</div>
+    <div class="muted small">Neighbours whose kin live in your country can claim the land they live on: faster the worse you treat them and the worse relations are. A country with a claim is readier to go to war for exactly that land. Treat the minority as equals (Groups, below) and a claim fades; with decent relations you can sign a border treaty.</div>
+    ${claims.map((c) => { const n = d.nations[c.iso]; const x = g.peopleGroup(c.group); const r = g.claimRegion(c.iso); return `<div class="bloc"><div class="bloc-head"><b class="bad">${esc(n.name)}</b> <span class="muted small">claims ${esc(r.name)}, home to the ${esc(x?.name ?? '')}</span></div>
+      <div class="small">Strength of the claim: ${Math.round(c.heat)} of 100 · Relations ${Math.round(n.relation)} · ${esc(x?.name ?? '')}: ${esc(STATUS_LABEL[x?.status] ?? '')}, grievance ${Math.round(x?.griev ?? 0)}</div>
+      <div class="btns">${Object.entries(CLAIM_ANSWERS).map(([key, A]) => { const ch = g.claimAnswerCheck(c.iso, key); return `<button class="secondary" data-claim="${c.iso}" data-k="${key}" ${ch.ok ? '' : 'disabled'} title="${esc(ch.ok ? A.blurb : ch.why || A.blurb)}">${esc(A.label)} ⚡${A.capital}</button>`; }).join('')}</div></div>`; }).join('')}
+    ${brewing.map((c) => { const n = d.nations[c.iso]; const x = g.peopleGroup(c.group); return `<div class="row small"><span>${esc(n.name)} <span class="muted">may claim the land of the ${esc(x?.name ?? '')}</span></span><span class="warn">${Math.round(c.heat)} of ${POP.kin.declare}</span></div>`; }).join('')}` : ''}`;
 }
 /** Where people come from, people without papers, refugee crises and emigration (migration.js). */
 function migrationHtml(g) {

@@ -27,7 +27,7 @@ const oilRents = (st) => {
 /** Values for every country this month: { iso: { growth, inflation, unemployment, debtPct, rating, wealth, trade, relation } }. */
 let cache = { game: null, month: -1, sig: '', values: null };
 export function mapValues(game) {
-  const sig = `${game.activeWars.length}|${game.economy.policy.tariffs}`;
+  const sig = `${game.activeWars.length}|${game.economy.policy.tariffs}|${(game.kin?.abroad || []).map((a) => `${a.claim ? 1 : 0}${a.share.toFixed(3)}`).join('')}|${(game.kin?.claims || []).map((c) => `${c.declared ? 1 : 0}${c.treaty ? 1 : 0}`).join('')}`;
   if (cache.game === game && cache.month === game.month && cache.sig === sig) return cache.values;
   const out = {};
   const w = game.world;
@@ -44,6 +44,18 @@ export function mapValues(game) {
       const iso = side === 'player' ? me : side;
       war.set(iso, Math.max(war.get(iso) || 0, k * (x.commit === 'total' ? 1.4 : x.commit === 'limited' ? 0.6 : 1)));
     }
+  }
+  // Your people abroad, and claims either way.
+  const kin = new Map();
+  const claim = new Map(); // 1: you claim theirs, 2: they claim yours, 3: both, 0.5: a claim on yours may come
+  for (const a of game.kin?.abroad || []) {
+    kin.set(a.iso, (kin.get(a.iso) || 0) + a.share);
+    if (a.claim) claim.set(a.iso, 1);
+  }
+  for (const c of game.kin?.claims || []) {
+    if (c.treaty) continue;
+    if (c.declared) claim.set(c.iso, (claim.get(c.iso) === 1 ? 3 : 2));
+    else if (c.heat >= 40 && !claim.has(c.iso)) claim.set(c.iso, 0.5);
   }
   const partners = d.partners(game.economy.policy, 400);
   const share = new Map(partners.map((p) => [p.iso, p.share]));
@@ -67,12 +79,12 @@ export function mapValues(game) {
     const unemployment = clamp((st.unemployment ?? 6) + 1.1 * slow + 1.2 * fighting + 2 * unrest, 0.5, 45);
     const debtPct = (st.debtPct ?? 50) + 4 * fighting;
     const rating = ratingFor(creditRisk({ debtPct, deficitPct: 3 + fighting, inflation, growth, gdpPerPerson: st.gdp / Math.max(1, st.population) }));
-    out[n.iso] = { growth, inflation, unemployment, debtPct, rating, wealth: st.gdp / Math.max(1, st.population), trade: share.get(n.iso) || 0, relation: n.relation };
+    out[n.iso] = { growth, inflation, unemployment, debtPct, rating, wealth: st.gdp / Math.max(1, st.population), trade: share.get(n.iso) || 0, relation: n.relation, kin: kin.get(n.iso) || 0, claim: claim.get(n.iso) || 0 };
   }
   const e = game.economy;
   out[me] = {
     growth: e.gdpGrowth, inflation: e.inflation, unemployment: e.unemployment, debtPct: e.debtPct, rating: e.rating,
-    wealth: e.gdp / Math.max(1, e.population), trade: null, relation: null, mine: true,
+    wealth: e.gdp / Math.max(1, e.population), trade: null, relation: null, kin: null, claim: null, mine: true,
   };
   cache = { game, month: game.month, sig, values: out };
   return out;
@@ -102,6 +114,8 @@ const UNEMP = [[2, '#1a9850'], [5, '#a6d96a'], [9, '#fee08b'], [15, '#fc8d59'], 
 const DEBT = [[20, '#1a9850'], [60, '#a6d96a'], [100, '#fee08b'], [150, '#fc8d59'], [230, '#b2182b']];
 const WEALTH = [[3, '#3b2c6b'], [3.6, '#3b528b'], [4.1, '#21918c'], [4.5, '#5ec962'], [4.9, '#fde725']]; // log10 of GDP per person
 const TRADE = [[0, '#2a3242'], [0.002, '#335c8f'], [0.01, '#4a90c9'], [0.04, '#86d3f5'], [0.15, '#f0fbff']];
+const KIN = [[0, '#2a3242'], [0.005, '#4b3f72'], [0.03, '#8e5ba8'], [0.1, '#d17fb4'], [0.25, '#ffd1e8']];
+const CLAIM_COLORS = { 0: '#2a3242', 0.5: '#c9a227', 1: '#ff8f3d', 2: '#d64545', 3: '#9b1d4a' };
 const RATING_COLORS = ['#1a9850', '#66bd63', '#a6d96a', '#d9ef8b', '#fee08b', '#fdae61', '#f46d43', '#a50026'];
 
 
@@ -128,6 +142,11 @@ export const MAP_MODES = [
     value: (v) => Math.log10(Math.max(1, v.wealth)), color: scale(WEALTH), legend: { stops: WEALTH, ticks: [[3, '$1k'], [4, '$10k'], [4.48, '$30k'], [4.9, '$80k']] } },
   { key: 'trade', icon: '🚢', label: 'Trade', hint: 'Share of your trade with each country',
     value: (v) => v.trade, color: (x) => (x === null ? null : scale(TRADE)(x)), legend: { stops: TRADE, ticks: [[0, '0'], [0.04, '4%'], [0.15, '15%+']] } },
+  { key: 'kin', icon: '🫂', label: 'Kin', hint: 'Where your own people live abroad, as a share of each country',
+    value: (v) => v.kin, color: (x) => (x === null || x === undefined ? null : scale(KIN)(x)), legend: { stops: KIN, ticks: [[0, 'none'], [0.1, '10%'], [0.25, '25%+']] } },
+  { key: 'claims', icon: '📜', label: 'Claims', hint: 'Land you claim, and countries that claim yours',
+    value: (v) => v.claim, color: (x) => (x === null || x === undefined ? null : CLAIM_COLORS[x] ?? CLAIM_COLORS[0]),
+    legend: { swatches: [['None', CLAIM_COLORS[0]], ['May claim yours', CLAIM_COLORS[0.5]], ['You claim theirs', CLAIM_COLORS[1]], ['Claims yours', CLAIM_COLORS[2]], ['Both', CLAIM_COLORS[3]]] } },
 ];
 export const MAP_MODE = Object.fromEntries(MAP_MODES.map((m) => [m.key, m]));
 

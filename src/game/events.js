@@ -1139,6 +1139,45 @@ const WORLD_EVENTS = {
       return c ? crisisPrompt(g, c) : null;
     },
   },
+  // Your people abroad are treated worse (kin.js).
+  kinMistreated: {
+    followUpOnly: true,
+    make(g, { i }) {
+      const a = g.kinAbroad(i);
+      const n = a && g.diplomacy.nations[a.iso];
+      if (!n) return null;
+      const harsh = a.status === 'persecuted';
+      return {
+        icon: '📢', title: `${n.name} turns on the ${a.name}`,
+        text: `${n.name} has ${harsh ? 'begun arresting community leaders and closing the schools of' : 'passed laws against the language and jobs of'} the ${a.name}, your people living there. Your nationalists demand that you act; ${n.name} says it is an internal matter.`,
+        choices: [
+          { label: 'Protest loudly', run: () => { a.lastAct = g.month; g.diplomacy.nudge(n.iso, -8); H.relate(g, ['national'], 0.04); const k = ['protected', 'equal', 'tolerated', 'discriminated', 'persecuted'].indexOf(a.status); if (rand() < (n.autocracy ? 0.15 : 0.35) && k > 0) { a.status = ['protected', 'equal', 'tolerated', 'discriminated', 'persecuted'][k - 1]; return `Under the pressure, ${n.name} backed down part of the way.`; } return `${n.name} recalled its ambassador for consultations. Nothing changed for the ${a.name}.`; } },
+          { label: 'Quietly fund their community', run: () => { a.lastAct = g.month; a.fundedUntil = g.month + 24; H.spend(g, 0.02); a.griev = Math.max(0, a.griev - 8); g.diplomacy.nudge(n.iso, -2); return `Money for lawyers, schools and newspapers flows to the ${a.name}. They know who is helping.`; } },
+          { label: 'Stay out of it', run: () => { H.relate(g, ['national'], -0.06); g.diplomacy.nudge(n.iso, 3); return `You kept out of ${n.name}'s affairs. Nationalists call you a coward; ${n.name} is grateful.`; } },
+        ],
+      };
+    },
+  },
+  // A neighbour claims the land where its kin live in your country (kin.js).
+  kinClaim: {
+    followUpOnly: true,
+    make(g, { iso }) {
+      const c = g.claimBy(iso);
+      const n = g.diplomacy.nations[iso];
+      const x = c && g.peopleGroup(c.group);
+      if (!c || !n || !x) return null;
+      const where = g.claimRegion(iso).name;
+      return {
+        icon: '📜', title: `${n.name} claims ${where}`,
+        text: `${n.name}'s government says ${where}, where the ${x.name} live, is rightfully part of ${n.name}. It is handing out passports to them and its state TV talks of "protecting our people". Your generals note that ${n.name}'s army has been growing.`,
+        choices: [
+          { label: 'Reject it firmly', run: () => { c.rejected = g.month; g.diplomacy.nudge(iso, -5); H.relate(g, ['national'], 0.04); return `You said the border is not up for discussion. ${n.name} says it can wait.`; } },
+          { label: `Give the ${x.name} more rights`, run: () => { g.capital = Math.max(0, g.capital - 8); if (x.status !== 'protected') x.status = 'protected'; x.griev = Math.max(0, x.griev - 12); c.heat = Math.max(0, c.heat - 15); H.relate(g, ['national'], -0.04); return `The ${x.name} get protected language rights and more say over their region. ${n.name}'s case is weaker, and its claim may fade.`; } },
+          { label: 'Say nothing', run: () => 'You let it pass. The claim stands.' },
+        ],
+      };
+    },
+  },
   // One of your own minorities with a homeland, aggrieved for a long time, wants a vote (occupation.js).
   independenceDemand: {
     followUpOnly: true,

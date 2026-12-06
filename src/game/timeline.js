@@ -48,6 +48,8 @@ export const EVENT_INFO = {
   refugees: { imp: 1, kind: 'disaster', origin: 'event' },
   refugeeCrisis: { imp: 1, kind: 'disaster', origin: 'event' },
   independenceDemand: { imp: 2, kind: 'unrest', origin: 'self' },
+  kinMistreated: { imp: 1, kind: 'unrest', origin: 'world' },
+  kinClaim: { imp: 2, kind: 'war', origin: 'world' },
   refugeeAttack: { imp: 2, kind: 'unrest', origin: 'self' },
   foreignCampaign: { imp: 2, kind: 'unrest', origin: 'self' },
   migrantsPushed: { imp: 2, kind: 'unrest', origin: 'event' },

@@ -456,6 +456,35 @@ integration, grievance, incomes and how the state treats it.
   (`RESISTANCE`, `GROUP_RESISTANCE`). Groups spread through the country with no region to break away
   (`NO_HOMELAND` in `peoplesData.js`) never demand independence.
 
+### Kin and claims: your people abroad, and land claimed because of them
+
+- **Your people abroad** (People tab): minorities in other countries whose homeland is yours (Russians in the
+  Baltics, Ukraine and Kazakhstan; Hungarians in Romania and Serbia; Turks in Bulgaria; Somalis in Ethiopia and
+  Kenya...). Each shows how its host treats it and how aggrieved it is. A host that is hostile to you, and more
+  so one whose land you claim, treats them worse over time; one on good terms eases up. When they're
+  mistreated and you do nothing, nationalists turn on you. You can:
+  - **speak up for them** (⚡5): their host may listen, and resents being lectured;
+  - **fund their community** (⚡8): two years of schools and newspapers in your language;
+  - **hand out passports** (⚡12): their host is furious, and the world worried;
+  - **claim the land** they live on (⚡15): nationalists cheer; a territory war against that country then aims
+    for that land by default, gets more votes in the legislature and causes less outrage abroad. The host
+    becomes your enemy and arms itself;
+  - **renounce the claim** (⚡5).
+- **Claims on your land.** A neighbour whose kin live in a region of your country builds a claim on it,
+  faster the worse you treat them, the worse relations are, and if it's a dictatorship. Claims that stand
+  today (Russia on Ukraine, Moldova and Georgia; Pakistan on Kashmir) stand from the start. A declared claim
+  sours relations, brings passports and broadcasts for your minority, and makes that country readier to mass
+  troops and go to war for exactly that region; if it wins, most of its kin go with the land. Treat the
+  minority as equals or better and the claim fades. You can **reject it** (⚡5) or, with relations of 10+ and
+  the minority treated as equals, **sign a border treaty** (⚡15) that ends it for good.
+- **Population exchange.** When you're winning a territory war, peace talks can offer to **take the land with
+  a population exchange**: its people move to their country and your own people in that country move to
+  yours. The insurgency there is all but over at once, but their country and the world hold it
+  against you (less than an expulsion).
+- **Map modes:** **Kin** (where your people live abroad, as a share of each country) and **Claims** (land you
+  claim, countries that claim yours, and those that may).
+- Tunables: `econConfig.js` (`POP.kin`).
+
 ## Dictatorships and one-party states
 
 North Korea, Eritrea and Turkmenistan (totalitarian states) and China, Cuba, Vietnam and Laos (one-party states)

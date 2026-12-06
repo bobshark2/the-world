@@ -526,6 +526,22 @@ export const POP = {
       memIron: 0.004, memSettle: 0.004, memExpel: 0.015, // memory a month under the iron fist, settlement, expulsion
     },
   },
+  // ---- Phase 4: kin abroad and claims ----
+  kin: {
+    declare: 60, drop: 30, // a claim on your land is declared above this heat, dropped below that
+    speed: 0.03, // monthly pull of a claim's heat toward its target
+    relWeight: 0.25, autocracy: 10, // heat: grievance − 30 + treatment − relations × relWeight (+ for dictatorships)
+    sour: 0.3, // relations lost a month while a country claims your land
+    worsen: 0.15, improve: 0.1, // yearly chance a host treats your kin worse (hostile) or better (friendly)
+    pressure: 0.004, // nationalists' monthly displeasure per 10% share of mistreated kin you do nothing for
+    claimShare: 0.03, // your kin must be this share of their host to claim land for them
+    fundCost: 0.0002, // share of GDP to fund a community abroad (once)
+    treatyRel: 10,
+    warLean: { national: 0.25, centre: 0.1 }, // a war for land you claim, in the legislature
+    outrage: 0.7, // world outrage × this for a war for land you claim
+    aiAngry: -35, aiRatio: 1.1, aiChance: 2, // a country claiming your land masses troops at this relation and strength ratio, this × as often
+    exchangeShare: 0.7, exchangeWorld: 3, exchangeChance: 0.85,
+  },
   drain: {
     base: 0.004, // yearly emigration of the skilled from the poorest countries (less as they get richer)
     regime: 0.002, terror: 0.004, war: 0.006, persecuted: 0.03, discriminated: 0.01, unemployment: 0.0005,

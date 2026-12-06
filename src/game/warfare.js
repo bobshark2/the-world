@@ -18,6 +18,7 @@ export const TERRITORY_SIZES = [
 import { makeNameGenerator } from './names.js';
 import { partyBase } from './policies.js';
 import { tally, SEATS } from './legislature.js';
+import { POP } from './econConfig.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
@@ -264,7 +265,8 @@ export const WarMethods = {
   /** The region a territory war aims for: { dir, name, size, f (share of the country), difficulty }. */
   makeRegion(iso, region) {
     const opts = this.territoryOptions(iso);
-    const side = opts.sides.find((x) => x.dir === region?.dir) || opts.sides.find((x) => x.dir === opts.facing);
+    const claim = this.myClaimOn?.(iso);
+    const side = opts.sides.find((x) => x.dir === region?.dir) || (claim?.dir && opts.sides.find((x) => x.dir === claim.dir)) || opts.sides.find((x) => x.dir === opts.facing);
     const size = TERRITORY_SIZES.find((x) => x.key === region?.size) || TERRITORY_SIZES[1];
     return { dir: side.dir, name: side.name, size: size.key, f: size.f, difficulty: side.difficulty * size.diff };
   },
@@ -365,7 +367,9 @@ export const WarMethods = {
     const n = this.diplomacy.nations[iso];
     const hostile = n.relation < -40 ? 0.25 : n.relation < 0 ? 0.1 : -0.15;
     const g = { punitive: 0.1, trade: -0.1, territory: -0.15, regime: -0.05, liberate: 0.15, annex: -0.3 }[goal];
-    return { national: 0.35 + hostile + g, centre: 0.05 + hostile + g, liberty: -0.05 + hostile + g, workers: -0.25 + hostile + g, green: -0.4 + hostile + g };
+    // Land you claim, where your own people live: easier to sell.
+    const cl = goal === 'territory' && this.myClaimOn?.(iso) ? POP.kin.warLean : {};
+    return { national: 0.35 + hostile + g + (cl.national || 0), centre: 0.05 + hostile + g + (cl.centre || 0), liberty: -0.05 + hostile + g, workers: -0.25 + hostile + g, green: -0.4 + hostile + g };
   },
   warVoteEstimate(iso, goal) {
     const lean = this.warLean(iso, goal);
@@ -400,7 +404,8 @@ export const WarMethods = {
       if (w.allies.attacker.length > before) joined++;
     }
     // A broad coalition makes the war look less like aggression.
-    this.worldReaction(iso, WAR_GOALS[goal].outrage * 0.5 * Math.max(0.4, 1 - 0.15 * joined), false);
+    const claimed = goal === 'territory' && this.myClaimOn?.(iso) && this.myClaimOn(iso).dir === w.region?.dir ? POP.kin.outrage : 1;
+    this.worldReaction(iso, WAR_GOALS[goal].outrage * 0.5 * Math.max(0.4, 1 - 0.15 * joined) * claimed, false);
     this.callAllies(w);
     const msg = goal === 'punitive' ? `You ordered strikes on ${n.name}.` : `You went to war with ${n.name}. Goal: ${w.region ? `take ${w.region.name}` : WAR_GOALS[goal].label.toLowerCase()}.`;
     this.log(msg, 'bad');
@@ -527,6 +532,8 @@ export const WarMethods = {
       { id: 'white', label: 'Offer peace on the old borders', chance: clamp(0.15 + mine / 150 + tired, 0.02, 0.95), blurb: 'Both sides stop where they started.' },
     ];
     if (mine > 40) out.push({ id: 'demand', label: 'Demand they accept your terms', chance: clamp((mine - 30) / 80 + tired, 0.05, 0.95), blurb: w.playerSide === 'attacker' ? `They give you what you went to war for: ${WAR_GOALS[w.goal].label.toLowerCase()}.` : 'They withdraw and pay for the damage.' });
+    // Take the land and swap peoples: theirs leave it, yours in their country come home.
+    if (w.playerSide === 'attacker' && w.goal === 'territory' && mine > 40) out.push({ id: 'exchange', label: 'Take the land with a population exchange', chance: clamp(((mine - 30) / 80 + tired) * POP.kin.exchangeChance, 0.04, 0.9), blurb: `They give you ${w.region?.name ?? 'the land'}; its people move to their country${this.kin?.abroad.some((a) => a.iso === w.defender) ? ', and your own people living there move to yours' : ''}. The land is quiet at once, but a million lives are uprooted and no one forgets.` });
     // Widened a territory war? You can settle for what you first went to war for.
     if (w.pushes && w.region0 && mine > 30) out.push({ id: 'hold', label: 'Settle for your first goal', chance: clamp((mine - 20) / 70 + tired + 0.15, 0.05, 0.95), blurb: `They give you ${w.region0.name}, what you first went to war for, and the fighting stops.` });
     if (mine < 0) out.push({ id: 'concede', label: 'Give in to their demands', chance: 0.97, blurb: w.playerSide === 'defender' ? (w.goal === 'regime' ? 'Not possible: they want to remove you.' : 'They get what they went to war for.') : 'You withdraw and pay for the damage.' });
@@ -546,6 +553,7 @@ export const WarMethods = {
     const you = w.playerSide;
     const them = you === 'attacker' ? 'defender' : 'attacker';
     if (id === 'white') return this.endWar(w, 'peace');
+    if (id === 'exchange') { w.exchange = true; return this.endWar(w, 'attacker'); }
     if (id === 'hold') { w.region = { ...w.region0 }; w.pushes = 0; return this.endWar(w, 'attacker'); }
     if (id === 'demand') return this.endWar(w, you === 'attacker' ? 'attacker' : 'peace', { reparations: you === 'defender' });
     return this.endWar(w, them === 'attacker' ? 'attacker' : 'peace', { reparations: you === 'attacker', paidBy: 'player' });
@@ -707,17 +715,23 @@ export const WarMethods = {
           const pop = Math.min(victim.stats.population * f, e.population * 0.3);
           const share = pop / victim.stats.population;
           e.absorb(pop, victim.stats.gdp * share, 0.35);
-          this.occupy({ kind: 'territory', nation: victim, pop, gdp: victim.stats.gdp * share * 0.65, share, dir: w.region?.dir, region: w.region?.name, pushes: w.pushes || 0 });
+          const o = this.occupy({ kind: 'territory', nation: victim, pop, gdp: victim.stats.gdp * share * 0.65, share, dir: w.region?.dir, region: w.region?.name, pushes: w.pushes || 0 });
           this.shrinkNation(victim, share);
           this.mapChanges.push({ type: 'territory', iso: victim.iso, by: me, f: share, dir: w.region?.dir });
           this.worldReaction(victim.iso, 25 * (w.region ? w.region.f / 0.12 : 1) ** 0.5, true);
           victim.base0 -= 30;
+          this.myClaimTaken?.(victim.iso, w.region?.dir);
+          if (w.exchange && o.groups) {
+            const x = this.populationExchange(o, victim);
+            return `You took ${w.region ? w.region.name : 'a border region'} from ${def}. In the exchange about ${fmt(x.moved)} of its people moved to ${def}${x.came > 1000 ? `, and about ${fmt(x.came)} of your own people came home` : ''}.`;
+          }
           return `You took ${w.region ? w.region.name : 'a border region'} from ${def}, with about ${fmt(pop)} people.`;
         }
         if (w.defender === 'player') {
           this.foreignOccupy({ by: w.attacker, victim: null, kind: 'yours', pop: e.population * f, gdp: e.gdp * f, share: f });
           e.cede(f);
-          this.mapChanges.push({ type: 'territory', iso: me, by: w.attacker, f });
+          this.mapChanges.push({ type: 'territory', iso: me, by: w.attacker, f, dir: w.region?.dir });
+          if (w.region?.claim) this.claimTaken?.(w.attacker);
           return `${att} took a region of your country: ${Math.round(f * 100)}% of your people now live under its control.`;
         }
         this.foreignOccupy({ by: taker.iso, victim, kind: 'territory', pop: victim.stats.population * f, gdp: victim.stats.gdp * f, share: f });
@@ -809,7 +823,9 @@ export const WarMethods = {
         if (n.territory || n.puppet || this.military.bases.includes(n.iso)) continue;
         const proj = this.aiStaging(n.iso, 'player').proj;
         const ratio = (n.forces.power * proj) / (mine * 1.4);
-        const angry = n.relation < -60 && ratio > 1.3;
+        const claim = this.claimBy?.(n.iso);
+        const K = POP.kin;
+        const angry = claim ? n.relation < K.aiAngry && ratio > K.aiRatio : n.relation < -60 && ratio > 1.3;
         if (this.tension[n.iso] !== undefined) {
           if (!angry && m - this.tension[n.iso] > 2) { delete this.tension[n.iso]; this.log(`${n.name}'s troops have pulled back from the border.`, 'good'); continue; }
           if (m - this.tension[n.iso] >= 3 && rand() < 0.35) {
@@ -819,7 +835,7 @@ export const WarMethods = {
           }
           continue;
         }
-        if (angry && rand() < 0.0006 * (n.neighbor ? 2.5 : 1) * Math.min(3, ratio)) {
+        if (angry && rand() < 0.0006 * (n.neighbor ? 2.5 : 1) * Math.min(3, ratio) * (claim ? K.aiChance : 1)) {
           this.tension[n.iso] = m;
           this.eventState.followUps.push({ id: 'troopsMassing', at: m, data: { iso: n.iso } });
         }
@@ -852,13 +868,14 @@ export const WarMethods = {
       ? (e.population < 0.1 * n.stats.population && ratio > 5 && !this.military.nuclear ? 'annex' : 'territory')
       : (ratio > 4 && !this.military.nuclear ? 'regime' : 'punitive');
     const w = this.newWar({ attacker: n.iso, defender: 'player', goal });
+    if (goal === 'territory' && this.claimBy?.(n.iso)) w.region = this.claimRegion(n.iso); // the land it claims
     w.rally = 12;
     // Spies inside their government warned you: your defences were ready.
     const forewarned = (n.intel ?? 0) >= 50;
     if (forewarned) w.progress = -12;
     this.callAllies(w);
     this.log(`${n.name} attacked your country!`, 'bad');
-    this.prompts.push({ type: 'info', urgent: true, title: `${n.name} has attacked!`, text: `${n.name} has launched ${goal === 'punitive' ? 'missile and air strikes against' : 'an invasion of'} your country. Its aim: ${{ punitive: 'to punish your government', trade: 'to force open your markets', territory: 'to seize a border region', liberate: 'to take back the land you took from it', regime: 'to overthrow your government', annex: 'to conquer and annex your whole country' }[goal]}. ${forewarned ? 'Your spies warned you weeks ago, and your defences were ready. ' : ''}Your generals are organising the defence; check the Military tab to choose who leads it.${w.allies.defender.length ? ` ${w.allies.defender.map((x) => this.diplomacy.nations[x.iso]?.name).join(', ')} came to your aid.` : ''}` });
+    this.prompts.push({ type: 'info', urgent: true, title: `${n.name} has attacked!`, text: `${n.name} has launched ${goal === 'punitive' ? 'missile and air strikes against' : 'an invasion of'} your country. Its aim: ${{ punitive: 'to punish your government', trade: 'to force open your markets', territory: w.region?.claim ? `to seize ${w.region.name}, which it claims` : 'to seize a border region', liberate: 'to take back the land you took from it', regime: 'to overthrow your government', annex: 'to conquer and annex your whole country' }[goal]}. ${forewarned ? 'Your spies warned you weeks ago, and your defences were ready. ' : ''}Your generals are organising the defence; check the Military tab to choose who leads it.${w.allies.defender.length ? ` ${w.allies.defender.map((x) => this.diplomacy.nations[x.iso]?.name).join(', ')} came to your aid.` : ''}` });
   },
   // ---------- Building your forces ----------
   protectorPower() {

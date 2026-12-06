@@ -24,6 +24,7 @@ import { RegimeEndMethods } from './regimeEnd.js';
 import { PeoplesMethods } from './peoples.js';
 import { MigrationMethods } from './migration.js';
 import { OccupationMethods } from './occupation.js';
+import { KinMethods } from './kin.js';
 import { InsurgencyMethods } from './insurgency.js';
 import { ResistanceMethods } from './resistance.js';
 import { billName } from './billNames.js';
@@ -160,6 +161,7 @@ export class Game {
     this.initWorldRegimes();
     this.initRegime();
     this.initPeoples();
+    this.initKin(); // kin abroad and claims (kin.js)
     this.history = [];
     this.timeline = []; // laws passed and major events, for the chart markers
     this.forecasts = []; // forecasts made when laws passed, checked a year later
@@ -1821,6 +1823,7 @@ export class Game {
     this.stepHome();
     this.stepWorldRegimes();
     this.stepPeoples();
+    this.stepKin();
     this.stepCurrency();
     this.stepCycle();
     this.stepEvents();
@@ -1906,5 +1909,6 @@ Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(RegimeE
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(PeoplesMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(MigrationMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(OccupationMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(KinMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(InsurgencyMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(ResistanceMethods));
