@@ -7,6 +7,7 @@ import { POLICE_LEVELS, POLICE_BLURBS, CENSOR_LEVELS, CENSOR_BLURBS } from './re
 import { PLANS } from './regimeEcon.js';
 import { HEIRS } from './regimeEnd.js';
 import { STATUSES, STATUS_LABEL, STATUS_BLURB, KIND_LABEL } from './peoples.js';
+import { CRISIS_WHY, CRISIS_CHOICE } from './migration.js';
 import { PARTIES, PARTY, POLICIES, POLICY, POLICY_GROUPS, TAX_KEYS, BUDGET, BUDGET_KEYS, formatPolicy, clampPolicy, setPartySystem, partySystem, seatOrder } from './policies.js';
 import { STANCES, BANK_MODES, TARGET_INFLATION } from './bank.js';
 import { lineChart, setChartContext, bindChartMarkers, clearChartHighlight } from './charts.js';
@@ -1090,7 +1091,7 @@ function bindRegimeEcon(body) {
 // ---------- Control (dictatorships): secret police, censorship, the cult, camps and purges ----------
 // ---------- People: minorities, immigrants and integration ----------
 const PEOPLE_COLORS = ['#8ecae6', '#ffb703', '#e5989b', '#7bd88f', '#c77dff', '#ff8f3d', '#4cc9f0', '#f4a261', '#90be6d'];
-const PEOPLE_LAW_KEYS = ['immigration', 'skilledVisas', 'refugees', 'migrantBenefits', 'integration', 'citizenship', 'integrationModel'];
+const PEOPLE_LAW_KEYS = ['immigration', 'skilledVisas', 'refugees', 'migrantBenefits', 'integration', 'citizenship', 'integrationModel', 'borderEnforcement', 'workplaceChecks', 'deportations'];
 function renderPeople() {
   const g = game;
   const p = g.peoples;
@@ -1148,16 +1149,73 @@ function renderPeople() {
     ${PEOPLE_LAW_KEYS.map((k) => row(esc(POLICY[k].label), lvl(k))).join('')}
     <div class="btns"><button class="secondary" data-go-policy>Change these laws (Policy → Immigration &amp; integration)</button></div>
 
+    ${migrationHtml(g)}
+
     <div class="section">Groups</div>
     <div class="muted small">How you treat a group is your choice. Protecting it costs money and angers nationalists; discriminating against it pleases them, but the group's grievance grows, it integrates more slowly, some of it emigrates, and other countries notice. ${g.regime ? 'A dictatorship can also persecute it.' : ''}</div>
     ${groups.map(card).join('')}`;
   body.querySelector('[data-go-policy]')?.addEventListener('click', () => { policyGroup = 'people'; tab = 'policy'; render(); });
+  body.querySelector('[data-amnesty]')?.addEventListener('click', () => {
+    const chk = g.amnestyCheck();
+    confirmDialog('Declare an amnesty?', `Everyone living here without papers (about ${pct(g.undocShare * 100, 2)} of the population) can work legally, pay taxes and settle in. Crime and tension from people without papers fall as they integrate, but word spreads and more will come for years, and nationalists will be furious. Costs ⚡${chk.cost}.`, 'Declare it', false, () => g.declareAmnesty());
+  });
+  body.querySelectorAll('[data-deal]').forEach((b) => b.addEventListener('click', () => {
+    const o = g.dealOptions().find((x) => x.iso === b.dataset.deal);
+    if (!o) return;
+    confirmDialog(`Border deal with ${o.name}?`, `${o.name} holds the border for ${POP.illegal.deal.months / 12} years: about ${Math.round(POP.illegal.deal.cut * 100)}% fewer people cross from or through it. You pay about ${(o.cost / e.gdp * 100).toFixed(3)}% of GDP a year, and rights groups will say you are paying others to do the dirty work. Costs ⚡${POP.illegal.deal.capital}.`, 'Sign it', false, () => g.borderDeal(o.iso));
+  }));
   body.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', () => {
     const x = g.peopleGroup(+b.dataset.gid);
     const st = b.dataset.status;
     const chk = g.statusCheck(x.id, st);
     confirmDialog(`${x.name}: ${STATUS_LABEL[st].toLowerCase()}?`, `${STATUS_BLURB[st]} Costs ⚡${chk.cost}.`, st === 'protected' ? 'Protect them' : STATUSES.indexOf(st) > STATUSES.indexOf(x.status) ? 'Do it' : 'Restore their rights', STATUSES.indexOf(st) >= 3, () => g.setGroupStatus(x.id, st));
   }));
+}
+/** Where people come from, people without papers, refugee crises and emigration (migration.js). */
+function migrationHtml(g) {
+  const p = g.peoples;
+  if (!p.undoc) return '';
+  const e = g.economy;
+  const nat = (iso) => g.diplomacy.nations[iso]?.name ?? iso;
+  const u = g.undocShare;
+  const du = u - (p.undoc0 || 0);
+  const top = p.undoc.filter((x) => x.share > 0.00005).slice(0, 5);
+  const maxU = Math.max(1e-9, ...top.map((x) => x.share));
+  const am = g.amnestyCheck();
+  const deals = g.dealOptions().slice(0, 3);
+  const live = p.crises.filter((c) => !c.over);
+  const past = p.crises.filter((c) => c.over).slice(-3).reverse();
+  const dr = p.drain;
+  const drainUp = dr.rate - dr.rate0;
+  const crisisRow = (c) => {
+    const fl = g.crisisFlow(c);
+    const ch = c.choice || c.fallback;
+    return `<div class="bloc"><div class="bloc-head"><b>🧳 ${esc(c.name)}</b> <span class="muted small">${esc(CRISIS_WHY[c.why])} · since ${esc(g.monthLabel(c.start))}</span></div>
+      ${row('Your response', `${esc(CRISIS_CHOICE[ch])}${c.choice ? '' : ' <span class="muted small">(your refugee law, until you decide)</span>'}${ch === 'pay' && c.third ? ` (${esc(nat(c.third))})` : ''}${c.vetted ? ' · vetting everyone' : ''}`)}
+      ${c.over ? '' : row('Arriving now', `${pct(fl.legal * 100, 2)} of the population a year${fl.leak > 0 ? ` · ${pct(fl.leak * 100, 2)} coming without papers` : ''}`)}
+      ${row('Taken in so far', pct(c.taken * 100, 2))}</div>`;
+  };
+  return `<div class="section">Where newcomers come from</div>
+    <div class="muted small">Legal arrivals, roughly: ${p.sources.map((x) => `${esc(x.name)} ${pct(x.share * 100, 0)}`).join(' · ')}. Neighbours, poorer countries, places with family already here, and places in turmoil send the most.</div>
+
+    <div class="section">Without papers</div>
+    ${row('Undocumented people', `<span class="${du > 0.002 ? 'bad' : du < -0.002 ? 'good' : ''}">${pct(u * 100, 2)}</span> of the population <span class="muted small">(2026: ${pct((p.undoc0 || 0) * 100, 2)})</span>`)}
+    ${row('Arriving illegally', `about ${pct((p.illegalRate || 0) * 100, 2)} a year`)}
+    ${row('Leaving, deported or getting papers', `about ${pct(g.undocLeaveRate() * 100, 0)} of them a year`)}
+    ${top.map((x) => `<div class="row small"><span style="width:38%">${esc(x.name)}</span><span style="flex:1">${`<div class="progress"><i style="width:${(x.share / maxU) * 100}%"></i></div>`}</span><span style="margin-left:8px">${pct(x.share * 100, 2)}</span></div>`).join('')}
+    <div class="muted small">They come across land borders from poorer neighbours (and through them), less by sea; more when war, famine or repression push them out, and when legal routes close. They work off the books, pay no tax, get no help and can't settle in, so they weigh heavily on crime and on native anxiety. Border enforcement, workplace checks and deportations cut their numbers; checks and raids also cost farms and building sites workers.</div>
+    <div class="btns"><button class="secondary" data-amnesty ${am.ok ? '' : `disabled title="${esc(am.why)}"`}>📄 Declare an amnesty (⚡${am.cost})</button></div>
+    ${deals.length ? `<div class="muted small" style="margin-top:6px">Pay a neighbour to hold the border:</div>${deals.map((o) => { const c = g.dealCheck(o.iso); return `<div class="row small"><span style="flex:1">${esc(o.name)}: ${pct(o.flow * 100, 3)} a year cross from or through it${o.active ? ' · <span class="good">deal in force</span>' : ''}</span><button class="secondary" data-deal="${o.iso}" ${c.ok ? '' : `disabled title="${esc(c.why)}"`}>🤝 Deal (${(o.cost / e.gdp * 100).toFixed(3)}% of GDP a year)</button></div>`; }).join('')}` : ''}
+
+    <div class="section">Refugee crises</div>
+    ${live.length ? live.map(crisisRow).join('') : '<div class="muted small">No refugee crisis near you right now. Wars, famines, coups and crackdowns in nearby countries send people your way; you decide how many to take.</div>'}
+    ${past.length ? `<div class="muted small">Earlier: ${past.map((c) => `${esc(c.name)} (${esc(CRISIS_WHY[c.why])}, ${esc(g.monthLabel(c.start))}): took in ${pct(c.taken * 100, 2)}`).join(' · ')}</div>` : ''}
+
+    <div class="section">Emigration</div>
+    ${row('Skilled people leaving', `<span class="${drainUp > 0.0005 ? 'bad' : ''}">${pct(dr.rate * 100, 2)}</span> of them a year <span class="muted small">(2026: ${pct(dr.rate0 * 100, 2)})</span>`)}
+    ${row('People living abroad', pct(dr.abroad * 100, 1))}
+    ${Math.abs(dr.remit) > 0.0002 ? row('Money sent home (change since 2026)', `${dr.remit >= 0 ? '+' : ''}${(dr.remit * 100).toFixed(2)}% of GDP`) : ''}
+    <div class="muted small">Doctors, engineers and the young leave poor, repressive or war-torn countries, and when minorities are persecuted or jobs dry up. Every one lost costs productivity; those abroad send money home, which softens the blow.</div>`;
 }
 const DIR_WORDS = { N: 'in the north', NE: 'in the north-east', E: 'in the east', SE: 'in the south-east', S: 'in the south', SW: 'in the south-west', W: 'in the west', NW: 'in the north-west' };
 
@@ -3122,6 +3180,10 @@ function homeIntelHtml(g) {
       <div class="btns">${g.month < o.watchedUntil ? '' : btn('tapPress', o.id, 'Tap their phones')}${o.leverage ? `<button class="secondary" data-lean="${o.id}" ${g.capital >= 10 ? '' : 'disabled'} title="Use what your taps found on the editor">🤫 Lean on the editor (⚡10)</button>` : ''}</div></div>`).join('')}
     ${g.month < H.forewarnedUntil ? '<div class="small good">You hear stories before they run: scandals hurt less.</div>' : ''}
     <div class="btns">${btn('puff', null)}</div>
+    ${g.peoples?.undoc ? `<div class="bloc-head" style="margin-top:8px"><b>Communities and borders</b></div>
+    <div class="muted small">Informants inside a community catch radicals and plots early, but if it leaks the whole community feels treated as suspects. Breaking smuggling rings cuts illegal arrivals for a while.</div>
+    ${g.peoples.groups.filter((x) => x.share > 0.002).sort((a, b) => b.share * b.griev - a.share * a.griev).slice(0, 4).map((x) => `<div class="row small"><span style="flex:1">${esc(x.name)} <span class="muted">grievance ${Math.round(x.griev)}${g.month < (x.watchedUntil ?? -1) ? ` · 👁️ watched until ${esc(g.monthLabel(x.watchedUntil))}` : ''}</span></span>${g.month < (x.watchedUntil ?? -1) ? '' : btn('watchGroup', x.id, 'Watch them')}</div>`).join('')}
+    <div class="btns">${btn('smugglers', null)}</div>` : ''}
     ${secrets.length || H.suspicion > 10 ? `<div class="note ${secrets.some((p) => p.kind === 'kill') ? 'bad' : 'warn'}">${secrets.length ? `${secrets.length} secret${secrets.length === 1 ? '' : 's'} that could still come out${secrets.some((p) => p.kind === 'kill') ? ', including a killing' : ''}. Disloyal or file-keeping spy chiefs, a free press and fired chiefs make leaks likelier; tapping the press can warn you first.` : ''}${H.suspicion > 10 ? ` Public suspicion: ${Math.round(H.suspicion)}%.` : ''}</div>` : ''}`;
 }
 function bindHomeIntel(body) {
@@ -3134,6 +3196,8 @@ const HOME_FALLOUT = {
   digDirt: 'a "Watergate": a big scandal, and sympathy for your target',
   smear: 'a scandal, and your target gains from being wronged',
   puff: 'an embarrassing scandal about paid-for praise',
+  watchGroup: 'a scandal, and the community\'s grievance jumps',
+  smugglers: 'a small scandal about the agency\'s methods',
   kill: 'the biggest scandal in your country\'s history: a crash in approval, legislators turning on you, an immediate vote of no confidence, and the free world shunning you',
 };
 function homeOpDialog(kind, target) {
@@ -3144,7 +3208,7 @@ function homeOpDialog(kind, target) {
   const odds = g.homeOdds(kind, target);
   const chk = g.homeCheck(kind, target);
   const r = op.target === 'rival' ? g.rivalById(target) : null;
-  const name = op.target === 'rival' ? r?.name : op.target === 'outlet' ? g.home.outlets.find((x) => x.id === target)?.name : null;
+  const name = op.target === 'rival' ? r?.name : op.target === 'outlet' ? g.home.outlets.find((x) => x.id === target)?.name : op.target === 'group' ? g.peopleGroup(target)?.name : null;
   const fake = kind === 'smear' && (r?.dirt || 0) < 30;
   const m = modal(`<h2>${op.icon} ${esc(op.label)}${name ? `: ${esc(name)}` : ''}</h2>
     <p>${esc(op.blurb)}</p>

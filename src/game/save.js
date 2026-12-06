@@ -172,6 +172,7 @@ export function fillDefaults(game) {
   if (game.ruler === undefined) game.initSuccession();
   game.initWorldRegimes();
   if (game.peoples === undefined) game.initPeoples(); // peoples: minorities, immigrants and integration
+  else if (game.peoples && !game.peoples.undoc) game.initMigrationLate(); // peoples phase 2: migration routes, undocumented, crises
   if (game.defaultedAt === undefined) game.defaultedAt = e.defaulted ? game.month : null;
   for (const m of game.members || []) m.credit ??= 0;
   e.fillDefaults?.();

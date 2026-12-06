@@ -4,6 +4,7 @@
 import { rand } from './rng.js';
 import { quality, NUCLEAR } from './military.js';
 import { leaderTitle } from './worldData.js';
+import { PEOPLES } from './peoplesData.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const pick = (list) => list[Math.floor(rand() * list.length)];
@@ -48,6 +49,11 @@ export const OPS = {
   sabotage: { label: 'Sabotage', blurb: 'Damage their factories, power grid or arms depots. Weakens their economy and forces.', months: 3, need: 30, base: 0.6, risk: 0.05, outrage: 35, scandal: 3 },
   election: { label: 'Meddle in their election', blurb: 'Money, leaks and fake news to help a friendlier candidate win.', months: 6, need: 30, base: 0.45, risk: 0.035, outrage: 40, scandal: 6 },
   rebels: { label: 'Fund rebels', blurb: 'Arm and pay opponents of their government. Weakens them; may bring down the government, or start a civil war.', months: 12, need: 25, base: 0.5, risk: 0.03, outrage: 45, scandal: 5 },
+  diaspora: { label: 'Recruit from your diaspora', blurb: 'Your own emigrants living there: cheap, eager and well placed. A quicker way to build a network, but if it comes out, the whole community there is treated as suspects.', months: 4, need: 0, base: 0.8, risk: 0.02, outrage: 10, scandal: 0 },
+  division: { label: 'Stoke division', blurb: 'Fake accounts and paid agitators fan fear of immigrants and minorities. Their streets grow tense, nationalists rise, and their government is distracted.', months: 5, need: 15, base: 0.65, risk: 0.03, outrage: 25, scandal: 2 },
+  migrants: { label: 'Push migrants at their border', blurb: 'Fly people in, bus them to the border and let them through. A surge of desperate people at their border, chaos, and a government under pressure. Ugly if it comes out.', months: 4, need: 20, base: 0.6, risk: 0.04, outrage: 35, scandal: 3 },
+  smuggling: { label: 'Infiltrate smuggling rings', blurb: 'Agents inside the gangs that move people towards your border: arrests, sunk boats and turned smugglers. Fewer arrive from there for two years, but your agents get their hands dirty.', months: 4, need: 15, base: 0.65, risk: 0.035, outrage: 15, scandal: 6 },
+  minority: { label: 'Back a minority', blurb: 'Money, arms and a voice abroad for one of their minorities. Unrest and separatism grow; the region may one day try to break away.', months: 10, need: 25, base: 0.5, risk: 0.03, outrage: 45, scandal: 4 },
   coup: { label: 'Back a coup', blurb: 'Help their generals seize power and install a friendly government. High stakes.', months: 4, need: 60, base: 0.35, risk: 0.06, outrage: 60, scandal: 8 },
 };
 
@@ -65,9 +71,9 @@ export function sstat(s, key) {
   return clamp(s[key] + s.traits.reduce((a, t) => a + (SPY_TRAITS[t][key] || 0), 0), 1, 12);
 }
 export const smul = (s, key) => (s ? s.traits.reduce((a, t) => a * (SPY_TRAITS[t][key] ?? 1), 1) : 1);
-export const DIRTY = ['sabotage', 'election', 'rebels', 'coup'];
+export const DIRTY = ['sabotage', 'election', 'rebels', 'coup', 'division', 'migrants', 'minority'];
 
-export const SPY_COSTS = { appoint: 5, dismiss: 10, funding: 5, focus: 5, op: { network: 5, propaganda: 5, secrets: 10, sabotage: 15, election: 20, rebels: 20, coup: 25 }, abort: 0 };
+export const SPY_COSTS = { appoint: 5, dismiss: 10, funding: 5, focus: 5, op: { network: 5, propaganda: 5, secrets: 10, sabotage: 15, election: 20, rebels: 20, coup: 25, diaspora: 3, division: 10, migrants: 15, smuggling: 10, minority: 20 }, abort: 0 };
 
 export const IntelMethods = {
   initIntel() {
@@ -173,7 +179,9 @@ export const IntelMethods = {
     if (kind === 'network' && n.intel >= 95) return { ok: false, why: 'Your network there is as good as it gets.' };
     if (n.intel < op.need) return { ok: false, why: `Needs a stronger spy network there (${op.need}+, you have ${Math.round(n.intel)}).` };
     if (kind === 'election' && NO_ELECTIONS.includes(iso)) return { ok: false, why: 'Their leaders are not chosen in real elections.' };
-    if ((kind === 'coup' || kind === 'rebels') && n.puppet) return { ok: false, why: 'Their government already answers to you.' };
+    if ((kind === 'coup' || kind === 'rebels' || kind === 'minority') && n.puppet) return { ok: false, why: 'Their government already answers to you.' };
+    const why = this.migrationOpWhy(kind, n);
+    if (why) return { ok: false, why };
     if (this.capital < SPY_COSTS.op[kind]) return { ok: false, why: 'Not enough political capital.' };
     return { ok: true };
   },
@@ -216,6 +224,7 @@ export const IntelMethods = {
       const odds = this.opOdds(o.kind, o.iso);
       if (rand() < odds.risk) { this.exposeOp(o, n); continue; }
       if (o.kind === 'rebels') { n.unrest = Math.min(100, n.unrest + 6); this.economy.debt += 0.00005 * this.economy.gdp; }
+      if (o.kind === 'minority') { n.unrest = Math.min(100, n.unrest + 3); this.economy.debt += 0.00003 * this.economy.gdp; }
       if (this.month >= o.end) this.finishOp(o, n, rand() < odds.chance);
     }
     this.stepForeignSpies();
@@ -232,6 +241,8 @@ export const IntelMethods = {
     // Others mind too, especially the victim's friends, for dirty work.
     if (DIRTY.includes(o.kind)) for (const f of d.friendsOf(n.iso, 40)) d.nudge(f.iso, -op.outrage * 0.25);
     d.refreshBases();
+    // Your emigrants there pay for it: suspicion, firings, some sent home.
+    if (o.kind === 'diaspora' && this.peoples?.drain) { this.peoples.drain.abroad *= 0.985; n.base0 -= 3; }
     const enemy = n.relation < -40;
     const points = op.scandal * (enemy ? 0.5 : 1) * smul(s, 'blowback');
     const text = `Exposed: ${n.name} uncovered your operation (${op.label.toLowerCase()}). Your agents were arrested and ${n.name} is furious.`;
@@ -314,12 +325,78 @@ export const IntelMethods = {
         text = `Coup in ${n.name}! The army seized power, and ${leader.title} ${leader.name} now leads a government friendly to you.`;
         break;
       }
+      case 'diaspora': {
+        n.intel = Math.min(100, n.intel + 14 + sstat(this.intel.chief, 'analysis') * 1.5 + rand() * 6);
+        text = `Emigrants from your country living in ${n.name} now pass you what they hear at work, in ministries and in their communities.`;
+        break;
+      }
+      case 'division': {
+        n.unrest = Math.min(100, n.unrest + 12);
+        if (n.forces) n.forces.power *= 0.97;
+        if (!NO_ELECTIONS.includes(n.iso) && !n.autocracy && rand() < 0.3) {
+          const leader = d.newLeader(n.iso);
+          text = `The campaign in ${n.name} worked all too well: riots against migrants, a nationalist surge, and the government fell. ${leader.title} ${leader.name} now leads a country turned in on itself.`;
+        } else text = `Your campaign in ${n.name} has its streets on edge: protests against migrants, clashes and a government struggling to calm things.`;
+        break;
+      }
+      case 'migrants': {
+        n.unrest = Math.min(100, n.unrest + 15);
+        n.stats = { ...n.stats, gdp: n.stats.gdp * 0.995 };
+        n.gdp = n.stats.gdp;
+        d.nudge(n.iso, -5); // they know who is behind it, even without proof
+        if (this.peoples && n.neighbor) this.peoples.tension = Math.min(100, this.peoples.tension + 2);
+        text = `Thousands of migrants your agency brought in are massing on ${n.name}'s border. Its government is in crisis, its people furious, and everyone suspects you.`;
+        break;
+      }
+      case 'smuggling':
+        if (this.peoples?.cuts) this.peoples.cuts[n.iso] = this.month + 24;
+        text = `Your agents are inside the smuggling gangs in ${n.name}: leaders arrested, boats seized, routes closed. Fewer people will reach you from there for two years.`;
+        break;
+      case 'minority': {
+        const grp = this.backableMinority(n);
+        n.unrest = Math.min(100, n.unrest + 20);
+        if (n.forces) n.forces.power *= 0.92;
+        n.separatists = { name: grp?.n ?? 'a minority', strength: Math.min(100, (n.separatists?.strength || 0) + 25 + rand() * 15) };
+        text = n.separatists.strength >= 60
+          ? `${grp?.n ?? 'The minority'} in ${n.name} are in open revolt, with your money and guns. Their leaders talk of independence.`
+          : `${grp?.n ?? 'The minority'} in ${n.name} now have money, a voice abroad and the start of an armed movement.`;
+        break;
+      }
       default: text = `Operation complete in ${n.name}.`;
     }
     this.log(text, 'good');
     if (o.kind === 'sabotage') this.fx.push({ type: 'smoke', iso: n.iso });
     if (o.kind === 'coup' || o.kind === 'election' || (o.kind === 'rebels' && /brought down/.test(text))) this.fx.push({ type: 'pulse', iso: n.iso, color: '#c77dff' });
     if (o.kind !== 'network') this.prompts.push({ type: 'info', title: 'Operation succeeded', text });
+  },
+
+  /** Migration operations: why one can't be run against this country ('' if it can). */
+  migrationOpWhy(kind, n) {
+    const me = this.country.stats.iso3;
+    const d = this.diplomacy;
+    if (kind === 'diaspora') {
+      const mine = this.economy.gdp / Math.max(1, this.economy.population);
+      const theirs = n.stats.gdp / Math.max(1, n.stats.population);
+      const kin = PEOPLES[n.iso]?.g.some((x) => x.h === me);
+      if (!kin && !n.neighbor && theirs < mine * 1.5) return 'Few of your people live there.';
+      if (n.intel >= 95) return 'Your network there is as good as it gets.';
+    }
+    if (kind === 'migrants') {
+      const near = n.neighbor || (d.geo(n.iso)?.n || []).some((x) => d.nations[x] && d.nations[x].relation >= 40);
+      if (!near) return 'You need a border with them, or a friendly neighbour of theirs to send people through.';
+    }
+    if (kind === 'smuggling') {
+      const p = this.peoples;
+      const via = (p?.routes || []).some((r) => r.via === n.iso && (p.undoc || []).some((u) => u.iso === r.iso && u.share > 0.0002));
+      if (!(p?.undoc || []).some((u) => u.iso === n.iso && u.share > 0.0002) && !via) return 'Few people reach you illegally from or through there.';
+      if (this.month < (p.cuts?.[n.iso] ?? -1)) return 'Your agents are already inside their gangs.';
+    }
+    if (kind === 'minority' && !this.backableMinority(n)) return 'No minority there with a homeland of its own to back.';
+    return '';
+  },
+  /** The largest minority in a country with a region of its own (from the peoples data). */
+  backableMinority(n) {
+    return (PEOPLES[n.iso]?.g || []).filter((x) => (x.k === 'native' || x.k === 'indig') && x.d).sort((a, b) => b.s - a.s)[0] || null;
   },
 
   // ---------- Foreign spies at home ----------
@@ -340,7 +417,17 @@ export const IntelMethods = {
         if (rand() > 0.004 * (1 + (-35 - n.relation) / 30)) continue;
         const kinds = ['spying', 'sabotage', 'unrest'];
         if (this.monthsToElection <= 8) kinds.push('meddle', 'meddle');
-        I.foreign.push({ iso: n.iso, kind: pick(kinds), end: this.month + 3 + Math.floor(rand() * 4), checked: 0 });
+        if (this.peoples?.undoc) {
+          kinds.push('division');
+          if ((this.peoples.routes || []).some((r) => r.iso === n.iso && r.kind !== 'sea')) kinds.push('migrants', 'migrants');
+        }
+        const f = { iso: n.iso, kind: pick(kinds), end: this.month + 3 + Math.floor(rand() * 4), checked: 0 };
+        I.foreign.push(f);
+        // Pushed migrants show up at once.
+        if (f.kind === 'migrants') {
+          this.peoples.surges.push({ iso: n.iso, until: f.end, size: 0.003 });
+          this.eventState.followUps.push({ id: 'migrantsPushed', at: this.month + 1, data: { iso: n.iso } });
+        }
         break;
       }
     }
@@ -351,7 +438,8 @@ export const IntelMethods = {
       if (rand() < this.counterStrength() * 0.22) {
         I.foreign = I.foreign.filter((x) => x !== f);
         I.caught += 1;
-        this.eventState.followUps.push({ id: 'spyCaught', at: this.month, data: { iso: f.iso, kind: f.kind } });
+        if (f.kind === 'migrants' && this.peoples?.surges) this.peoples.surges = this.peoples.surges.filter((s) => s.iso !== f.iso);
+        this.eventState.followUps.push({ id: f.kind === 'division' ? 'foreignCampaign' : 'spyCaught', at: this.month, data: { iso: f.iso, kind: f.kind } });
         continue;
       }
       if (this.month < f.end) continue;
@@ -361,8 +449,14 @@ export const IntelMethods = {
       if (f.kind === 'sabotage') { this.fx.push({ type: 'smoke', iso: this.country.stats.iso3 }); e.growthShocks.push({ size: -0.01, monthsLeft: 3 }); e.sectors.addShock('energy', -4, 3); }
       if (f.kind === 'unrest') e.spyMood -= 3;
       if (f.kind === 'meddle') { e.spyMood -= 2; for (const m of this.members) if (m.party !== this.leaderParty) m.relationship = Math.max(-1, m.relationship - 0.03); }
+      if (f.kind === 'division' && this.peoples) {
+        this.peoples.tension = Math.min(100, this.peoples.tension + 5);
+        this.addBacklash(5);
+        // Riots follow, and the truth may come out afterwards.
+        if (rand() < 0.4) this.eventState.followUps.push({ id: 'foreignCampaign', at: this.month + 2 + Math.floor(rand() * 6), data: { iso: f.iso, kind: f.kind, after: true } });
+      }
       if (rand() < 0.3 + this.counterStrength() * 0.4) {
-        const what = { spying: 'stole military secrets', sabotage: 'sabotaged power stations and pipelines', unrest: 'stirred up protests with fake news', meddle: 'meddled in your politics with leaks and fake news' }[f.kind];
+        const what = { spying: 'stole military secrets', sabotage: 'sabotaged power stations and pipelines', unrest: 'stirred up protests with fake news', meddle: 'meddled in your politics with leaks and fake news', division: 'fanned hatred between communities with fake accounts', migrants: 'pushed migrants at your border' }[f.kind];
         this.log(`Your agency believes ${n.name} ${what}.`, 'bad');
         d.nudge(f.iso, -5);
       }

@@ -26,6 +26,10 @@ export const HOME_OPS = {
     blurb: 'Feed a damaging story to a friendly outlet. With real dirt it hits hard and is hard to trace; made up, it does less and can be debunked.' },
   puff: { label: 'Plant glowing coverage', icon: '✨', target: 'self', months: 2, base: 0.7, risk: 0.035, scandal: 8, weight: 1, cost: 8,
     blurb: 'Paid "independent" experts, fake grassroots accounts and friendly columns. Your approval rises for a while.' },
+  watchGroup: { label: 'Watch a community', icon: '👁️', target: 'group', months: 4, base: 0.7, risk: 0.03, scandal: 10, weight: 2, cost: 10,
+    blurb: 'Informants in mosques, temples, clubs and chat groups. For two years the agency catches radicals and plots early (less crime from the aggrieved, attacks foiled). If it leaks, the whole community feels treated as suspects.' },
+  smugglers: { label: 'Break a smuggling ring', icon: '🚤', target: 'self', months: 3, base: 0.65, risk: 0.02, scandal: 4, weight: 1, cost: 8,
+    blurb: 'Wiretaps, informants and raids on the gangs that move people across the border. Fewer people arrive without papers for a year and a half. Corrupt officials may be named, and some methods are not pretty.' },
   kill: { label: 'Have them killed', icon: '🗡️', target: 'rival', months: 2, base: 0.45, risk: 0.07, scandal: 45, weight: 5, cost: 25,
     blurb: 'Made to look like an accident. If it ever comes out, it could end your government, and the world will shun you.' },
 };
@@ -130,6 +134,16 @@ export const HomeIntelMethods = {
       if (this.homeOps.some((x) => x.kind === kind && x.target === target)) return { ok: false, why: 'Already under way.' };
     }
     if (kind === 'puff' && this.homeOps.some((x) => x.kind === 'puff')) return { ok: false, why: 'Already under way.' };
+    if (op.target === 'group') {
+      const g = this.peopleGroup(target);
+      if (!g || g.share <= 0) return { ok: false, why: 'No such community.' };
+      if (this.month < (g.watchedUntil ?? -1)) return { ok: false, why: 'Your agency is already watching them.' };
+      if (this.homeOps.some((x) => x.kind === kind && x.target === target)) return { ok: false, why: 'Already under way.' };
+    }
+    if (kind === 'smugglers') {
+      if (!this.peoples?.undoc || this.undocShare < 0.0005) return { ok: false, why: 'Few people come without papers.' };
+      if (this.month < (this.peoples.cuts?.home ?? -1) || this.homeOps.some((x) => x.kind === kind)) return { ok: false, why: 'Already under way.' };
+    }
     if (this.capital < op.cost) return { ok: false, why: 'Not enough political capital.' };
     return { ok: true };
   },
@@ -157,6 +171,8 @@ export const HomeIntelMethods = {
     const op = HOME_OPS[o.kind];
     if (op.target === 'rival') return this.rivalById(o.target)?.name ?? 'a rival';
     if (op.target === 'outlet') return this.home.outlets.find((x) => x.id === o.target)?.name ?? 'the press';
+    if (op.target === 'group') return this.peopleGroup(o.target)?.name ?? 'a community';
+    if (o.kind === 'smugglers') return 'people smugglers';
     return 'your image';
   },
 
@@ -289,6 +305,20 @@ export const HomeIntelMethods = {
         }
         break;
       }
+      case 'watchGroup': {
+        const g = this.peopleGroup(o.target);
+        if (g) g.watchedUntil = this.month + 24;
+        // Plots already brewing are caught.
+        const foiled = this.eventState.followUps.filter((f) => f.id === 'refugeeAttack').length;
+        this.eventState.followUps = this.eventState.followUps.filter((f) => f.id !== 'refugeeAttack');
+        text = `Your agency now has eyes inside ${name}: informants, taps and watched chat groups. Radicals will be caught earlier.${foiled ? ' It has already foiled a plot.' : ''}`;
+        break;
+      }
+      case 'smugglers':
+        this.peoples.cuts.home = this.month + 18;
+        this.economy.addScandal(-1);
+        text = 'Dawn raids broke up a people-smuggling ring: boats, safe houses and forged papers seized, and dozens arrested. Fewer people will come without papers for a while.';
+        break;
       case 'puff':
         this.economy.addScandal(-4);
         for (const out of H.outlets) out.stance = clamp(out.stance + 0.1, -1, 1);
@@ -338,6 +368,11 @@ export const HomeIntelMethods = {
       const d = this.diplomacy;
       for (const n of Object.values(d.nations)) if (!n.territory && !NO_ELECTIONS.includes(n.iso) && n.relation > -50) d.nudge(n.iso, kind === 'kill' ? -10 : -3);
     }
+    // A watched community learns it was treated as suspects.
+    if (kind === 'watchGroup') {
+      const g = this.peoples?.groups.find((x) => x.name === target);
+      if (g) { g.griev = Math.min(100, g.griev + 15 * Math.min(1.5, mult)); g.watchedUntil = -1; }
+    }
     let fallout = '';
     if (kind === 'kill') {
       H.suspicion = 100;
@@ -349,7 +384,7 @@ export const HomeIntelMethods = {
       this.noConfidence = { voteAt: this.month + 1, noise: this.noConfidenceNoise() };
       fallout = ` With your approval this low, the opposition has called a vote of no confidence for next month (${this.ousterVotes} of 100 needed).`;
     }
-    markOther(this, { kind: 'event', icon: kind === 'kill' ? '⚖️' : '🕵️', title: `Exposed: ${{ tapPress: 'spying on journalists', digDirt: `spying on ${target}`, smear: `a planted story about ${target}`, puff: 'paid-for coverage', kill: `ordering the killing of ${target}`, blackmail: `blackmailing ${target}` }[kind] ?? 'domestic spying'}`, imp: kind === 'kill' ? 3 : 2 });
+    markOther(this, { kind: 'event', icon: kind === 'kill' ? '⚖️' : '🕵️', title: `Exposed: ${{ tapPress: 'spying on journalists', digDirt: `spying on ${target}`, smear: `a planted story about ${target}`, puff: 'paid-for coverage', kill: `ordering the killing of ${target}`, watchGroup: `spying on ${target}`, smugglers: 'dirty tricks against smugglers', blackmail: `blackmailing ${target}` }[kind] ?? 'domestic spying'}`, imp: kind === 'kill' ? 3 : 2 });
     return { pts, fallout };
   },
 };

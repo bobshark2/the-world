@@ -9,7 +9,8 @@ import { money, fxRate } from '../format.js';
 import { BLOC, the, The } from './worldData.js';
 import { describeBenefits } from './diplomacy.js';
 import { isOilProducer, SECTORS } from './sectors.js';
-import { LABOUR, CRISIS } from './econConfig.js';
+import { LABOUR, CRISIS, POP } from './econConfig.js';
+const POP_R = () => POP.refugee;
 import { change3 } from './commodities.js';
 
 
@@ -930,6 +931,32 @@ function inviters(g) {
     && !d.blocked(b.id) && b.members.reduce((a, m) => a + (d.nations[m]?.relation ?? 0), 0) / b.members.length > 30);
 }
 const poorer = (g, n, f = 0.6) => n.stats.gdp / Math.max(1, n.stats.population) < f * g.economy.gdp / Math.max(1, g.country.stats.population);
+/** Poorer countries close enough to send refugees, with no crisis going on there. */
+const crisisSources = (g) => (g.peoples?.routes || []).filter((r) => r.kind !== 'sea' || rand() < 0.5).map((r) => g.diplomacy.nations[r.iso])
+  .filter((n) => n && !n.territory && poorer(g, n, 0.35) && !g.peoples.crises.some((c) => c.iso === n.iso && !c.over));
+/** The choice a refugee crisis puts to you. */
+function crisisPrompt(g, c) {
+  const d = g.diplomacy;
+  const n = d.nations[c.iso];
+  const third = g.thirdCountry(c);
+  const people = Math.round((c.size * g.economy.population) / 12 / 100) * 100;
+  const why = { war: `War in ${c.name}`, collapse: `The collapse of ${c.name}'s government`, famine: `Famine in ${c.name}`, crackdown: `A brutal crackdown in ${c.name}`, disaster: `A disaster in ${c.name}` }[c.why];
+  const free = (pts) => { for (const x of Object.values(d.nations)) if (!x.autocracy && !x.territory) d.nudge(x.iso, pts); };
+  const choices = [
+    { label: 'Take them in', run: () => { g.setCrisisChoice(c.id, 'accept'); if (n) d.nudge(c.iso, 8); free(2); H.relate(g, ['green', 'workers', 'liberty'], 0.08); H.relate(g, ['national'], -0.2); H.mood(g, { low: -1 }); return 'Reception centres open and volunteers meet the buses. Your standing abroad rises; some at home are uneasy.'; } },
+    { label: 'Set a quota', run: () => { g.setCrisisChoice(c.id, 'quota'); if (n) d.nudge(c.iso, 2); H.relate(g, ['national'], -0.04); H.relate(g, ['green'], -0.03); return 'You will take some of them, by application. Most will have to go elsewhere, and some will try to come anyway.'; } },
+    { label: 'Close the border', run: () => { g.setCrisisChoice(c.id, 'close'); if (n) d.nudge(c.iso, -8); free(-2); H.relate(g, ['national'], 0.15); H.relate(g, ['green', 'liberty'], -0.12); return 'The border is closed. Rights groups condemn you, and smugglers raise their prices.'; } },
+  ];
+  if (third) {
+    const yearly = (c.size * 100 * (1 - POP_R().take.pay) * POP_R().pay).toFixed(2);
+    choices.push({ label: `Pay ${third.name} to keep them (about ${yearly}% of GDP a year)`, run: () => { g.setCrisisChoice(c.id, 'pay'); d.nudge(third.iso, 12); H.relate(g, ['green'], -0.05); H.relate(g, ['national'], 0.05); return `${third.name} will shelter them in camps, paid for by you. Out of sight; not everyone is comfortable with that.`; } });
+  }
+  return {
+    origin: c.iso, icon: '🧳', title: `Refugees from ${c.name}`,
+    text: `${why} has driven people from their homes. About ${people.toLocaleString('en-US')} a month are reaching your border${c.why === 'war' ? ', and more will come as long as the fighting lasts' : ''}. Until you decide, your refugee law applies.`,
+    choices,
+  };
+}
 
 const WORLD_EVENTS = {
   tradeWar: {
@@ -1100,23 +1127,92 @@ const WORLD_EVENTS = {
     },
   },
 
+  // A real flow of people from a real place (migration.js): you decide how many you take.
   refugees: {
     cooldown: 60,
-    weight: (g) => (states(g).some((n) => n.neighbor && poorer(g, n, 0.35)) ? 0.1 : 0.03),
+    weight: (g) => (g.peoples?.crises && crisisSources(g).length ? 0.12 : 0),
     make(g) {
+      const list = crisisSources(g);
+      if (!list.length) return null;
+      const n = pickOne(list);
+      const c = g.startCrisis(n.iso, rand() < 0.5 ? 'famine' : rand() < 0.5 ? 'disaster' : 'collapse', { quiet: true });
+      return c ? crisisPrompt(g, c) : null;
+    },
+  },
+  refugeeCrisis: {
+    followUpOnly: true,
+    make(g, { id }) {
+      const c = g.crisis(id);
+      return c && !c.over && !c.choice ? crisisPrompt(g, c) : null;
+    },
+  },
+  refugeeSpies: {
+    cooldown: 36,
+    weight: (g) => (g.peoples?.crises?.some((c) => !c.over && !c.vetted && ['accept', 'quota'].includes(c.choice || c.fallback) && g.month - c.start >= 2 && c.taken > 0.0003) ? 0.5 : 0),
+    make(g) {
+      const c = g.peoples.crises.find((x) => !x.over && !x.vetted && ['accept', 'quota'].includes(x.choice || x.fallback) && x.taken > 0.0003);
+      if (!c) return null;
       const d = D(g);
-      const near = states(g).filter((n) => n.neighbor && poorer(g, n, 0.35));
-      const n = near.length ? pickOne(near) : pickOne(states(g).filter((x) => poorer(g, x, 0.35)));
-      if (!n) return null;
-      const cause = pickOne(['a civil war', 'a famine', 'political violence', 'a devastating earthquake']);
-      const size = Math.round((5 + rand() * 40) * Math.max(1, g.country.stats.population / 2e7)) * 1000;
+      const n = d.nations[c.iso];
+      const hostile = Object.values(d.nations).filter((x) => !x.territory && x.relation < -30 && g.counterIntel(x) > 0.2).sort((a, b) => a.relation - b.relation)[0];
+      const who = hostile && rand() < 0.6 ? hostile : null;
+      const grp = g.peopleGroup(c.group);
       return {
-        origin: n.iso, icon: '🧳', title: 'Refugees at the border',
-        text: `${cause[0].toUpperCase()}${cause.slice(1)} in ${n.name} has driven people from their homes. About ${size.toLocaleString('en-US')} refugees want to come to your country.`,
+        icon: '🕵️', title: 'Agents among the refugees?',
+        text: `Your security services warn that ${who ? `${who.name}'s intelligence service` : 'armed groups'} may be slipping agents in among the refugees from ${n?.name ?? c.name}. Checking everyone properly would slow arrivals to a crawl.`,
         choices: [
-          { label: 'Take them in', run: () => { H.spend(g, 0.06); d.nudge(n.iso, 12); for (const f of d.friendsOf(n.iso, 30)) d.nudge(f.iso, 2); H.relate(g, ['green', 'workers', 'liberty'], 0.1); H.relate(g, ['national'], -0.25); H.mood(g, { low: -1 }); return 'Camps and housing are set up. Your standing abroad rises; some at home are uneasy.'; } },
-          { label: 'Fund camps over there instead', run: () => { H.spend(g, 0.03); d.nudge(n.iso, 5); return `You pay for shelters in ${n.name} and nearby.`; } },
-          { label: 'Close the border', run: () => { d.nudge(n.iso, -10); H.relate(g, ['national'], 0.2); H.relate(g, ['green', 'liberty'], -0.15); return 'The border is closed. Rights groups condemn you.'; } },
+          { label: 'Vet everyone, however long it takes', run: () => { c.vetted = true; H.spend(g, 0.02); if (grp) grp.griev = Math.min(100, grp.griev + 6); H.relate(g, ['national'], 0.05); return 'Interviews, fingerprints and background checks. Arrivals slow to half, camps fill up, and the refugees feel treated as suspects.'; } },
+          { label: 'Keep admitting them quickly', run: () => { if (rand() < (who ? 0.45 : 0.3)) H.followUp(g, 'refugeeAttack', 4 + Math.floor(rand() * 8), { iso: who?.iso ?? null, group: c.group }); H.relate(g, ['green', 'workers'], 0.03); return 'Families keep arriving. Most are exactly who they say they are.'; } },
+          ...(g.intel?.chief ? [{ label: 'Let the agency run it quietly', run: () => { g.capital = Math.max(0, g.capital - 8); if (rand() < g.counterStrength() + 0.2) { if (who) { who.intel = who.intel ?? 0; D(g).nudge(who.iso, -5); } return `Your agency picked out ${who ? `${who.name}'s` : 'the'} agents without slowing anyone else down.`; } H.followUp(g, 'refugeeAttack', 5 + Math.floor(rand() * 8), { iso: who?.iso ?? null, group: c.group }); return 'Your agency says it has things in hand.'; } }] : []),
+        ],
+      };
+    },
+  },
+  refugeeAttack: {
+    followUpOnly: true,
+    make(g, { iso, group }) {
+      const n = iso ? D(g).nations[iso] : null;
+      const grp = g.peopleGroup(group);
+      return {
+        icon: '💥', title: 'An attack',
+        text: `A bomb at a busy station has killed several people. The attacker came in with the refugees${grp ? ` from ${grp.home ? D(g).nations[grp.home]?.name ?? 'abroad' : 'abroad'}` : ''}${n ? `, and investigators suspect ${n.name}'s intelligence service was behind it` : ''}. Nationalists blame the government.`,
+        choices: [
+          { label: 'Stop taking refugees for now', run: () => { for (const c of g.peoples.crises) if (!c.over) c.choice = 'close'; g.peoples.tension = Math.min(100, g.peoples.tension + 5); g.addBacklash(8); H.relate(g, ['national'], 0.1); H.relate(g, ['green', 'liberty'], -0.08); return 'The border closes to refugees. Many of those already here are afraid to leave home.'; } },
+          { label: 'Grieve together, and warn against hatred', run: () => { g.peoples.tension = Math.min(100, g.peoples.tension + 8); g.addBacklash(5); H.scandal(g, 2); H.relate(g, ['green', 'workers'], 0.05); return 'Vigils across the country. Not everyone is listening.'; } },
+          ...(n ? [{ label: `Blame ${n.name} and expel its diplomats`, run: () => { D(g).nudge(n.iso, -20); n.expelledUntil = g.month + 6; g.peoples.tension = Math.min(100, g.peoples.tension + 6); g.addBacklash(4); H.scandal(g, -1); return `${n.name} denies everything. Anger at home turns partly outward.`; } }] : []),
+        ],
+      };
+    },
+  },
+  foreignCampaign: {
+    followUpOnly: true,
+    make(g, { iso, after }) {
+      const n = D(g).nations[iso];
+      if (!n) return null;
+      const grp = g.newsGroup('griev');
+      return {
+        icon: '📡', title: `${n.name} fanned the riots`,
+        text: `${after ? 'After weeks of tension and street clashes, investigators' : 'Your counter-intelligence officers'} have traced thousands of fake accounts, paid agitators and doctored videos to ${n.name}'s intelligence service. They stirred up hatred${grp ? ` between ${grp.name} and their neighbours` : ' between communities'}.`,
+        choices: [
+          { label: 'Go public, with the evidence', run: () => { D(g).nudge(iso, -15); g.peoples.tension = Math.max(0, g.peoples.tension - 6); g.peoples.backlash *= 0.5; H.scandal(g, -2); return `The country is shocked. Many who joined the protests feel used, and anger turns towards ${n.name}.`; } },
+          { label: 'Shut the network down quietly', run: () => { g.peoples.tension = Math.max(0, g.peoples.tension - 2); if (g.intel) n.intel = Math.min(100, (n.intel || 0) + 5); return 'Accounts vanish and agitators are quietly deported. Few people ever hear why.'; } },
+          { label: 'Expel diplomats and sanction their media', run: () => { D(g).nudge(iso, -25); n.expelledUntil = g.month + 9; g.peoples.tension = Math.max(0, g.peoples.tension - 4); g.capital = Math.max(0, g.capital - 5); return `${n.name}'s state channels are banned and its diplomats sent home. It retaliates in kind.`; } },
+        ],
+      };
+    },
+  },
+  migrantsPushed: {
+    followUpOnly: true,
+    make(g, { iso }) {
+      const n = D(g).nations[iso];
+      if (!n) return null;
+      return {
+        icon: '🚧', title: `Migrants pushed at the border`,
+        text: `Thousands of migrants, many flown in from far away, are being bused to your border by ${n.name}'s security forces and waved through. It looks like a deliberate attempt to destabilise you.`,
+        choices: [
+          { label: 'Seal the border with troops', run: () => { g.peoples.surges = g.peoples.surges.filter((s) => s.iso !== iso); H.spend(g, 0.03); D(g).nudge(iso, -10); H.relate(g, ['national'], 0.08); H.relate(g, ['green'], -0.06); for (const x of Object.values(D(g).nations)) if (!x.autocracy && !x.territory && rand() < 0.2) D(g).nudge(x.iso, -1); return 'Soldiers, razor wire and floodlights. Families are stuck in the cold between the two borders, and the pictures go round the world.'; } },
+          { label: 'Let them in and process their claims', run: () => { for (const s of g.peoples.surges) if (s.iso === iso) s.size *= 0.5; g.peoples.tension = Math.min(100, g.peoples.tension + 3); H.relate(g, ['green', 'workers'], 0.05); H.relate(g, ['national'], -0.08); return 'Reception centres fill up. Nationalists say you have fallen for the trick.'; } },
+          { label: `Rally allies to sanction ${n.name}`, run: () => { g.capital = Math.max(0, g.capital - 8); D(g).nudge(iso, -15); for (const s of g.peoples.surges) if (s.iso === iso) s.until = Math.min(s.until, g.month + 2); return `Under pressure from your allies, ${n.name} quietly stops the buses.`; } },
         ],
       };
     },
@@ -1485,6 +1581,8 @@ const WORLD_EVENTS = {
         puff: 'paid for fake "independent" praise of you in the media',
         kill: `arranged the death of ${target}`,
         blackmail: `blackmailed the editor of ${target} into going easy on you`,
+        watchGroup: `planted informants among ${target}, treating a whole community as suspects`,
+        smugglers: 'bribed smugglers, tapped lawyers and let informants run boats of people in its war on smuggling rings',
       }[kind] ?? 'spied on its own people';
       const source = by ? `${by}, your former spy chief, has gone to the press` : leaked ? `A whistleblower in your intelligence agency has given journalists documents${ago ? ` from ${ago >= 12 ? `${Math.round(ago / 12)} year${ago >= 24 ? 's' : ''}` : `${ago} month${ago === 1 ? '' : 's'}`} ago` : ''}` : 'Your agents were caught in the act';
       const heavy = kind === 'kill';
@@ -1513,7 +1611,7 @@ const WORLD_EVENTS = {
     followUpOnly: true,
     make(g, data) {
       const { kind, target } = data;
-      const what = { tapPress: 'your taps on the press', digDirt: `your spying on ${target}`, smear: `the planted story about ${target}`, puff: 'the paid-for coverage', kill: `the death of ${target}`, blackmail: `your hold over ${target}` }[kind] ?? 'your agency\'s work at home';
+      const what = { tapPress: 'your taps on the press', digDirt: `your spying on ${target}`, smear: `the planted story about ${target}`, puff: 'the paid-for coverage', kill: `the death of ${target}`, blackmail: `your hold over ${target}`, watchGroup: `your informants among ${target}`, smugglers: 'how your agency broke the smuggling rings' }[kind] ?? 'your agency\'s work at home';
       return {
         icon: '🎧', title: 'A story is coming',
         text: `Your taps on the press picked it up first: reporters have a source inside your agency and are close to proving ${what}. It runs within weeks unless you act.`,

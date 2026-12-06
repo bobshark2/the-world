@@ -77,6 +77,7 @@ export const PeoplesMethods = {
         g.skillRate = Math.max(0, (a * (g.skill - fl.skill)) / (g.share * Math.max(0.05, 0.95 - g.skill)));
       }
     }
+    this.initMigration(); // routes, today's undocumented, emigration (migration.js)
     const ix = this.peopleIndex();
     p.unint0 = p.unint = ix.unint;
     p.aggr0 = p.aggr = ix.aggr;
@@ -166,6 +167,10 @@ export const PeoplesMethods = {
       unint += s * (1 - g.integ / 100) * (1 - 0.75 * g.skill) * (1 + Math.max(0, (g.gu ?? u) - u) / 10);
       aggr += s * Math.max(0, g.griev - 30) / 70;
     }
+    // People without papers: no legal work, no help, no way to settle in.
+    const undoc = this.undocShare * 100;
+    unint += undoc * POP.illegal.crime;
+    aggr += undoc * Math.max(0, POP.illegal.griev - 30) / 70;
     return { unint, aggr };
   },
   /** Immigrants and their children, as a share of the population. */
@@ -184,9 +189,10 @@ export const PeoplesMethods = {
     const e = this.economy;
     const pol = e.policy;
     const at = (t, i) => t[clamp(Math.round(i ?? 0), 0, t.length - 1)];
+    this.stepMigration(); // undocumented people, refugee crises, emigration (migration.js)
     // ---- Arrivals ----
     const rates = this.arrivalRates();
-    p.rate = rates.total;
+    p.rate = rates.total + (p.crisisRate || 0); // refugees from a crisis next door count towards the pace people notice
     p.habit += (p.rate - p.habit) * POP.habit;
     const flows = this.arrivalFlows(rates);
     for (const [g, fl] of flows) {
@@ -230,6 +236,7 @@ export const PeoplesMethods = {
         + G.profiling * visible * ((pol.profiling ?? 1) - (st0.profiling ?? 1))
         + G.jobs * Math.max(-5, (e.unemployment - e.start.unemployment) * (g.jf0 ?? 1))
         + (native ? 0 : G.noCitizenship * ((pol.citizenship === 0 ? 1 : 0) - (st0.citizenship === 0 ? 1 : 0)))
+        + (native ? 0 : G.deport * ((pol.deportations ?? 1) - (st0.deportations ?? 1)))
         + (g.status === 'protected' ? 0 : p.backlash * visible), 0, 100);
       g.griev += (target - g.griev) * G.speed;
       // Leaving: the persecuted and discriminated emigrate; well-integrated immigrants join the majority.
@@ -248,7 +255,8 @@ export const PeoplesMethods = {
     p.aggr = ix.aggr;
     const T = POP.tension;
     const pace = Math.max(0, p.rate - p.habit) * 100; // points of the population a year above what people are used to
-    const raw = T.unint * (ix.unint - p.unint0) + T.aggrieved * (ix.aggr - p.aggr0) + T.pace * pace + T.crime * (e.crime - 100);
+    const undocUp = (this.undocShare - (p.undoc0 || 0)) * 100; // native anxiety about people without papers
+    const raw = T.unint * (ix.unint - p.unint0) + T.aggrieved * (ix.aggr - p.aggr0) + T.pace * pace + T.crime * (e.crime - 100) + POP.illegal.tension * undocUp;
     p.tension += (clamp(p.tension0 + raw, 0, 100) - p.tension) * T.speed;
     this.applyPeopleFx();
   },
@@ -264,15 +272,18 @@ export const PeoplesMethods = {
       minority -= g.share * voters * (g.griev - g.griev0) * POP.mood.minority;
     }
     const dT = p.tension - p.tension0;
+    // Communities your agency watches: radicals are caught early, so their grievance turns to crime less.
+    const watched = p.groups.reduce((a, g) => a + (this.month < (g.watchedUntil ?? -1) ? 0.5 * g.share * 100 * Math.max(0, g.griev - 30) / 70 : 0), 0);
     const protectedShare = p.groups.reduce((a, g) => a + g.share * ((g.status === 'protected' ? 1 : 0) - (g.status0 === 'protected' ? 1 : 0)), 0);
     e.peopleFx = {
-      crime: clamp(POP.crime.unintegrated * (p.unint - p.unint0) + POP.crime.aggrieved * (p.aggr - p.aggr0), -POP.crime.maxCut, POP.crime.maxAdd),
+      crime: clamp(POP.crime.unintegrated * (p.unint - p.unint0) + POP.crime.aggrieved * (p.aggr - watched - p.aggr0), -POP.crime.maxCut, POP.crime.maxAdd),
       jobs: POP.jobs * (p.unint - p.unint0),
       mood: minority - POP.mood.tension * Math.max(0, dT),
       low: -POP.mood.lowTension * Math.max(0, dT),
       immShare: this.immigrantShare,
-      cost: e.gdp * POP.cost.protected * protectedShare * 10 / 100,
+      cost: e.gdp * POP.cost.protected * protectedShare * 10 / 100 + this.dealCost,
     };
+    this.applyMigrationFx();
   },
 
   /** National parties gain at the polls as tension rises above 2026. */

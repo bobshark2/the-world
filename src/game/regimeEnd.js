@@ -20,7 +20,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const LEADER_TERM = 48;
 
 /** A random number for the world's own events that doesn't draw on the game's stream: (seed, month, country, salt). */
-function worldRoll(seed, month, iso, salt) {
+export function worldRoll(seed, month, iso, salt) {
   let h = (seed ^ Math.imul(month + 1, 0x9e3779b1) ^ Math.imul(salt + 7, 0x85ebca6b)) >>> 0;
   for (let i = 0; i < iso.length; i++) h = Math.imul(h ^ iso.charCodeAt(i), 0x27d4eb2d) >>> 0;
   h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d) >>> 0; h ^= h >>> 12;
@@ -326,8 +326,10 @@ export const RegimeEndMethods = {
           if (k < 0.4) {
             const l = d.newLeader(n.iso);
             this.worldNews(n, '🪖', `Coup in ${n.name}`, `The army seized power in ${n.name}. ${l.title} ${l.name} now rules.`, big);
+            if (this.peoples?.crises && worldRoll(seed, this.month, n.iso, 3) < 0.5) this.startCrisis(n.iso, 'collapse');
           } else if (k < 0.75) {
             this.log(`Protests in ${n.name} were crushed by the security forces.`, '');
+            if (this.peoples?.crises) this.startCrisis(n.iso, 'crackdown');
           } else {
             n.autocracy = false;
             const l = d.newLeader(n.iso);
@@ -343,6 +345,7 @@ export const RegimeEndMethods = {
         const l = d.newLeader(n.iso);
         if (iAmFree) d.nudge(n.iso, -8);
         this.worldNews(n, '⛓️', `${n.name} slides into dictatorship`, `${l.title} ${l.name} suspended parliament and the courts in ${n.name}, and arrested opposition leaders.`, big);
+        if (this.peoples?.crises) this.startCrisis(n.iso, 'crackdown');
       }
     }
   },

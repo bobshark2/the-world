@@ -30,7 +30,7 @@ You lead a country, but a 100-seat legislature keeps your power in check.
        fuel subsidies.
      - 🌐 **Trade & borders:** tariffs, capital controls and foreign investment screening.
      - 🧳 **Immigration & integration:** immigration, skilled visas, refugees, migrant benefits, integration
-       programs, the path to citizenship and the integration model (see [Peoples](#peoples-minorities-immigrants-and-integration)).
+       programs, the path to citizenship, the integration model, border enforcement, workplace checks and deportations (see [Peoples](#peoples-minorities-immigrants-and-integration)).
      - ⚖️ **Crime & justice:** police force size, how heavily armed police are, surveillance cameras, mandatory
        minimum sentences, oversight of lenient judges (removes judges soft on criminals: lowers crime, angers
        liberals), oversight of harsh judges (the reverse), profiling, and drug laws.
@@ -292,7 +292,7 @@ You don't fight battles: you choose the generals and decide what a war is for.
 - **Your spy chief** has tradecraft (operations work), analysis (networks grow faster), discretion (operations stay secret), loyalty and traits: old spook, ruthless, analyst, cowboy, ghost, spy hunter, idealist, or keeper of files (dangerous to fire). New candidates come forward each year.
 - **The agency** costs 0.03–0.4% of GDP (it shows in the budget). More money runs more operations at once. Its focus can be abroad, balanced or counter-intelligence.
 - **Spy networks:** you start with a little knowledge of neighbours, rivals and trading partners. Building a network is the first operation in any country. A strong one tells you what a country is planning, narrows the range of your war forecasts, and warns you before an attack (your defences start ready). Networks fade slowly unless you keep building them.
-- **Operations** (Intel tab, or any country's info panel): build a spy network, influence campaign, steal secrets (more useful from a richer country), sabotage, meddle in an election (not where leaders aren't really elected), fund rebels (can bring down a government or weaken the country), and back a coup (needs a deep network; installs a friendly government). Each shows its chance of success and of exposure. Hard targets (the US, Russia, China, Britain, Israel, France and others) have strong security services.
+- **Operations** (Intel tab, or any country's info panel): build a spy network, influence campaign, steal secrets (more useful from a richer country), sabotage, meddle in an election (not where leaders aren't really elected), fund rebels (can bring down a government or weaken the country), the migration operations (see Peoples above), and back a coup (needs a deep network; installs a friendly government). Each shows its chance of success and of exposure. Hard targets (the US, Russia, China, Britain, Israel, France and others) have strong security services.
 - **Exposure:** the target turns hostile, the network there is mostly lost, its friends are angry about dirty operations, and voters at home may not like it (less so against enemies).
 - **Foreign spies at home:** hostile countries with capable agencies may spy on you, sabotage your power grid, stir up protests or meddle before your elections. If you catch them you choose: expel their diplomats publicly, swap them quietly, or try to turn them into double agents.
 - **Temptation:** before an election, an unpopular leader's spy chief may offer to watch the opposition. It helps, until it leaks.
@@ -354,6 +354,56 @@ integration, grievance, incomes and how the state treats it.
   raises crime and tension and costs you the group's votes.
 - Everything is measured against January 2026: today's laws and flows are the steady state, so only what you
   (or the legislature) change moves things. Tunables are in `econConfig.js` (`POP`).
+
+### Migration: routes, people without papers, refugee crises and emigration
+
+- **Where people come from.** Legal newcomers come mostly from neighbours, poorer countries, places where family
+  already lives and places in turmoil; the People tab lists the main sources.
+- **People without papers** are their own population, counted by country of origin. They come over land borders
+  from poorer neighbours (and through them, from the next country along), far fewer by sea, in proportion to the
+  income gap and how big the other country is next to yours. War, famine, a coup, a crackdown or unrest push
+  more out; dictatorships draw fewer. When you cut legal immigration or refugee places, some of those people come
+  illegally instead, more so where there are land routes in. They work off the books, pay no tax, get no help
+  and can't settle in, so they count heavily towards crime and native anxiety (tension), and cost tax revenue.
+  2026 is the steady state: today's arrivals and departures balance, so the numbers only move when you or the
+  world change something.
+- **Border laws** (Policy → Immigration & integration): **Border enforcement** (open, normal, strict,
+  militarised) cuts crossings at a cost; **Workplace checks** (none, spot checks, mandatory) leave fewer jobs to
+  come for, but farms and building sites lose workers and business objects; **Deportations** (none, criminals
+  only, active, mass) remove people, cost money (more the more there are), anger the countries they are sent
+  back to, frighten immigrant communities (grievance) and also hit farms and building sites. Nationalists want
+  all three tougher; greens and the left want fewer deportations; liberals dislike workplace checks.
+- **Amnesty** (People tab, ⚡25): everyone without papers can work legally, pay tax and settle in; they join a
+  legal group from their country of origin. Crime and tension from people without papers fall as they
+  integrate, but word spreads and more come for years, and nationalists are furious.
+- **Border deals** (People tab): pay a neighbour to hold the border for three years: far fewer people cross
+  from or through it. The price depends on how many it stops; rights groups object.
+- **Refugee crises** are real flows from a real place: a war that breaks out next door (between other
+  countries; when you invade, its people flee elsewhere), a famine in a poor neighbour, a coup, a crackdown or a
+  country sliding into dictatorship. Neighbours send the most, countries across the sea or beyond a neighbour
+  fewer, and richer countries draw more. You choose: **take them in**, **set a quota**, **close the border**
+  (many come illegally anyway) or **pay a third country** next to them to keep them. Until you decide, your
+  refugee law applies. Refugees join a group from their country, cost money to receive, count towards the pace
+  of arrivals people notice (tension), integrate slowly, and many go home once it is over. Accepting wins
+  friends abroad and annoys nationalists; closing does the opposite.
+- **Emigration.** Skilled people leave poor, repressive or war-torn countries, and countries that persecute
+  or discriminate against minorities or where jobs dry up. More leaving than in 2026 costs productivity growth
+  and population; the people abroad send money home (remittances), which softens the blow, most for poorer
+  countries.
+- **Spies and migration.** Abroad (Intel tab): **recruit from your diaspora** (a cheap, quick network where many
+  of your emigrants live; if exposed the community there is treated as suspects), **stoke division** (fake
+  accounts and agitators against immigrants and minorities: unrest, and sometimes a nationalist government),
+  **push migrants at their border** (needs a border with them or a friendly neighbour of theirs), **infiltrate
+  smuggling rings** (fewer people reach you from or through that country for two years; a scandal at home if
+  exposed) and **back a minority** (money and arms for a minority with a homeland of its own: unrest and a
+  separatist movement). Hostile countries can stoke division in your country or push migrants at your border;
+  counter-intelligence can catch them. At home: **watch a community** (informants catch radicals and plots, and
+  crime from grievance falls, but a leak makes the whole community feel treated as suspects) and **break a
+  smuggling ring** (fewer illegal arrivals for 18 months).
+- **Events:** refugees at the border; agents hidden among refugees (vet everyone slowly, admit them quickly
+  and risk an attack, or let your agency handle it); a foreign campaign exposed for fanning riots; migrants
+  pushed at your border by a hostile neighbour.
+- Tunables: `econConfig.js` (`POP.illegal`, `POP.refugee`, `POP.drain`).
 
 ## Dictatorships and one-party states
 

@@ -439,6 +439,7 @@ export const POP = {
     profiling: 4, // per level of profiling, for visible minorities
     jobs: 1.2, // per point of the group's unemployment above where it started
     noCitizenship: 6, // immigrants with no path to citizenship
+    deport: 4, // immigrants, per step of deportations above 2026 (raids frighten whole communities)
     speed: 0.04,
   },
   // Group unemployment: the national rate × (1 + this × low-income share × not yet integrated).
@@ -454,4 +455,56 @@ export const POP = {
   nationalVote: 0.012, // national parties' vote share × (1 + this × tension above 2026)
   cost: { benefits: [0, 0.03, 0.08, 0.16], programs: [0, 0.03, 0.08, 0.15], protected: 0.4 }, // % of GDP per 10% immigrants; protected: per 10% of people
   statusCapital: { up: 8, down: 12 }, // political capital to change how a group is treated
+  // ---- Phase 2: migration routes, undocumented people, refugee crises, emigration ----
+  illegal: {
+    land: 0.016, // yearly inflow, as a share of your population, per point of log10 income gap × their size (theirs / yours)
+    sea: 0.08, // a route across the sea, or a short way off (within seaKm), counts this much of a land border
+    seaKm: 1500,
+    transit: 0.1, // neighbours of neighbours, crossing through them (within transitKm)
+    transitKm: 2500,
+    sizeCap: 0.3, // their population counts up to this share of yours
+    gapMax: 1.3,
+    maxInflow: 0.006, // a year
+    soft: 0.004, // many routes add up to less: total / (1 + total / soft)
+    divertReach: 0.002, // a country with fewer illegal routes than this diverts less
+    regimePull: 0.4, // dictatorships draw fewer (few jobs, harsh police)
+    border: [1.7, 1, 0.55, 0.25], // inflow by border enforcement (open → militarised)
+    checks: [1.15, 1, 0.7], // inflow by workplace checks: fewer jobs to come for
+    leave: 0.05, // yearly: go home, move on or get papers
+    checksLeave: [0, 0.01, 0.04],
+    deport: [0, 0.015, 0.06, 0.18], // yearly share removed, by deportations (none → mass)
+    divert: 0.35, // of legal low-income and refugee places cut below 2026, this share comes illegally instead
+    push: { unrest: 40, war: 0.6, autocracy: 0.3, crisis: 1 }, // push from home: 1 + unrest/40 + …
+    crime: 1.4, // undocumented people count this much in the unintegrated index (no papers, no legal work)
+    tension: 1.2, // native anxiety, per point of the population undocumented above 2026
+    taxGap: 0.2, // % of GDP in lost taxes per point of the population working off the books (above 2026)
+    sectorHit: 0.3, // farm and building output growth lost (% a year) per point undocumented per step of checks or deportations above 2026
+    griev: 45,
+    cost: { border: [0, 0.03, 0.08, 0.25], checks: [0, 0.005, 0.02], deport: [0, 0.03, 0.1, 0.9] }, // % of GDP; deport per 10% undocumented
+    deportFriction: 6, // relations with the origin country per step of deportations above 2026 (once)
+    amnesty: { capital: 25, pull: 0.6, pullDecay: 0.02, national: -0.2, tension: 6, integ: 25, griev: 20, cooldown: 120 },
+    deal: { cost: 0.4, cut: 0.6, months: 36, capital: 10, relation: 10 }, // cost: % of GDP a year per 1% a year of inflow stopped
+  },
+  refugee: {
+    size: { war: 0.05, collapse: 0.025, famine: 0.015, crackdown: 0.006, disaster: 0.01 }, // a year × their size (theirs / yours, up to 1)
+    cap: 0.025,
+    near: { land: 1, sea: 0.35, transit: 0.25 },
+    months: { war: 0, collapse: 14, famine: 10, crackdown: 6, disaster: 8 }, // 0: as long as the war
+    afterWar: 3,
+    famine: 0.0012, // chance a month, for each poor neighbour
+    take: { accept: 1, quota: 0.3, close: 0, pay: 0.12 },
+    leak: { close: 0.3, pay: 0.08, quota: 0.15 }, // share of those turned away who come illegally anyway
+    cal: 4, // how fast refugee groups integrate (the same scale as other groups' calibrated pace)
+    mrate: 0.02,
+    ret: 0.15, // yearly share of refugees going home after it ends (less the better they've settled)
+    cost: 0.6, // % of GDP (once) per 1% of the population taken in
+    pay: 0.5, // % of GDP a year per 1% a year of refugees a third country holds for you
+  },
+  drain: {
+    base: 0.004, // yearly emigration of the skilled from the poorest countries (less as they get richer)
+    regime: 0.002, terror: 0.004, war: 0.006, persecuted: 0.03, discriminated: 0.01, unemployment: 0.0005,
+    skilled: 0.35, // share of the population that is skilled
+    growth: 0.5, // productivity growth lost per point of the skilled leaving above 2026 (a year)
+    remit: 0.8, // % of GDP sent home per point of the population living abroad (poor countries)
+  },
 };

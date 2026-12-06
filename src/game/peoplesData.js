@@ -434,11 +434,23 @@ export function defaultMajority(stats) {
   return { c: 'west', r: 'christian' };
 }
 
+/** Border laws in 2026 that differ from the usual (normal borders, spot checks in rich countries, deporting criminals). */
+const BORDER_LAWS = {
+  USA: { borderEnforcement: 2, workplaceChecks: 1, deportations: 2 },
+  GBR: { workplaceChecks: 2, deportations: 2 }, DEU: { workplaceChecks: 2 }, NLD: { workplaceChecks: 2 }, DNK: { deportations: 2, borderEnforcement: 2 },
+  HUN: { borderEnforcement: 2, deportations: 2 }, POL: { borderEnforcement: 2 }, GRC: { borderEnforcement: 2 }, AUS: { borderEnforcement: 2, workplaceChecks: 2 },
+  ISR: { borderEnforcement: 3, deportations: 2 }, KOR: { borderEnforcement: 3 }, IND: { borderEnforcement: 2 }, TUR: { borderEnforcement: 2 },
+  SGP: { workplaceChecks: 2, deportations: 2 }, ARE: { workplaceChecks: 2, deportations: 2 }, SAU: { workplaceChecks: 2, deportations: 2 }, KWT: { workplaceChecks: 2, deportations: 2 }, QAT: { workplaceChecks: 2, deportations: 2 },
+  JPN: { workplaceChecks: 2, deportations: 2 }, MYS: { deportations: 2 }, THA: { deportations: 2 }, ZAF: { deportations: 2 }, MEX: { borderEnforcement: 2, deportations: 2 },
+  RUS: { borderEnforcement: 2 }, CHN: { borderEnforcement: 2, deportations: 2 }, PRK: { borderEnforcement: 3, deportations: 3 }, IRN: { borderEnforcement: 2, deportations: 2 },
+};
+
 /** Integration laws a country starts with (added to its other laws). */
 export function peopleLaws(iso3, gdpPerPerson) {
   const rich = gdpPerPerson > 30000;
   const mid = gdpPerPerson > 8000;
-  const base = { integrationModel: 2, citizenship: rich ? 2 : 1, migrantBenefits: rich ? 2 : mid ? 1 : 0, integration: rich ? 1 : 0 };
-  return { ...base, ...(PEOPLE_LAWS[iso3] || {}) };
+  const base = { integrationModel: 2, citizenship: rich ? 2 : 1, migrantBenefits: rich ? 2 : mid ? 1 : 0, integration: rich ? 1 : 0,
+    borderEnforcement: 1, workplaceChecks: rich ? 1 : 0, deportations: 1 };
+  return { ...base, ...(BORDER_LAWS[iso3] || {}), ...(PEOPLE_LAWS[iso3] || {}) };
 }
 

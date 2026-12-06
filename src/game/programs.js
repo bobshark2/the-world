@@ -12,7 +12,7 @@ import { pensionPressure } from './demography.js';
 export const PROGRAM_LABELS = {
   childBenefit: 'Child benefit', unemploymentBenefits: 'Unemployment benefits', basicIncome: 'Basic income',
   publicHousing: 'Public housing', research: 'Public research', renewables: 'Renewable energy subsidies',
-  fuelSubsidies: 'Fuel subsidies', refugees: 'Refugees', migrantBenefits: 'Migrant benefits', integration: 'Integration programs', tuition: 'Universities', policeSize: 'Police',
+  fuelSubsidies: 'Fuel subsidies', refugees: 'Refugees', migrantBenefits: 'Migrant benefits', integration: 'Integration programs', borderEnforcement: 'Border force', workplaceChecks: 'Workplace checks', deportations: 'Deportations', tuition: 'Universities', policeSize: 'Police',
   surveillance: 'Surveillance cameras', ageing: 'Pensions and care for an older population', taxEnforcement: 'Tax inspectors', mandatoryMinimums: 'Prisons (mandatory sentences)', drugPolicy: 'Prisons (drug offences)', nuclear: 'New nuclear plants',
 };
 export const REVENUE_LABELS = { capitalGains: 'Capital gains tax', wealthTax: 'Wealth tax', inheritanceTax: 'Inheritance tax', drugTax: 'Tax on legal drugs' };
@@ -35,6 +35,11 @@ function costs(e, p, oilFactor = 1) {
   const imm = (e.peopleFx?.immShare ?? 0.1) / 0.1;
   out.migrantBenefits = (e.gdp * at(POP.cost.benefits, p.migrantBenefits) * imm) / 100;
   out.integration = (e.gdp * at(POP.cost.programs, p.integration) * imm) / 100;
+  // Borders and checks cost the same whatever the numbers; deportations scale with the undocumented (per 10%).
+  const C = POP.illegal.cost;
+  out.borderEnforcement = (e.gdp * at(C.border, p.borderEnforcement)) / 100;
+  out.workplaceChecks = (e.gdp * at(C.checks, p.workplaceChecks)) / 100;
+  out.deportations = (e.gdp * at(C.deport, p.deportations) * ((e.peopleFx?.undocShare ?? 0.02) / 0.1)) / 100;
   return out;
 }
 /** Each programme's yearly cost compared with the 2026 laws (negative: savings). */
