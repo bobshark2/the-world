@@ -23,6 +23,7 @@ import { RegimeEconMethods } from './regimeEcon.js';
 import { RegimeEndMethods } from './regimeEnd.js';
 import { PeoplesMethods } from './peoples.js';
 import { MigrationMethods } from './migration.js';
+import { OccupationMethods } from './occupation.js';
 import { InsurgencyMethods } from './insurgency.js';
 import { ResistanceMethods } from './resistance.js';
 import { billName } from './billNames.js';
@@ -1904,5 +1905,6 @@ Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(RegimeE
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(RegimeEndMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(PeoplesMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(MigrationMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(OccupationMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(InsurgencyMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(ResistanceMethods));

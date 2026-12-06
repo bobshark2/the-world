@@ -23,6 +23,7 @@ import { TRAITS, gstat, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS } f
 import { FUNDING, FOCUS, OPS, SPY_TRAITS, SPY_COSTS, sstat } from './intel.js';
 import { HOME_OPS } from './domestic.js';
 import { COIN, COIN_ACTIONS, COIN_COSTS, COIN_ENDS } from './insurgency.js';
+import { OCC_POLICIES } from './occupation.js';
 import { AID_LEVELS, RESIST_COSTS } from './resistance.js';
 import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
@@ -1119,15 +1120,15 @@ function renderPeople() {
     const dG = x.griev - x.griev0;
     const arrow = (d, goodUp) => (Math.abs(d) < 1 ? '' : ` <span class="${(d > 0) === goodUp ? 'good' : 'bad'}">${d > 0 ? '▲' : '▼'}${Math.abs(Math.round(d))}</span>`);
     const home = x.home && g.diplomacy.nations[x.home] ? g.diplomacy.nations[x.home].name : null;
-    return `<div class="bloc"><div class="bloc-head"><i class="dot" style="background:${color}"></i> <b>${esc(x.name)}</b> <span class="muted small">${pct(x.share * 100, x.share < 0.01 ? 1 : 0)} · ${esc(KIND_LABEL[x.kind] || '')}${x.dir ? ` · mostly ${esc(DIR_WORDS[x.dir] || '')}` : ''}${home ? ` · kin in ${esc(home)}` : ''}</span></div>
+    return `<div class="bloc"><div class="bloc-head"><i class="dot" style="background:${color}"></i> <b>${esc(x.name)}</b> <span class="muted small">${pct(x.share * 100, x.share < 0.01 ? 1 : 0)} · ${esc(KIND_LABEL[x.kind] || '')}${x.dir ? ` · mostly ${esc(DIR_WORDS[x.dir] || '')}` : ''}${home ? ` · kin in ${esc(home)}` : ''}${x.occ ? ' · <span class="warn">under occupation</span>' : x.annexed ? ' · in land you took' : ''}</span></div>
       ${row(x.kind === 'imm' ? 'Integration' : 'Belonging', `${Math.round(x.integ)} of 100${arrow(dI, true)}`)}
       ${meter(x.integ, x.integ < 35 ? 'bad' : '')}
       ${row('Grievance', `<span class="${x.griev >= 50 ? 'bad' : ''}">${Math.round(x.griev)} of 100</span>${arrow(dG, false)}`)}
       ${meter(x.griev, x.griev >= 50 ? 'bad' : '')}
       ${row('In middle or higher incomes', pct(x.skill * 100, 0))}
       ${row('Out of work (est.)', pct(x.gu ?? e.unemployment, 1))}
-      <div class="muted small">Treated as: <b>${esc(STATUS_LABEL[x.status])}</b>${x.status !== x.status0 ? ` (was ${esc(STATUS_LABEL[x.status0].toLowerCase())} in 2026)` : ''}</div>
-      ${statusBtns(x)}</div>`;
+      ${x.occ ? '<div class="muted small">Ruled under your occupation policy (Military tab). Once the land is made part of the country they are treated like any other minority.</div>' : `<div class="muted small">Treated as: <b>${esc(STATUS_LABEL[x.status])}</b>${x.status !== x.status0 ? ` (was ${esc(STATUS_LABEL[x.status0].toLowerCase())} ${x.annexed ? 'when the land became yours' : 'in 2026'})` : ''}</div>
+      ${statusBtns(x)}`}</div>`;
   };
   body.innerHTML = `
     <div class="title">People</div>
@@ -2526,6 +2527,7 @@ function renderMilitary() {
     <div class="section">Officers without a command (${mil.pool.length})</div>
     ${mil.pool.map((gen) => `<div class="bloc">${generalHtml(g, gen, { compact: true })}</div>`).join('')}
     ${insurgencyHtml(g)}
+    ${integratedHtml(g)}
     <div class="section">Wars around the world</div>
     ${others.length ? others.map((w) => warHtml(g, w)).join('') : '<div class="muted small">No other wars right now.</div>'}
     ${past.length ? `<div class="section">Past wars</div>${past.map((w) => `<div class="small">${esc(g.warName(w))}: ${esc(warResult(g, w))} · ${num(w.killed.attacker + w.killed.defender)} soldiers and ${num(w.killed.civilians)} civilians killed</div>`).join('')}` : ''}`;
@@ -2615,6 +2617,7 @@ function insurgencyHtml(g) {
         ${u > 0 ? `<div class="small muted">${num(load.troops)} troops tied down · ${money(load.cost)} a month</div>` : ''}
         ${s.killed || s.civilians ? `<div class="small muted">${num(s.killed || 0)} of your soldiers and ${num(s.civilians || 0)} civilians killed so far</div>` : ''}
         <div class="small">Support at home: <span class="${sup < 40 ? 'bad' : sup < 55 ? 'warn' : 'good'}">${sup}%</span>${u > 0 ? ` · Intelligence on targets: ${intel ? `${intel}%` : 'none'}` : ''}</div>
+        ${x.kind !== 'puppet' && s.groups ? occPeopleHtml(g, x) : ''}
         ${u > 0 ? `<div class="small">Commander: ${gen ? `<b>${esc(gen.rank)} ${esc(gen.name)}</b> ${gen.traits.map((t) => `<span class="tag" title="${esc(TRAITS[t].blurb)}">${esc(TRAITS[t].label)}</span>`).join('')}${s.commander ? '' : ' <span class="muted">(by default)</span>'}` : '<span class="muted">none</span>'} <button class="secondary small-btn" data-coin-gen="${x.key}" ${g.capital >= COIN_COSTS.commander ? '' : 'disabled'}>Choose (⚡${COIN_COSTS.commander})</button></div>
         <div class="btns">${Object.entries(COIN).map(([k, c]) => `<button class="${k === appr ? 'primary' : 'secondary'}" data-coin="${x.key}" data-k="${k}" ${k === appr || g.capital < COIN_COSTS.approach ? 'disabled' : ''} title="${esc(c.blurb)}">${esc(c.label)}</button>`).join('')}</div>
         <div class="muted small">${esc(COIN[appr].blurb)}${appr === 'ironFist' && s.ironMonths > 12 ? ' <b class="bad">It has stopped working.</b>' : ''}</div>
@@ -2623,8 +2626,63 @@ function insurgencyHtml(g) {
       </div>`;
     }).join('')}`;
 }
+/** The people of an occupied territory, how you rule them, and making the land yours. */
+function occPeopleHtml(g, x) {
+  const s = x.s;
+  const e = g.economy;
+  const gs = g.occGroups(s);
+  const pol = s.policy || 'martial';
+  const P = OCC_POLICIES[pol];
+  const griev = g.occGrievance(s);
+  const people = gs.reduce((a, y) => a + y.share, 0) * e.population;
+  const ic = g.integrateCheck(x.key);
+  const cc = g.consentCheck(x.key);
+  const polBtn = ([k, q]) => {
+    const c = g.occPolicyCheck(x.key, k);
+    const cur = k === pol;
+    if (!cur && (k === 'settle' || k === 'expel') && s.status === 'commonwealth') return '';
+    const votes = c.vote ? ` · about ${g.occLawVotes(k)} of 100 votes` : '';
+    return `<button class="${cur ? 'primary' : q.vote ? 'danger' : 'secondary'}" data-occ-pol="${x.key}" data-k="${k}" ${cur || !c.ok ? 'disabled' : ''} title="${esc(cur ? q.blurb : c.ok ? `${q.blurb} (⚡${c.cost}${votes})` : c.why)}">${esc(q.label)}${cur || !c.cost ? '' : ` ⚡${c.cost}`}</button>`;
+  };
+  const vote = 1 - g.landVote(s);
+  return `<div class="occ-people">
+    <div class="small"><b>The people there</b> <span class="muted">${num(people)}${s.fled > 1000 ? ` · ${num(s.fled)} fled` : ''}${s.settlers > 1000 ? ` · ${num(s.settlers)} of your settlers` : ''}</span></div>
+    ${gs.map((y) => `<div class="row small"><span>${esc(y.name)} <span class="muted">${num(y.share * e.population)}</span></span><span>Grievance <span class="${y.griev >= 60 ? 'bad' : y.griev >= 40 ? 'warn' : 'good'}">${Math.round(y.griev)}</span> · Belonging ${Math.round(y.integ)}</span></div>`).join('')}
+    ${gs.length ? `<div class="muted small">${griev > 45 ? `Grievance feeds the insurgency: it recruits ${griev > 70 ? 'freely' : 'steadily'}.` : 'Grievance is low enough that the insurgency struggles to recruit.'} If they voted today, about ${Math.round(vote * 100)}% would choose to stay with you.</div>` : '<div class="muted small">Almost no one is left.</div>'}
+    <div class="small">How you rule them: <b>${esc(P.label)}</b></div>
+    <div class="btns">${Object.entries(OCC_POLICIES).map(polBtn).join('')}</div>
+    <div class="muted small">${esc(P.blurb)}${!g.regime ? ' Settling and expelling are laws the legislature must pass.' : ''}</div>
+    <div class="btns"><button class="secondary" data-occ-consent="${x.key}" ${cc.ok ? '' : 'disabled'} title="${esc(cc.ok ? 'Ask the people there whether they want to join your country. A yes makes the legislature and the world far more willing to accept it.' : cc.why)}">Ask them to vote on joining ⚡${POP.occ.consentCapital}</button>
+      <button class="secondary" data-occ-join="${x.key}" ${ic.ok ? '' : 'disabled'} title="${esc(ic.ok ? (ic.vote ? `Make it part of your country by law. About ${g.integrateVotes(x.key)} of 100 legislators would vote yes.` : 'Decree that it is part of your country.') : ic.why)}">Make it part of the country ⚡${POP.occ.integrateCapital}</button></div>
+    ${s.consent ? `<div class="muted small">They voted ${Math.round(s.consent.yes * 100)}% to join in ${fmtMonth(new Date(Date.UTC(2026, s.consent.month, 1)))}.</div>` : ''}
+  </div>`;
+}
+function integratedHtml(g) {
+  const list = g.integratedLand;
+  if (!list.length) return '';
+  return `<div class="section">Land made part of the country</div>
+    ${list.map((o) => `<div class="row"><span>${esc(o.name)}</span><span class="muted small">since ${fmtMonth(new Date(Date.UTC(2026, o.integratedAt, 1)))}${o.consent?.yes > 0.5 ? ' · by their vote' : ' · not recognised abroad'}</span></div>`).join('')}`;
+}
 function bindInsurgency(root) {
   const g = game;
+  root.querySelectorAll('[data-occ-pol]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.k;
+    const q = OCC_POLICIES[k];
+    const x = g.insurgency(b.dataset.occPol);
+    const c = g.occPolicyCheck(x.key, k);
+    const vote = c.vote ? ` The legislature must pass it: about ${g.occLawVotes(k)} of 100 would vote yes. Even the debate will be reported abroad.` : '';
+    confirmDialog(`${q.label}: ${x.name}?`, `${q.blurb}${vote} Costs ⚡${c.cost}.`, q.label, !!q.vote || k === 'assimilate', () => g.setOccPolicy(x.key, k));
+  }));
+  root.querySelectorAll('[data-occ-consent]').forEach((b) => b.addEventListener('click', () => {
+    const x = g.insurgency(b.dataset.occConsent);
+    confirmDialog(`A vote in ${x.name}?`, `The people there vote on joining your country. Polls suggest about ${Math.round((1 - g.landVote(x.s)) * 100)}% would say yes. A no is a setback, and they will resent being asked. Costs ⚡${POP.occ.consentCapital}.`, 'Hold the vote', false, () => g.holdJoinVote(x.key));
+  }));
+  root.querySelectorAll('[data-occ-join]').forEach((b) => b.addEventListener('click', () => {
+    const x = g.insurgency(b.dataset.occJoin);
+    const c = g.integrateCheck(x.key);
+    const consent = x.s.consent?.yes > 0.5 ? 'They voted to join, so most of the world will accept it.' : 'They have not agreed to it: their old country and much of the world will refuse to recognise it.';
+    confirmDialog(`Make ${x.name} part of the country?`, `${c.vote ? `The legislature must pass it: about ${g.integrateVotes(x.key)} of 100 would vote yes. ` : ''}${consent} Its people become one of your own minorities, with the rights your current policy gives them. Costs ⚡${POP.occ.integrateCapital}.`, 'Make it ours', false, () => g.integrateLand(x.key));
+  }));
   root.querySelectorAll('[data-coin]').forEach((b) => b.addEventListener('click', () => {
     const msg = g.setCoinApproach(b.dataset.coin, b.dataset.k);
     if (msg) toast(msg);
@@ -2806,7 +2864,7 @@ function warHtml(g, w) {
     const peace = g.peaceOptions(w);
     controls = `<div class="row"><span>Commander</span><span><select data-war-cmd="${w.id}">${!w.commander ? '<option value="">— none —</option>' : ''}${gens.map((x) => `<option value="${x.id}" ${x.id === w.commander ? 'selected' : ''}>${esc(x.name)} (A${gstat(x, 'attack')} D${gstat(x, 'defence')} L${gstat(x, 'logistics')} Ld${gstat(x, 'leadership')})</option>`).join('')}</select></span></div>
       ${you === 'attacker' ? `<div class="btns">${COMMIT_LEVELS.map((c) => `<button class="${c.key === w.commit ? 'primary' : 'secondary'}" data-war-commit="${w.id}" data-c="${c.key}" ${c.key === w.commit || g.capital < MIL_COSTS.escalate ? 'disabled' : ''} title="${esc(c.blurb)}">${esc(c.label)}</button>`).join('')}</div>` : ''}
-      <div class="btns"><button class="secondary" data-war-ask="${w.id}" title="Ask friendly countries to fight on your side">🤝 Ask allies to join</button></div>
+      <div class="btns"><button class="secondary" data-war-ask="${w.id}" title="Ask friendly countries to fight on your side">🤝 Ask allies to join</button>${pushBtn(g, w)}</div>
       <div class="btns">${peace.map((o) => `<button class="secondary" data-war-peace="${w.id}" data-p="${o.id}" ${g.capital >= MIL_COSTS.peace ? '' : 'disabled'} title="${esc(o.blurb)}">${esc(o.label)} (${Math.round(o.chance * 100)}%)</button>`).join('')}</div>`;
   } else {
     controls = `<div class="btns"><button class="secondary" data-war-arms="${w.id}" data-s="defender" ${g.capital >= MIL_COSTS.arms ? '' : 'disabled'}>Arm ${esc(g.sideName(w.defender))} (⚡${MIL_COSTS.arms})</button>
@@ -2822,8 +2880,20 @@ function warHtml(g, w) {
     ${controls}</div>`;
 }
 
+/** Widen a territory war you're winning. */
+function pushBtn(g, w) {
+  if (w.attacker !== 'player' || w.goal !== 'territory' || !w.region) return '';
+  const c = g.pushCheck(w);
+  if (!c.ok && w.progress < POP.occ.push.need) return '';
+  return ` <button class="danger" data-war-push="${w.id}" ${c.ok ? '' : 'disabled'} title="${esc(c.ok ? 'Aim for more of their land. The war is popular enough at home; the legislature was not asked.' : c.why)}">➕ Push for more land${c.cost ? ` ⚡${c.cost}` : ''}</button>`;
+}
 function bindWars(root) {
   const g = game;
+  root.querySelectorAll('[data-war-push]').forEach((b) => b.addEventListener('click', () => {
+    const w = g.wars.find((x) => x.id === +b.dataset.warPush);
+    const c = g.pushCheck(w);
+    confirmDialog('Push for more land?', `The war is popular, so you can widen it without asking the legislature, though many legislators will resent it. Your forces will aim for a bigger slice of ${g.sideName(w.defender)}: the front moves back, they fight harder, the world is alarmed, and the people there will be harder to rule. You can still settle for your first goal later. Costs ⚡${c.cost}.`, 'Push for more', true, () => g.pushForMore(w.id));
+  }));
   root.querySelectorAll('[data-war-cmd]').forEach((s) => s.addEventListener('change', () => { const msg = g.setCommander(+s.dataset.warCmd, +s.value); if (msg) toast(msg); render(); }));
   root.querySelectorAll('[data-war-commit]').forEach((b) => b.addEventListener('click', () => {
     const c = COMMIT_LEVELS.find((x) => x.key === b.dataset.c);
@@ -3182,7 +3252,7 @@ function homeIntelHtml(g) {
     <div class="btns">${btn('puff', null)}</div>
     ${g.peoples?.undoc ? `<div class="bloc-head" style="margin-top:8px"><b>Communities and borders</b></div>
     <div class="muted small">Informants inside a community catch radicals and plots early, but if it leaks the whole community feels treated as suspects. Breaking smuggling rings cuts illegal arrivals for a while.</div>
-    ${g.peoples.groups.filter((x) => x.share > 0.002).sort((a, b) => b.share * b.griev - a.share * a.griev).slice(0, 4).map((x) => `<div class="row small"><span style="flex:1">${esc(x.name)} <span class="muted">grievance ${Math.round(x.griev)}${g.month < (x.watchedUntil ?? -1) ? ` · 👁️ watched until ${esc(g.monthLabel(x.watchedUntil))}` : ''}</span></span>${g.month < (x.watchedUntil ?? -1) ? '' : btn('watchGroup', x.id, 'Watch them')}</div>`).join('')}
+    ${g.peoples.groups.filter((x) => x.share > 0.002 && !x.occ).sort((a, b) => b.share * b.griev - a.share * a.griev).slice(0, 4).map((x) => `<div class="row small"><span style="flex:1">${esc(x.name)} <span class="muted">grievance ${Math.round(x.griev)}${g.month < (x.watchedUntil ?? -1) ? ` · 👁️ watched until ${esc(g.monthLabel(x.watchedUntil))}` : ''}</span></span>${g.month < (x.watchedUntil ?? -1) ? '' : btn('watchGroup', x.id, 'Watch them')}</div>`).join('')}
     <div class="btns">${btn('smugglers', null)}</div>` : ''}
     ${secrets.length || H.suspicion > 10 ? `<div class="note ${secrets.some((p) => p.kind === 'kill') ? 'bad' : 'warn'}">${secrets.length ? `${secrets.length} secret${secrets.length === 1 ? '' : 's'} that could still come out${secrets.some((p) => p.kind === 'kill') ? ', including a killing' : ''}. Disloyal or file-keeping spy chiefs, a free press and fired chiefs make leaks likelier; tapping the press can warn you first.` : ''}${H.suspicion > 10 ? ` Public suspicion: ${Math.round(H.suspicion)}%.` : ''}</div>` : ''}`;
 }

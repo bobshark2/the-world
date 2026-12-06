@@ -76,7 +76,7 @@ export const InsurgencyMethods = {
 
   /** Every insurgency you face: occupied land and client states. */
   insurgencies() {
-    const out = this.occupied.filter((o) => !o.lost).map((o) => ({ key: `occ:${o.id}`, kind: o.kind, name: o.name, iso: o.iso, s: o }));
+    const out = this.occupied.filter((o) => !o.lost && !o.integrated).map((o) => ({ key: `occ:${o.id}`, kind: o.kind, name: o.name, iso: o.iso, s: o }));
     for (const n of Object.values(this.diplomacy.nations)) if (n.puppet) out.push({ key: `pup:${n.iso}`, kind: 'puppet', name: n.name, iso: n.iso, s: n.puppet });
     for (const x of out) this.coinSetup(x);
     return out;
@@ -106,20 +106,24 @@ export const InsurgencyMethods = {
   /** A short place name for reports. */
   coinPlace(x) {
     if (x.s.status === 'commonwealth') return x.name.replace(/ \(self-governing territory\)$/, '');
+    if (x.kind === 'territory' && x.s.region) return `occupied ${x.s.region[0].toUpperCase()}${x.s.region.slice(1)}`;
     return x.kind === 'territory' ? `occupied ${this.coinPeople(x).name}` : x.name;
   },
 
   /** Called when you annex a country or take part of one. */
-  occupy({ kind, nation, pop, gdp, share, dir = null, region = null }) {
+  occupy({ kind, nation, pop, gdp, share, dir = null, region = null, pushes = 0 }) {
     const hostility = clamp(-nation.relation / 100, 0, 1);
     const o = {
       id: this.occSeq++, iso: nation.iso, name: kind === 'annex' ? nation.name : region ? `${region[0].toUpperCase()}${region.slice(1)} (occupied, from ${nation.name})` : `${nation.name} (occupied region)`,
-      kind, since: this.month, pop, gdp, share, dir, region,
+      kind, since: this.month, pop, gdp, share, dir, region, pushes,
       unrest: clamp((kind === 'annex' ? 0.75 : 0.5) + hostility * 0.25 + (nation.doctrine === 'territorial' ? 0.15 : 0), 0.2, 1),
       approach: 'garrison', killed: 0, civilians: 0, autonomy: false,
       nation: kind === 'annex' ? nation : null, // kept so the country can come back if it breaks free
     };
+    // Land you pushed to take beyond your first goal never expected to fall: it fights harder.
+    o.unrest = clamp(o.unrest + 0.1 * pushes, 0.2, 1);
     this.occupied.push(o);
+    this.peopleOccupy?.(o, nation); // its people (occupation.js)
     return o;
   },
 
@@ -232,6 +236,7 @@ export const InsurgencyMethods = {
       const civ0 = s.civilians || 0;
       if (s.status === 'commonwealth') this.stepTerritory(x);
       if (s.lost) continue;
+      if (x.kind !== 'puppet') this.stepOccupation?.(x); // its people: grievance, recruits, flight (occupation.js)
       if (s.intelOp && this.month >= s.intelOp.at) this.finishIntel(x);
       if (s.raid && this.month >= s.raid.at) this.finishRaid(x);
       if (s.lost) continue;
@@ -566,7 +571,8 @@ export const InsurgencyMethods = {
         { label: 'Allow the referendum', run: () => {
           const o = this.insurgency(key);
           if (!o) return '';
-          const yes = clamp(0.3 + o.s.resent * 0.45 + (rand() - 0.5) * 0.2, 0.05, 0.95);
+          // The people there decide (occupation.js); without them on record, resentment stands in.
+          const yes = o.s.groups ? this.landVote(o.s) : clamp(0.3 + o.s.resent * 0.45 + (rand() - 0.5) * 0.2, 0.05, 0.95);
           if (yes > 0.5) {
             this.capital += COIN_ENDS.independence.capital;
             const n = this.breakawayNames(key)[0];
@@ -582,7 +588,19 @@ export const InsurgencyMethods = {
           o.s.resent = Math.min(1, o.s.resent + 0.1);
           o.s.unrest = Math.min(1, o.s.unrest + 0.25);
           o.s.lastVote = this.month - 12;
+          o.s.refusals = (o.s.refusals || 0) + 1;
+          for (const g of this.occGroups?.(o.s) || []) g.griev = Math.min(100, g.griev + 8);
           this.economy.addScandal(2);
+          const old = this.diplomacy.nations[o.iso];
+          if (old) this.diplomacy.nudge(old.iso, -5);
+          if (o.s.refusals >= 3) {
+            // Refused once too often: they declare independence on their own and take up arms.
+            o.s.unrest = Math.min(1, o.s.unrest + 0.4);
+            for (const g of this.occGroups?.(o.s) || []) g.griev = Math.min(100, g.griev + 10);
+            for (const n of Object.values(this.diplomacy.nations)) if (!n.autocracy && !n.territory) this.diplomacy.nudge(n.iso, -3);
+            o.s.refusals = 0;
+            return 'You refused, again. Its leaders have declared independence on their own, nobody recognises it, and the region is in open revolt.';
+          }
           return 'You refused. There are mass protests, the insurgency is back, and they will ask again.';
         } },
         { label: 'Offer more money and powers instead', run: () => {
@@ -635,6 +653,7 @@ export const InsurgencyMethods = {
     const mine = this.mapChanges.filter((c) => c.iso === o.iso && c.by === me && c.type === type);
     const ch = mine.find((c) => o.share && Math.abs(c.f - o.share) < 1e-9) || mine[0];
     this.mapChanges = this.mapChanges.filter((c) => c !== ch);
+    this.dropOccupiedPeople?.(o); // its people go with it, and those who fled can go home
     return ch;
   },
   /** An annexed country comes back. */

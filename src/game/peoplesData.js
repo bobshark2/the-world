@@ -454,3 +454,15 @@ export function peopleLaws(iso3, gdpPerPerson) {
   return { ...base, ...(BORDER_LAWS[iso3] || {}), ...(PEOPLE_LAWS[iso3] || {}) };
 }
 
+
+/**
+ * Minorities listed above with a 'native' region who are spread through the country or have no land
+ * of their own to break away: they never demand a vote on independence (occupation.js).
+ */
+export const NO_HOMELAND = new Set([
+  'Black Americans', 'Pardo Brazilians', 'Black Brazilians', 'Afro-Colombians', 'Afro-Venezuelans', 'Afro-Cubans',
+  'Irish Travellers', 'Roma', 'Haredi Jews', 'Bidoon (stateless)', 'Copts', 'Zainichi Koreans', 'Hui', 'Indian Muslims',
+  'Christians', 'Hindus', 'Alevis', 'Sri Lankan Moors', 'Chinese Malaysians', 'Indian Malaysians', 'Malay Singaporeans',
+  'Indian Singaporeans', 'Chinese Indonesians', 'Hoa (Chinese Vietnamese)', '"Hostile class" families',
+  'White South Africans', 'Coloured South Africans',
+]);

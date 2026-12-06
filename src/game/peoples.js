@@ -163,7 +163,8 @@ export const PeoplesMethods = {
     let unint = 0;
     let aggr = 0;
     for (const g of this.peoples.groups) {
-      const s = g.share * 100;
+      if (g.occ) continue; // people in occupied land weigh on the occupation, not on your streets (occupation.js)
+      const s = g.share * 100 * (g.annexed ? 0.5 : 1); // annexed land's people: a minority in its own homeland
       unint += s * (1 - g.integ / 100) * (1 - 0.75 * g.skill) * (1 + Math.max(0, (g.gu ?? u) - u) / 10);
       aggr += s * Math.max(0, g.griev - 30) / 70;
     }
@@ -208,7 +209,7 @@ export const PeoplesMethods = {
     const st0 = e.start.policy;
     const G = POP.griev;
     for (const g of p.groups) {
-      if (g.share <= 0) continue;
+      if (g.share <= 0 || g.occ) continue; // occupied land is ruled by its own policy (occupation.js)
       g.gu = this.groupUnemployment(g);
       const native = g.kind !== 'imm';
       const f = this.integFactor(g, ctx);
@@ -248,6 +249,7 @@ export const PeoplesMethods = {
       }
     }
     p.backlash *= 0.92;
+    this.stepHomelands?.(); // minorities with a homeland may demand a vote on independence (occupation.js)
 
     // ---- What it does ----
     const ix = this.peopleIndex();
@@ -268,6 +270,7 @@ export const PeoplesMethods = {
     if (!p || !e) return;
     let minority = 0;
     for (const g of p.groups) {
+      if (g.occ) continue;
       const voters = g.kind === 'imm' ? clamp(g.integ / 100, 0, 1) * [0.1, 0.5, 0.8, 1][e.policy.citizenship ?? 2] : 1;
       minority -= g.share * voters * (g.griev - g.griev0) * POP.mood.minority;
     }
@@ -298,6 +301,7 @@ export const PeoplesMethods = {
   statusCheck(id, status) {
     const g = this.peopleGroup(id);
     if (!g || !STATUSES.includes(status) || g.status === status) return { ok: false, why: '' };
+    if (g.occ) return { ok: false, why: 'They live under your occupation: set how you rule them on the Military tab.' };
     if (status === 'persecuted' && !this.regime) return { ok: false, why: 'Only a dictatorship can persecute a people.' };
     const harsher = STATUSES.indexOf(status) > STATUSES.indexOf(g.status);
     const cost = Math.round((harsher ? POP.statusCapital.down : POP.statusCapital.up) * (this.regime ? 0.5 : 1) * (1 + Math.min(2, g.share * 10)));
@@ -336,7 +340,7 @@ export const PeoplesMethods = {
   addBacklash(pts) { if (this.peoples) this.peoples.backlash += pts; },
   /** The group most likely to be in the news: largest share of unintegrated or aggrieved people. */
   newsGroup(kind = 'unint') {
-    const gs = (this.peoples?.groups || []).filter((g) => g.share > 0.002);
+    const gs = (this.peoples?.groups || []).filter((g) => g.share > 0.002 && !g.occ);
     const score = (g) => (kind === 'griev' ? g.share * g.griev : g.share * (100 - g.integ) * (1 - g.skill) * (g.kind === 'imm' ? 1 : 0.4));
     return gs.sort((a, b) => score(b) - score(a))[0] || null;
   },

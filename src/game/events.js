@@ -1139,6 +1139,41 @@ const WORLD_EVENTS = {
       return c ? crisisPrompt(g, c) : null;
     },
   },
+  // One of your own minorities with a homeland, aggrieved for a long time, wants a vote (occupation.js).
+  independenceDemand: {
+    followUpOnly: true,
+    make(g, { id }) {
+      const x = g.peopleGroup(id);
+      if (!x || x.share < 0.005) return null;
+      const where = x.dir ? ` in the ${{ N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west' }[x.dir]}` : '';
+      return {
+        icon: '🗳', title: `${x.name} demand a vote on independence`,
+        text: `Years of grievance have turned into a movement. The leaders of ${x.name}${where} demand a referendum on independence, and hundreds of thousands march for it. Only you can allow the vote; polls suggest it could be close.`,
+        choices: [
+          { label: 'Allow the referendum', run: () => {
+            const yes = g.homelandVote(x);
+            if (yes > 0.5) { const n = g.secede(x); return `${Math.round(yes * 100)}% voted to leave. ${n.name} is a new country, and parts with you on decent terms for respecting the result.`; }
+            x.griev = Math.max(0, x.griev - 15); x.angry = 0; x.lastDemand = g.month + 84; // settled for a decade
+            return `${Math.round((1 - yes) * 100)}% of the region voted to stay. The question is settled for a generation, and the mood calms.`;
+          } },
+          { label: 'Refuse', run: () => {
+            x.griev = Math.min(100, x.griev + 8); x.refusals = (x.refusals || 0) + 1;
+            g.peoples.tension = Math.min(100, g.peoples.tension + 4);
+            if (x.home && g.diplomacy.nations[x.home]) g.diplomacy.nudge(x.home, -8);
+            H.relate(g, ['national'], 0.05); H.relate(g, ['green', 'liberty'], -0.04);
+            if (x.refusals >= 3) { x.refusals = 0; x.griev = Math.min(100, x.griev + 10); g.peoples.tension = Math.min(100, g.peoples.tension + 10); g.addBacklash(6); return 'You refused again. Their parliament has declared independence on its own; nobody recognises it, the police are clearing its offices, and the country is split down the middle.'; }
+            return 'You refused. Mass protests, and they will ask again.';
+          } },
+          { label: 'Offer more self-rule and money instead', run: () => {
+            g.capital = Math.max(0, g.capital - 10); H.spend(g, 0.1);
+            x.status = 'protected'; x.griev = Math.max(0, x.griev - 12); x.angry = 0;
+            H.relate(g, ['national'], -0.05);
+            return `${x.name}'s region gets its own parliament, more of its taxes and protected language rights. The movement splits: some take the deal, some call it a bribe.`;
+          } },
+        ],
+      };
+    },
+  },
   refugeeCrisis: {
     followUpOnly: true,
     make(g, { id }) {

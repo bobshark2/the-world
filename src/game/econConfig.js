@@ -500,6 +500,20 @@ export const POP = {
     cost: 0.6, // % of GDP (once) per 1% of the population taken in
     pay: 0.5, // % of GDP a year per 1% a year of refugees a third country holds for you
   },
+  // ---- Phase 3: occupied peoples ----
+  occ: {
+    griev: { base: 55, hostility: 20, perPush: 10, distance: 15, freed: 15, speed: 0.03, heal: 2.5 }, // heal: grievance lost a year under equal rights or autonomy (up to 15)
+    integ: 10,
+    recruit: 0.012, // monthly insurgency gained at full grievance (from 45 up)
+    kin: 1.3, // recruiting is faster when their old country is hostile and next door
+    flee: { base: 0.015, unrest: 0.06 }, // yearly share fleeing: base + unrest × this, × the policy's flee
+    ret: 0.12, // yearly share of those who fled coming back once it's calm under equal rights or autonomy
+    policyCapital: 8, harshCapital: 20,
+    resent: 0.004, // self-rule: monthly build-up of the demand for independence at 30 points of grievance above 25
+    integrateAfter: 60, integrateUnrest: 0.15, integrateCapital: 20, consentCapital: 10,
+    homeland: { griev: 65, months: 12, every: 36, region: 0.75 }, // your own minorities: demand a vote when this aggrieved this long
+    push: { capital: 10, need: 80, maxF: 0.45, step: 0.1 },
+  },
   drain: {
     base: 0.004, // yearly emigration of the skilled from the poorest countries (less as they get richer)
     regime: 0.002, terror: 0.004, war: 0.006, persecuted: 0.03, discriminated: 0.01, unemployment: 0.0005,

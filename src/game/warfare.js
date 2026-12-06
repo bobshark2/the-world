@@ -527,6 +527,8 @@ export const WarMethods = {
       { id: 'white', label: 'Offer peace on the old borders', chance: clamp(0.15 + mine / 150 + tired, 0.02, 0.95), blurb: 'Both sides stop where they started.' },
     ];
     if (mine > 40) out.push({ id: 'demand', label: 'Demand they accept your terms', chance: clamp((mine - 30) / 80 + tired, 0.05, 0.95), blurb: w.playerSide === 'attacker' ? `They give you what you went to war for: ${WAR_GOALS[w.goal].label.toLowerCase()}.` : 'They withdraw and pay for the damage.' });
+    // Widened a territory war? You can settle for what you first went to war for.
+    if (w.pushes && w.region0 && mine > 30) out.push({ id: 'hold', label: 'Settle for your first goal', chance: clamp((mine - 20) / 70 + tired + 0.15, 0.05, 0.95), blurb: `They give you ${w.region0.name}, what you first went to war for, and the fighting stops.` });
     if (mine < 0) out.push({ id: 'concede', label: 'Give in to their demands', chance: 0.97, blurb: w.playerSide === 'defender' ? (w.goal === 'regime' ? 'Not possible: they want to remove you.' : 'They get what they went to war for.') : 'You withdraw and pay for the damage.' });
     if (w.playerSide === 'defender' && w.goal === 'regime') return out.filter((o) => o.id !== 'concede');
     return out;
@@ -544,6 +546,7 @@ export const WarMethods = {
     const you = w.playerSide;
     const them = you === 'attacker' ? 'defender' : 'attacker';
     if (id === 'white') return this.endWar(w, 'peace');
+    if (id === 'hold') { w.region = { ...w.region0 }; w.pushes = 0; return this.endWar(w, 'attacker'); }
     if (id === 'demand') return this.endWar(w, you === 'attacker' ? 'attacker' : 'peace', { reparations: you === 'defender' });
     return this.endWar(w, them === 'attacker' ? 'attacker' : 'peace', { reparations: you === 'attacker', paidBy: 'player' });
   },
@@ -566,7 +569,7 @@ export const WarMethods = {
       const b = this.sideForces(w, 'defender');
       const proj = this.projectionOf(w);
       const res = fightMonth(w, a, b, proj);
-      if (w.playerSide) mood += this.playerWarMonth(w, res);
+      if (w.playerSide) { const wm = this.playerWarMonth(w, res); w.mood = wm; mood += wm; }
       else {
         if (w.months % 6 === 0) this.log(`${this.warName(w)}: ${this.frontText(w)}.`);
         if (w.allyPlayer) { // your troops fight alongside an ally
@@ -704,7 +707,7 @@ export const WarMethods = {
           const pop = Math.min(victim.stats.population * f, e.population * 0.3);
           const share = pop / victim.stats.population;
           e.absorb(pop, victim.stats.gdp * share, 0.35);
-          this.occupy({ kind: 'territory', nation: victim, pop, gdp: victim.stats.gdp * share * 0.65, share, dir: w.region?.dir, region: w.region?.name });
+          this.occupy({ kind: 'territory', nation: victim, pop, gdp: victim.stats.gdp * share * 0.65, share, dir: w.region?.dir, region: w.region?.name, pushes: w.pushes || 0 });
           this.shrinkNation(victim, share);
           this.mapChanges.push({ type: 'territory', iso: victim.iso, by: me, f: share, dir: w.region?.dir });
           this.worldReaction(victim.iso, 25 * (w.region ? w.region.f / 0.12 : 1) ** 0.5, true);

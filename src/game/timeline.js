@@ -47,6 +47,7 @@ export const EVENT_INFO = {
   memberBailout: { imp: 2, kind: 'currency', origin: 'event' },
   refugees: { imp: 1, kind: 'disaster', origin: 'event' },
   refugeeCrisis: { imp: 1, kind: 'disaster', origin: 'event' },
+  independenceDemand: { imp: 2, kind: 'unrest', origin: 'self' },
   refugeeAttack: { imp: 2, kind: 'unrest', origin: 'self' },
   foreignCampaign: { imp: 2, kind: 'unrest', origin: 'self' },
   migrantsPushed: { imp: 2, kind: 'unrest', origin: 'event' },

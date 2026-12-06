@@ -405,6 +405,46 @@ integration, grievance, incomes and how the state treats it.
   pushed at your border by a hostile neighbour.
 - Tunables: `econConfig.js` (`POP.illegal`, `POP.refugee`, `POP.drain`).
 
+### Occupation: the people of the land you take
+
+- **Their people come with the land.** A region you take, or a country you annex, brings its majority and any
+  minorities whose homeland lies there. They start aggrieved: more after a war with a hostile country, across
+  a wide cultural gap, or in land you pushed to take beyond your first goal; less if they were an oppressed
+  minority there or are your own kin. They count in your population but not in your own tension, crime or mood
+  until the land is made part of your country. The People tab shows them, marked "under occupation".
+- **How you rule them** (Military tab, each occupied land): **military rule** (the default), **equal rights**
+  (costs money; grievance falls and old wounds heal), **autonomy** (grievance falls fast, but a demand for
+  independence builds), **assimilate** (they integrate faster, but grievance rises and the world notices),
+  **settle your people there** (settlers change the population and any future vote; grievance explodes, their
+  old country hates you and free countries impose sanctions) or **expel them** (the land empties within months;
+  it is a crime against humanity, and the world turns on you). In a democracy settling and expelling are laws
+  the legislature must pass, and few legislators will put their name to them; a dictator decrees them.
+- **The insurgency recruits from grievance**, faster when their old country is hostile and next door. People
+  flee harsh rule and fighting; under equal rights or autonomy, once it's calm, some come back. If the land
+  is handed back, lost or freed, everyone who fled goes home.
+- **Independence votes.** Under autonomy, a demand for an independence vote builds with grievance. Only you
+  can allow it, and the people there decide it by population (settlers vote to stay). Refuse three times and
+  they declare independence on their own.
+- **Making it part of the country.** After five years, with the insurgency put down, you can ask the people
+  there to vote on joining (⚡10) and then make the land part of your country (⚡20): a law the legislature
+  votes on (nationalists for, greens against, and grievance there and a no vote count against it), or a
+  dictator's decree. If they voted to join, most of the world accepts it; if not, their old country and much of
+  the world refuse to recognise it. Its people then become one of your own minorities, treated according to the
+  policy you ruled them under.
+- **Pushing for more land.** In a territory war, once you're 80% of the way to your goal and the war is still
+  popular at home, you can push for more (⚡10, then ⚡20): border region → province → large region, then
+  more. The front moves back, they fight harder, the world is alarmed, and legislators outside your party
+  (the left and liberals most) resent not being asked. The land is harder to rule afterwards. You can still
+  offer to **settle for your first goal** in peace talks.
+- **Your own homeland minorities** (Catalans, Scots, Kurds, Baloch and others with a region of their own) who
+  stay deeply aggrieved for a year demand a vote on independence. **Allow it** (if they vote to leave, their
+  region becomes a new country on the map and parts with you on decent terms; if they vote to stay, the question
+  is settled for a decade), **refuse** (protests, their kin abroad are angry, and after three refusals a
+  unilateral declaration bitterly divides the country) or **offer more self-rule and money** (they become a protected
+  minority and grievance falls).
+- Tunables: `econConfig.js` (`POP.occ`). Groups spread through the country with no region to break away
+  (`NO_HOMELAND` in `peoplesData.js`) never demand independence.
+
 ## Dictatorships and one-party states
 
 North Korea, Eritrea and Turkmenistan (totalitarian states) and China, Cuba, Vietnam and Laos (one-party states)
