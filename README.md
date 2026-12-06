@@ -442,7 +442,18 @@ integration, grievance, incomes and how the state treats it.
   is settled for a decade), **refuse** (protests, their kin abroad are angry, and after three refusals a
   unilateral declaration bitterly divides the country) or **offer more self-rule and money** (they become a protected
   minority and grievance falls).
-- Tunables: `econConfig.js` (`POP.occ`). Groups spread through the country with no region to break away
+- **Some peoples are much harder to rule than others.** Each occupied people has a profile, shown on the
+  territory as a rating (easier, moderate, hard, very hard) with the reasons:
+  - a **tradition of resistance** (Afghans, Vietnamese, Kurds, Pashtuns, Chechens and others fight hardest;
+    the Dutch or Singaporeans least): more grievance at the start and faster recruiting;
+  - **rural or urban**: poor, rural country hides fighters; rich cities are easier to police and integrate faster;
+  - a **kin state next door** that is hostile to you arms them;
+  - **cultural distance** from you;
+  - a **long memory**: civilians killed, the iron fist, settlement and expulsion build it up, and it never fades.
+    It slows healing and sets a floor that grievance never falls below. Peoples with a history of grievance
+    start with some.
+- Tunables: `econConfig.js` (`POP.occ`, `POP.occ.prof`); resistance traditions in `peoplesData.js`
+  (`RESISTANCE`, `GROUP_RESISTANCE`). Groups spread through the country with no region to break away
   (`NO_HOMELAND` in `peoplesData.js`) never demand independence.
 
 ## Dictatorships and one-party states

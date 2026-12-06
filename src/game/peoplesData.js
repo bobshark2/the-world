@@ -466,3 +466,22 @@ export const NO_HOMELAND = new Set([
   'Indian Singaporeans', 'Chinese Indonesians', 'Hoa (Chinese Vietnamese)', '"Hostile class" families',
   'White South Africans', 'Coloured South Africans',
 ]);
+
+/**
+ * Pacification (occupation.js): how fiercely a people has resisted occupiers in living memory, 0–1.
+ * By country (its majority), for peoples with a long record of armed resistance; others default to
+ * POP.occ.prof.resist0. GROUP_RESISTANCE overrides it for named minorities.
+ */
+export const RESISTANCE = {
+  AFG: 1, YEM: 0.9, SOM: 0.9, VNM: 0.9, ERI: 0.9, DZA: 0.8, IRQ: 0.8, ETH: 0.75, POL: 0.75, UKR: 0.8, SRB: 0.7,
+  IRL: 0.7, FIN: 0.7, CHE: 0.65, LBN: 0.7, SYR: 0.7, PSE: 0.85, GEO: 0.6, CHN: 0.6, KOR: 0.6, PRK: 0.8, CUB: 0.6,
+  IRN: 0.65, RUS: 0.65, TUR: 0.6, MMR: 0.6, PHL: 0.6, IDN: 0.6, KEN: 0.55, COL: 0.6, SDN: 0.6, LBY: 0.6, MLI: 0.6,
+  NLD: 0.3, DNK: 0.3, BEL: 0.3, LUX: 0.2, SGP: 0.2, QAT: 0.2, ARE: 0.2, KWT: 0.3, BHR: 0.3, JPN: 0.35,
+};
+export const GROUP_RESISTANCE = {
+  Kurds: 0.9, Pashtuns: 0.95, Baloch: 0.85, Tamils: 0.8, Tigrayans: 0.85, Karen: 0.8, 'Kachin and Chin': 0.8, Shan: 0.75,
+  'Peoples of the North Caucasus': 0.9, Uyghurs: 0.6, Tibetans: 0.6, Basques: 0.6, 'Kabyles and other Amazigh': 0.7,
+  Sahrawis: 0.75, 'Moro (Muslim Filipinos)': 0.8, Papuans: 0.7, Kashmiris: 0.75, 'Peoples of the North-East': 0.7,
+  'Peoples of the Niger Delta': 0.7, 'Darfuri peoples': 0.75, 'Malay Muslims of the South': 0.7, 'Highland peoples': 0.6,
+  'Abkhaz and Ossetians': 0.7, 'Crimean Tatars': 0.6, Hazaras: 0.6, 'Arab citizens of Israel': 0.5, Igbo: 0.6,
+};

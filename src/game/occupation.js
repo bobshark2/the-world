@@ -14,7 +14,7 @@
 // Tunables: econConfig.js POP.occ.
 import { rand } from './rng.js';
 import { POP } from './econConfig.js';
-import { PEOPLES, NO_HOMELAND } from './peoplesData.js';
+import { PEOPLES, NO_HOMELAND, RESISTANCE, GROUP_RESISTANCE } from './peoplesData.js';
 import { cultureOf } from './migration.js';
 import { culturalDistance } from './peoples.js';
 import { partyBase } from './policies.js';
@@ -64,16 +64,19 @@ export const OccupationMethods = {
       if (frac < 0.01) continue;
       const kin = x.h === me;
       const oppressed = Math.max(0, (x.g ?? 25) - 30) * 0.6 + (['discriminated', 'persecuted'].includes(x.st) ? 10 : 0);
-      list.push({ name: x.n, c: x.c, r: x.r, frac, dir: x.d, home: x.h || null, kin, griev: kin ? 15 : base - oppressed, integ: kin ? 60 : O.integ + 5 });
+      list.push({ name: x.n, c: x.c, r: x.r, frac, dir: x.d, home: x.h || null, kin, griev: kin ? 15 : base - oppressed, integ: kin ? 60 : O.integ + 5, mem: kin ? 0 : (x.g ?? 25) / 100 * 0.6 });
       minor += frac;
     }
     const cult = cultureOf(nation.iso, nation.stats);
-    list.unshift({ name: data?.m.n || `People of ${nation.name}`, c: cult.c, r: cult.r, frac: Math.max(0.05, 1 - minor), dir: o.dir, home: nation.iso, griev: base, integ: O.integ });
+    list.unshift({ name: data?.m.n || `People of ${nation.name}`, c: cult.c, r: cult.r, frac: Math.max(0.05, 1 - minor), dir: o.dir, home: nation.iso, griev: base, integ: O.integ, mem: 0.15 + 0.35 * this.resistanceOf(data?.m.n, nation.iso) });
     o.groups = [];
     for (const x of list) {
       const dist = culturalDistance(x, p.majority);
+      const resist = x.kin ? 0.1 : this.resistanceOf(x.name, x.home === nation.iso ? nation.iso : null);
+      const F = O.prof;
       const g = this.addGroup({ name: x.name, kind: 'native', c: x.c, r: x.r, dir: x.dir || null, home: x.home, status: 'tolerated',
-        share: (x.frac * o.pop) / Math.max(1, e.population), integ: x.integ, griev: clamp(x.griev + (x.kin ? 0 : O.griev.distance * dist), 5, 95), skill: 0.15 + 0.5 * wealth, arrive: 0 });
+        share: (x.frac * o.pop) / Math.max(1, e.population), integ: x.integ, griev: clamp(x.griev + (x.kin ? 0 : O.griev.distance * dist + F.resistStart * (resist - F.resist0)), 5, 95), skill: 0.15 + 0.5 * wealth, arrive: 0 });
+      g.prof = { resist, rural: 1 - wealth, mem: clamp(x.mem, 0, 1) };
       g.occ = o.id;
       g.start = g.griev; // where grievance began under your rule
       o.groups.push(g.id);
@@ -96,6 +99,53 @@ export const OccupationMethods = {
     if (o.fled) { o.pop += o.fled; o.fled = 0; }
   },
 
+  // ---------- Pacification profiles ----------
+  /** How fiercely a people has resisted occupiers (0–1): by name, else by their country, else the default. */
+  resistanceOf(name, iso) { return GROUP_RESISTANCE[name] ?? (iso ? RESISTANCE[iso] : undefined) ?? POP.occ.prof.resist0; },
+  /** A group's profile; groups from before profiles existed get one from what we know now. */
+  occProfile(g, s) {
+    if (!g.prof) {
+      const n = this.diplomacy.nations[s.iso] || s.nation;
+      const st = n?.stats;
+      const wealth = st ? clamp(Math.log10(Math.max(1, (st.gdp / Math.max(1, st.population)) / 1000)) / 2, 0, 1) : 0.5;
+      const resist = this.resistanceOf(g.name, g.home === s.iso ? s.iso : null);
+      g.prof = { resist, rural: 1 - wealth, mem: 0.15 + 0.35 * resist };
+    }
+    return g.prof;
+  },
+  /** Is a hostile kin state arming this group? (their old country, or the homeland of a minority, next door and hostile) */
+  armedBy(g, s) {
+    const d = this.diplomacy;
+    const iso = g.home && g.home !== this.country.stats.iso3 ? g.home : null;
+    const n = iso && d.nations[iso];
+    if (!n || n.territory || n.relation >= -30) return null;
+    return s.kind === 'territory' || iso !== s.iso ? n : null;
+  },
+  /** How hard a group is to pacify: the recruiting multiplier from its profile. */
+  occHardness(g, s) {
+    const F = POP.occ.prof;
+    const p = this.occProfile(g, s);
+    return (0.6 + F.resistRecruit * p.resist) * (0.75 + F.rural * p.rural) * (this.armedBy(g, s) ? F.kinArm : 1);
+  },
+  /** The profile of a territory as a whole, for the player: a rating and the reasons. */
+  occProfileSummary(s) {
+    const gs = this.occGroups(s);
+    const t = gs.reduce((a, g) => a + g.share, 0);
+    if (!t) return null;
+    const avg = (f) => gs.reduce((a, g) => a + g.share * f(g), 0) / t;
+    const hard = avg((g) => this.occHardness(g, s));
+    const p = { resist: avg((g) => this.occProfile(g, s).resist), rural: avg((g) => g.prof.rural), mem: avg((g) => g.prof.mem), dist: avg((g) => g.dist || 0) };
+    const why = [];
+    if (p.resist >= 0.7) why.push('a fierce tradition of resistance'); else if (p.resist <= 0.3) why.push('little tradition of armed resistance');
+    if (p.rural >= 0.6) why.push('rugged, rural country that hides fighters'); else if (p.rural <= 0.25) why.push('cities that are easier to police');
+    if (p.mem >= 0.5) why.push('long memories of past wrongs'); 
+    if (p.dist >= 0.6) why.push('a culture far from yours');
+    const armed = gs.map((g) => this.armedBy(g, s)).find(Boolean);
+    if (armed) why.push(`weapons and fighters from ${armed.name}`);
+    const label = hard < 0.85 ? 'Easier to pacify' : hard < 1.15 ? 'Moderate' : hard < 1.6 ? 'Hard to pacify' : 'Very hard to pacify';
+    return { hard, label, why, ...p };
+  },
+
   /** Monthly, for each territory you hold: grievance, integration, recruits, people fleeing and returning. */
   stepOccupation(x) {
     const s = x.s;
@@ -108,17 +158,27 @@ export const OccupationMethods = {
     const years = (this.month - (s.policyAt ?? s.since)) / 12;
     const approach = s.approach === 'ironFist' ? 15 : s.approach === 'heartsMinds' ? -8 : 0;
     const killed = Math.min(15, (s.civilians || 0) / 2000);
+    const F = O.prof;
+    // Memory: killings, the iron fist, settlement and expulsion are not forgotten.
+    const civ = (s.civilians || 0) - (s.civSeen ?? s.civilians ?? 0);
+    s.civSeen = s.civilians || 0;
+    const memAdd = F.memCiv * Math.max(0, civ) / 1000 + (s.approach === 'ironFist' ? F.memIron : 0) + (s.policy === 'settle' ? F.memSettle : 0) + (s.policy === 'expel' ? F.memExpel : 0);
+    let pull = 0;
+    let all = 0;
     for (const g of gs) {
-      const heal = P.heal ? Math.min(15, years * O.griev.heal) : 0;
-      const target = clamp(g.start + P.griev + approach + killed - heal + (s.status === 'commonwealth' ? -10 : 0), 0, 100);
+      const pf = this.occProfile(g, s);
+      pf.mem = clamp(pf.mem + memAdd, 0, 1);
+      const heal = P.heal ? Math.min(15, years * O.griev.heal) * (1 - F.memHeal * pf.mem) : 0;
+      const target = clamp(Math.max(F.memFloor * pf.mem, g.start + P.griev + approach + killed - heal + (s.status === 'commonwealth' ? -10 : 0)), 0, 100);
       g.griev += (target - g.griev) * O.griev.speed;
-      g.integ = clamp(g.integ + P.integ * (1 - 0.5 * g.dist) / 12, 0, 95);
+      g.integ = clamp(g.integ + P.integ * (1 - 0.5 * g.dist) * (0.75 + F.urbanInteg * (1 - pf.rural)) / 12, 0, 95);
+      // The insurgency recruits from the aggrieved, faster among peoples who are hard to pacify.
+      pull += g.share * Math.max(0, g.griev - 45) / 55 * this.occHardness(g, s);
+      all += g.share;
     }
     const griev = this.occGrievance(s);
-    // The insurgency recruits from the aggrieved (faster with a hostile old country next door to arm them).
     const old = d.nations[s.iso];
-    const kin = old && old.relation < -30 && s.kind === 'territory' ? O.kin : 1;
-    const recruit = O.recruit * Math.max(0, griev - 45) / 55 * kin * (s.status === 'commonwealth' ? 0.5 : 1) * (s.policy === 'expel' ? 0.3 : 1);
+    const recruit = O.recruit * (all ? pull / all : 0) * (s.status === 'commonwealth' ? 0.5 : 1) * (s.policy === 'expel' ? 0.3 : 1);
     if (recruit > 0 && !s.lost) s.unrest = Math.min(1, s.unrest + recruit);
     // Running costs, and what the world thinks.
     if (P.cost) e.debt += (s.gdp || 0) * P.cost / 12;

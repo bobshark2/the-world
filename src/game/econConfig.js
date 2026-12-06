@@ -505,7 +505,6 @@ export const POP = {
     griev: { base: 55, hostility: 20, perPush: 10, distance: 15, freed: 15, speed: 0.03, heal: 2.5 }, // heal: grievance lost a year under equal rights or autonomy (up to 15)
     integ: 10,
     recruit: 0.012, // monthly insurgency gained at full grievance (from 45 up)
-    kin: 1.3, // recruiting is faster when their old country is hostile and next door
     flee: { base: 0.015, unrest: 0.06 }, // yearly share fleeing: base + unrest × this, × the policy's flee
     ret: 0.12, // yearly share of those who fled coming back once it's calm under equal rights or autonomy
     policyCapital: 8, harshCapital: 20,
@@ -513,6 +512,19 @@ export const POP = {
     integrateAfter: 60, integrateUnrest: 0.15, integrateCapital: 20, consentCapital: 10,
     homeland: { griev: 65, months: 12, every: 36, region: 0.75 }, // your own minorities: demand a vote when this aggrieved this long
     push: { capital: 10, need: 80, maxF: 0.45, step: 0.1 },
+    // Pacification profiles: some peoples are far harder to rule than others.
+    prof: {
+      resist0: 0.45, // resistance tradition where there's no record (0–1)
+      resistStart: 15, // starting grievance per point of resistance above resist0 (× 1)
+      resistRecruit: 0.9, // recruiting × (0.6 + this × resistance)
+      rural: 0.5, // recruiting × (0.75 + this × how rural): the countryside hides fighters
+      urbanInteg: 0.5, // integration × (0.75 + this × how urban)
+      kinArm: 1.3, // recruiting × this when a hostile kin state next door arms them
+      memHeal: 0.7, // healing × (1 − this × memory)
+      memFloor: 35, // grievance never falls below memory × this
+      memCiv: 0.01, // memory per 1,000 civilians killed
+      memIron: 0.004, memSettle: 0.004, memExpel: 0.015, // memory a month under the iron fist, settlement, expulsion
+    },
   },
   drain: {
     base: 0.004, // yearly emigration of the skilled from the poorest countries (less as they get richer)

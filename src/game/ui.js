@@ -2645,9 +2645,11 @@ function occPeopleHtml(g, x) {
     return `<button class="${cur ? 'primary' : q.vote ? 'danger' : 'secondary'}" data-occ-pol="${x.key}" data-k="${k}" ${cur || !c.ok ? 'disabled' : ''} title="${esc(cur ? q.blurb : c.ok ? `${q.blurb} (⚡${c.cost}${votes})` : c.why)}">${esc(q.label)}${cur || !c.cost ? '' : ` ⚡${c.cost}`}</button>`;
   };
   const vote = 1 - g.landVote(s);
+  const prof = g.occProfileSummary(s);
   return `<div class="occ-people">
+    ${prof ? `<div class="small">How hard to rule: <b class="${prof.hard >= 1.15 ? 'bad' : prof.hard < 0.85 ? 'good' : 'warn'}">${esc(prof.label)}</b>${prof.why.length ? ` <span class="muted">· ${esc(prof.why.join(', '))}</span>` : ''}</div>` : ''}
     <div class="small"><b>The people there</b> <span class="muted">${num(people)}${s.fled > 1000 ? ` · ${num(s.fled)} fled` : ''}${s.settlers > 1000 ? ` · ${num(s.settlers)} of your settlers` : ''}</span></div>
-    ${gs.map((y) => `<div class="row small"><span>${esc(y.name)} <span class="muted">${num(y.share * e.population)}</span></span><span>Grievance <span class="${y.griev >= 60 ? 'bad' : y.griev >= 40 ? 'warn' : 'good'}">${Math.round(y.griev)}</span> · Belonging ${Math.round(y.integ)}</span></div>`).join('')}
+    ${gs.map((y) => `<div class="row small"><span>${esc(y.name)} <span class="muted">${num(y.share * e.population)}</span></span><span>Grievance <span class="${y.griev >= 60 ? 'bad' : y.griev >= 40 ? 'warn' : 'good'}">${Math.round(y.griev)}</span> · Belonging ${Math.round(y.integ)}${y.prof?.mem >= 0.5 ? ' · <span class="bad" title="They remember: grievance heals slowly and never falls below a floor.">long memory</span>' : ''}</span></div>`).join('')}
     ${gs.length ? `<div class="muted small">${griev > 45 ? `Grievance feeds the insurgency: it recruits ${griev > 70 ? 'freely' : 'steadily'}.` : 'Grievance is low enough that the insurgency struggles to recruit.'} If they voted today, about ${Math.round(vote * 100)}% would choose to stay with you.</div>` : '<div class="muted small">Almost no one is left.</div>'}
     <div class="small">How you rule them: <b>${esc(P.label)}</b></div>
     <div class="btns">${Object.entries(OCC_POLICIES).map(polBtn).join('')}</div>
