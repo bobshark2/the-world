@@ -8,7 +8,7 @@
 //   ordinary parties, and you face the voters.
 // - The world: other countries' dictatorships have coups and uprisings, and some become democracies;
 //   some poorer democracies slide into dictatorship.
-import { rand } from './rng.js';
+import { rand, useStream, makeStream } from './rng.js';
 import { REGIME } from './econConfig.js';
 import { PARTIES, PARTY, setPartySystem, partySystem, partyIdeals } from './policies.js';
 import { createLegislator, allocateSeats, startingPopularity, electionResult } from './legislature.js';
@@ -310,8 +310,13 @@ export const RegimeEndMethods = {
     const seed = this.rng?.seed ?? 1;
     const me = this.country.stats.iso3;
     const iAmFree = !this.regime;
-    const d = this.diplomacy;
-    for (const n of Object.values(d.nations)) {
+    const d0 = this.diplomacy;
+    // New rulers' names come from their own throwaway stream, so world events never shift the game's dice.
+    const d = { nudge: (iso, v) => d0.nudge(iso, v), newLeader: (iso) => {
+      const old = useStream(makeStream(Math.floor(worldRoll(seed, this.month, iso, 9) * 0xffffffff)));
+      try { return d0.newLeader(iso); } finally { useStream(old); }
+    } };
+    for (const n of Object.values(d0.nations)) {
       if (n.territory || n.puppet || n.iso === me) continue;
       const r = worldRoll(seed, this.month, n.iso, 1);
       const big = n.gdp > W.bigGdp;
