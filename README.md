@@ -6,7 +6,7 @@ An interactive 3D globe showing every country in the world.
 
 You lead a country, but a 100-seat legislature keeps your power in check.
 
-1. **Choose your country:** click any country on the globe to see its stats, then press **Play**.
+1. **Choose your country:** pick a starting year (**2026** or **1990**, see below), click any country on the globe to see its stats, then press **Play**.
 2. **Set up:** pick the party you lead (Workers' Party, Liberty Union, Green Alliance, National Party
    or Centre Coalition) and the rules:
    - **Game mode:** *Endless* (govern until the legislature removes you) or *Term* (face the voters every
@@ -576,6 +576,44 @@ bosses caught stealing.
 Nobody can poll a frightened people, so you see only an estimate of the public mood. It is a range, and it is
 flattering where fear is high. Regime data is in `src/game/regimes.js` and tunables are in the `REGIME` block of
 `src/game/econConfig.js`.
+
+## Starting in 1990
+
+Choose **1990** on the start screen to begin in January 1990, as the Cold War ends.
+
+- **The map of 1990.** The Soviet Union, Yugoslavia and Czechoslovakia are one country each, drawn without
+  their inner borders, and you play them as a whole. So are Ethiopia (with Eritrea), Sudan (with South Sudan)
+  and Indonesia (with East Timor). Germany and Yemen are divided: East Germany and South Yemen are countries of
+  their own, cut from today's borders along hand-drawn lines. Names are those of the time (West Germany, Zaire,
+  Swaziland...).
+- **The world of 1990.** Figures are real where they exist (population, GDP and inflation for 1990 from
+  World Bank data, hand estimates for the communist economies), and the tables of the time replace today's:
+  the European Community (12 members), NATO (16), the Warsaw Pact and Comecon, EFTA, the OAU and others; the
+  sanctions of the day (on apartheid South Africa, on Cuba, Vietnam, Libya...); old rivalries and
+  friendships; one-party states from East Berlin to Hanoi; January 1990's parliaments in the United States,
+  Britain, West Germany, France, Japan and Canada; the armies and nuclear powers of the time; and currencies
+  before the euro (the Deutsche Mark anchors Europe). Interest rates start high (about 8%) and come down.
+- **Money is in 2026 dollars.** Figures from 1990 are converted at US inflation since then (×2.46), so every
+  amount in the game can be compared with today's.
+- **History is likely, not certain.** About two dozen turning points come with a window around their real
+  date and a chance of happening: Yemen and Germany uniting; Iraq taking Kuwait, and a coalition throwing it out;
+  the end of Comecon and the Warsaw Pact; Baltic independence and the end of the Soviet Union; the breakup of
+  Yugoslavia (and the wars that follow); the Velvet Divorce; Eritrea, East Timor, South Sudan, Montenegro and
+  Kosovo; the end of apartheid; the European Union, its enlargements and the euro; NAFTA and Mercosur; NATO
+  taking in Central Europe; and the renaming of Zaire and others. Most happen around their real dates, but they
+  can come early or late, and some may never happen at all. The World tab shows what has happened and what may
+  come next.
+- **When it's your country, you decide.** Lead West Germany and you choose how (or whether) to take in the
+  East; lead East Germany and you can sign yourself out of existence, or refuse. Lead the Soviet Union and you can
+  let the republics go or hold the union together, at a growing cost; pressure you hold off comes back, and in
+  the end you may need the army, which may not obey. Leaving republics take their share of the people and the
+  economy, and the nationalities who live there. Iraq can invade Kuwait or negotiate; the United States can lead
+  the coalition or rely on sanctions; South Africa can free its prisoners and negotiate, or hold the line;
+  countries invited into new blocs can join or stay out.
+
+`node scripts/build-1990.mjs <dir>` builds `src/data/stats1990.json` from the population, GDP and consumer-price
+CSV files of the [datasets](https://github.com/datasets) project (World Bank figures), with the hand tables in
+the script for what they lack.
 
 ## Data
 
