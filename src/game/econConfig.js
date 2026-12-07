@@ -240,7 +240,7 @@ export const EFFECTS = {
   growth: { capitalGains: -0.00015, wealthTax: -0.001, competition: 0.0005, stateOwnership: -0.0015, rd: 0.002, edu: 0.0006, green: 0.0003, fuelSubsidies: -0.0004, skilledVisas: 0.0005, foreignInvestment: -0.0008, nuclearGreen: 0.0004, crime: -0.00003, crackdown: -0.0005 },
   unemployment: { unemploymentBenefits: 0.2, unionRights: 0.25, stateOwnership: -0.15, hoursCut: -0.04 },
   inflation: { competition: -0.15 },
-  pop: { childBenefit: 0.0004, skilledVisas: 0.0003, refugees: 0.0002 },
+  pop: { skilledVisas: 0.0003, refugees: 0.0002 }, // child benefit works through births (FAMILY)
   terms: {
     // Civil liberties: the young, minorities and poorer neighbourhoods bear the brunt of hard policing.
     low: { childBenefit: 1.2, unemploymentBenefits: 2.5, unionRights: 1, publicHousing: 0.8, tuition: 0.5, fuelSubsidies: 1.3, stateOwnership: 0.8, mandatoryMinimums: -1, profiling: -1.8, policeArms: -1.2, surveillance: -0.6, hoursCut: 0.2, wealthTax: 0.5, competition: 0.4 },
@@ -268,6 +268,65 @@ export const CRIME = {
   drug: [0.02, 0, -0.02, -0.04], // harsh laws feed gangs; legal drugs starve them
   welfare: -0.015,
   speed: 0.04, noise: 0.6, range: [30, 300],
+};
+
+/**
+ * Prisons and due process (justice.js). Prisoners are a stock: arrests flow in, releases flow out, and the
+ * start of a game is the steady state. Rates per level of each policy (stored level index).
+ */
+export const JUSTICE = {
+  stay: 24, // months an average prisoner is held, at the start
+  // Arrests, as a multiple of the start, by due process (full → suspended), anti-gang law and fast-track courts.
+  arrests: { dueProcess: [1, 1.3, 1.7, 2.2], gangLaw: [1, 1.3], courtFastLane: [1, 1.12, 1.25], police: 0.08, crimeElasticity: 0.7 },
+  // Release rate, as a multiple: without bail or trials people stay inside; packed prisons release early.
+  release: { dueProcess: [1, 0.85, 0.7, 0.55], courtFastLane: [1, 1.05, 1.1], crowdedEarly: 0.35, crowdedAt: 1.6, suspendedAt: 3 },
+  // Share of new prisoners who did nothing (mistaken identity, a tattoo, a denunciation).
+  innocent: { dueProcess: [0.02, 0.05, 0.1, 0.15], gangLaw: 0.03, courtFastLane: -0.01 },
+  innocentRelease: [3, 2, 1.4, 1], // innocents get out faster where courts still work
+  capacity: [0.85, 1, 1.45, 2.6], // prison places by level (underfunded → mega-prisons), times the start
+  buildMonths: 14, // building new prisons (CECOT took seven months; most take years)
+  // Locking up those who commit crime: log-points of crime per log-point more guilty prisoners, times
+  // how much of the country's crime is organised gangs (gangs in GANGS of justice.js).
+  incapacitation: 0.35,
+  gangLawBoost: 0.4, // the anti-gang law targets exactly the people doing the crime
+  crowdedCrime: 0.25, // log-points per unit of occupancy above crowdedFrom: prisons as gang schools
+  crowdedFrom: 1.3,
+  // Yearly cost per extra prisoner and per extra place, as a multiple of GDP per person.
+  costPerPrisoner: 0.55, costPerPlace: 0.3,
+  fastLaneCost: [0, 0.03, 0.08], // % of GDP: more judges and courtrooms
+  labour: 0.8, // share of extra prisoners who would otherwise work
+  growthDue: -0.0006, // growth a year per level of due process removed (investors want courts)
+  // Approval: civil liberties (low earners' neighbourhoods are where the sweeps happen).
+  terms: { low: { dueProcess: -0.7, gangLaw: -0.5 }, middle: { dueProcess: -0.25 } },
+  innocentMood: 2.5, // low earners' approval lost per 0.1% of the population held innocent
+  foreign: 5, // democracies' regard, per level of due process removed (once)
+};
+
+/**
+ * Births (births.js). The fertility rate (children per woman) drifts down over the years, faster in poorer
+ * countries; family policies and the economy push it up or down. Policy effects in log-points per level.
+ */
+export const FAMILY = {
+  trend: { rich: 0.006, mid: 0.012, poor: 0.016 }, // share a year the fertility rate drifts down
+  floor: 0.6,
+  policy: { childBenefit: 0.015, parentalLeave: 0.012, childcare: 0.02, familyTax: 0.015, ivf: 0.012, familyHousing: 0.015, babyBonus: 0.008 },
+  policyCap: 0.25, // all of them together can't raise fertility by much more than this (log-points)
+  unemployment: -0.012, // per point above the start
+  housing: -0.25, // per log-point that home prices rose against incomes
+  speed: 1 / 18, // monthly pull toward the target
+  tempo: { up: 0.03, down: -0.02, fade: 1 / 18 }, // a baby bonus brings births forward, per level
+  birthsPerChild: 0.0065, // births per person a year, per child per woman (a typical age structure)
+  adultAge: 20, // when the babies join the workforce
+  babyBonus: [0, 0.05, 0.25, 0.8], // per birth, as a multiple of GDP per person
+  cost: { parentalLeave: [0, 0.1, 0.25, 0.45, 0.8], childcare: [0, 0.3, 0.6, 1.0], familyTax: [0, 0.2, 0.5, 0.9], ivf: [0, 0.03, 0.08], familyHousing: [0, 0.1, 0.3] },
+  labour: { childcare: 0.004, parentalLeave: -0.002 }, // workforce share per level (parents at work, or at home)
+  terms: {
+    low: { childcare: 0.6, parentalLeave: 0.4, babyBonus: 0.3 },
+    middle: { childcare: 0.8, parentalLeave: 0.6, familyTax: 0.6, familyHousing: 0.5, ivf: 0.3, babyBonus: 0.2 },
+    upper: { familyTax: 0.5, parentalLeave: 0.2 },
+    rich: { familyTax: 0.2 },
+  },
+  crisis: 1.3, // "lowest-low" fertility: a birth crisis
 };
 
 /** Sector effects of policy (sectors.js), % a year per level vs 2026. */

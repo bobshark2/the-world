@@ -7,13 +7,17 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const at = (table, i) => table[clamp(Math.round(i ?? 0), 0, table.length - 1)];
 
 // Yearly cost as a share of GDP (%) by level, and the other coefficients: see econConfig.js.
-import { COST_PCT, PROGRAMS, EFFECTS, NEW_TAXES, CRIME, AGEING, POP } from './econConfig.js';
+import { COST_PCT, PROGRAMS, EFFECTS, NEW_TAXES, CRIME, AGEING, POP, JUSTICE, FAMILY } from './econConfig.js';
+import { justiceCrime, prisonCost, innocentMood } from './justice.js';
+import { birthsPerYear } from './births.js';
 import { pensionPressure } from './demography.js';
 export const PROGRAM_LABELS = {
   childBenefit: 'Child benefit', unemploymentBenefits: 'Unemployment benefits', basicIncome: 'Basic income',
   publicHousing: 'Public housing', research: 'Public research', renewables: 'Renewable energy subsidies',
   fuelSubsidies: 'Fuel subsidies', refugees: 'Refugees', migrantBenefits: 'Migrant benefits', integration: 'Integration programs', borderEnforcement: 'Border force', workplaceChecks: 'Workplace checks', deportations: 'Deportations', tuition: 'Universities', policeSize: 'Police',
   surveillance: 'Surveillance cameras', ageing: 'Pensions and care for an older population', taxEnforcement: 'Tax inspectors', mandatoryMinimums: 'Prisons (mandatory sentences)', drugPolicy: 'Prisons (drug offences)', nuclear: 'New nuclear plants',
+  courtFastLane: 'Fast-track courts', prisons: 'Prisons', parentalLeave: 'Parental leave', childcare: 'Childcare', familyTax: 'Tax breaks for parents',
+  babyBonus: 'Baby bonus', ivf: 'Fertility treatment', familyHousing: 'Homes for young families',
 };
 export const REVENUE_LABELS = { capitalGains: 'Capital gains tax', wealthTax: 'Wealth tax', inheritanceTax: 'Inheritance tax', drugTax: 'Tax on legal drugs' };
 const REPLACEMENT = PROGRAMS.replacement; // share of a lost wage that unemployment benefits pay
@@ -40,6 +44,10 @@ function costs(e, p, oilFactor = 1) {
   out.borderEnforcement = (e.gdp * at(C.border, p.borderEnforcement)) / 100;
   out.workplaceChecks = (e.gdp * at(C.checks, p.workplaceChecks)) / 100;
   out.deportations = (e.gdp * at(C.deport, p.deportations) * ((e.peopleFx?.undocShare ?? 0.02) / 0.1)) / 100;
+  // Courts and families.
+  out.courtFastLane = (e.gdp * at(JUSTICE.fastLaneCost, p.courtFastLane)) / 100;
+  for (const [k, t] of Object.entries(FAMILY.cost)) out[k] = (e.gdp * at(t, p[k])) / 100;
+  out.babyBonus = birthsPerYear(e) * at(FAMILY.babyBonus, p.babyBonus) * (e.gdp / Math.max(1, e.population));
   return out;
 }
 /** Each programme's yearly cost compared with the 2026 laws (negative: savings). */
@@ -53,6 +61,9 @@ export function programCosts(e) {
     const ageing = (e.gdp * AGEING.pensionPerPoint * pensionPressure(e)) / 100;
     if (Math.abs(ageing) > 1) out.ageing = ageing;
   }
+  // Prisoners and prison places beyond the start's (guards, food, building).
+  const prisons = prisonCost(e);
+  if (Math.abs(prisons) > 1) out.prisons = (out.prisons || 0) + prisons;
   return out;
 }
 export function programTotal(e) { return Object.values(programCosts(e)).reduce((a, b) => a + b, 0); }
@@ -114,13 +125,20 @@ export function policyEffects(e, POLICY) {
   const ex = { rd: s.rd, edu: s.edu, green: s.green, hoursCut, crime: e.crime - 100, crackdown,
     nuclearGreen: p.nuclear === 2 && st.nuclear !== 2 ? s.green : 0 };
   const T = EFFECTS.terms;
+  const FT = FAMILY.terms;
+  const JT = JUSTICE.terms;
   const out = {
-    growth: lin(EFFECTS.growth, ex),
+    growth: lin(EFFECTS.growth, ex) + JUSTICE.growthDue * d('dueProcess'),
     unemployment: lin(EFFECTS.unemployment, ex),
     inflation: lin(EFFECTS.inflation, ex) + ubiPrices(e),
     pop: lin(EFFECTS.pop, ex),
-    labour: 1 - PROGRAMS.ubiLabour * clamp(ubi / meanPay(e), 0, 1),
-    terms: { low: lin(T.low, ex), middle: lin(T.middle, ex), upper: lin(T.upper, ex), rich: lin(T.rich, ex) },
+    labour: (1 - PROGRAMS.ubiLabour * clamp(ubi / meanPay(e), 0, 1)) * (1 + lin(FAMILY.labour)),
+    terms: {
+      low: lin(T.low, ex) + lin(FT.low) + lin(JT.low) + innocentMood(e),
+      middle: lin(T.middle, ex) + lin(FT.middle) + lin(JT.middle),
+      upper: lin(T.upper, ex) + lin(FT.upper),
+      rich: lin(T.rich, ex) + lin(FT.rich),
+    },
     common: EFFECTS.common.surveillance * d('surveillance') + EFFECTS.common.pressFreedom * d('pressFreedom')
       - clamp(EFFECTS.common.crime * (e.crime - 100), ...EFFECTS.common.crimeClamp),
   };
@@ -153,6 +171,8 @@ export function crimeDrivers(e) {
     welfare: CRIME.welfare * d('unemploymentBenefits'),
     // Newcomers who haven't integrated, and are poor and out of work; and angry minorities (peoples.js).
     integration: e.peopleFx?.crime || 0,
+    // Prisons: the guilty off the streets; packed prisons as schools for gangs (justice.js).
+    prisons: justiceCrime(e),
   };
 }
 /** Monthly: crime moves slowly toward what its drivers say. 100 = the 2026 level. */

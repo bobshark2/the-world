@@ -3,6 +3,8 @@ import { dateOf, START_YEAR, setEra, ERA } from './era.js';
 import { startState, applyWorld } from './world1990.js';
 import './data1990.js'; // the 1990 tables (swapped in by setEra)
 import { HistoryMethods } from './history1990.js';
+import { JusticeMethods } from './justice.js';
+import { BirthMethods } from './births.js';
 import { rand, makeStream, useStream } from './rng.js';
 import { CRISIS, BALANCE, COMPLIANCE } from './econConfig.js';
 import { GROUP_KEYS } from './society.js';
@@ -1834,6 +1836,8 @@ export class Game {
     this.stepWorldRegimes();
     if (this.w90) { this.stepHistory(); if (this.over) return; }
     this.stepPeoples();
+    this.stepJusticeEvents(); // courts, prison riots, the world's view of a crackdown
+    this.stepBirthEvents(); // record lows, a birth crisis
     this.stepKin();
     this.stepCurrency();
     this.stepCycle();
@@ -1911,6 +1915,8 @@ export class Game {
   }
 }
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(HistoryMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(JusticeMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(BirthMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(WarMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(StaffMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(IntelMethods));

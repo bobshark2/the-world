@@ -19,6 +19,9 @@ import { bumpLegislatorIds } from './legislature.js';
 import { bumpAideIds } from './staff.js';
 import { bumpSpyIds } from './intel.js';
 import { peopleLaws } from './peoplesData.js';
+import { justiceLaws } from './justice.js';
+import { regimeOf } from './regimes.js';
+import { familyLaws } from './births.js';
 
 export const SAVE_VERSION = 5;
 const CLASSES = { Game, Economy, Bank, World, Currency, Diplomacy, Military, War, Sectors, Society };
@@ -151,7 +154,8 @@ export function fillDefaults(game) {
   const missing = POLICIES.filter((p) => e.policy[p.key] === undefined || e.start.policy[p.key] === undefined);
   if (missing.length) {
     const perHead = e.start.gdp / Math.max(1, e.start.population);
-    const laws = { ...startingLaws(perHead), ...peopleLaws(game.country.stats.iso3, perHead) };
+    const iso = game.country.stats.iso3;
+    const laws = { ...startingLaws(perHead), ...peopleLaws(iso, perHead), ...justiceLaws(iso, regimeOf(iso)?.type), ...familyLaws(iso), ...(regimeOf(iso)?.laws || {}) };
     for (const obj of new Set([e.policy, e.start.policy, e.start.rates, game.start].filter(Boolean))) {
       for (const p of missing) if (obj[p.key] === undefined) obj[p.key] = clampPolicy(p.key, laws[p.key] ?? 0);
     }

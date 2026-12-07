@@ -33,4 +33,5 @@ export function stepAgeing(e, immigrationChange) {
 
 /** Points of ageing since 2026 that the pension system feels (raising the retirement age offsets some). */
 export const pensionPressure = (e) => (e.old65 - e.old650)
+  - e.old65 * (e.family?.adultsGap || 0) / Math.max(1, e.population) // babies not born twenty years ago: fewer workers per pensioner
   - AGEING.retirement * (e.old65 / 20) * ((e.policy.retirementAge ?? 65) - (e.start.policy.retirementAge ?? 65)); // a later retirement saves more where there are more pensioners

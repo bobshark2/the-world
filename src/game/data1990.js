@@ -12,6 +12,8 @@ import { REAL_SYSTEMS } from './realParties.js';
 import { NUCLEAR, REAL_BASES, CONSCRIPTION } from './military.js';
 import { EURO_AREA, ADOPTED, PEGS, EXTRA, ANCHORS } from './currency.js';
 import { PEOPLES } from './peoplesData.js';
+import { PRISON_RATE, JUSTICE_LAWS } from './justice.js';
+import { TFR, FAMILY_LAWS } from './births.js';
 import MILITARY from '../data/military.json' with { type: 'json' };
 import CURRENCY_DATA from '../data/currency.json' with { type: 'json' };
 import SECTOR_DATA from '../data/sectors.json' with { type: 'json' };
@@ -376,3 +378,17 @@ swapEntries(PEOPLES, {
   ] },
   YMD: { m: { n: 'South Yemenis', c: 'arab', r: 'muslim' }, g: [] },
 });
+
+// Prisons and births in 1990: no state of exception in El Salvador (its civil war ended in 1992), Soviet camps
+// still full, and many more babies almost everywhere. Family laws: Korea and Singapore were still trying to
+// have fewer children; Hungary, Russia and Poland had not yet started paying for more.
+swapEntries(PRISON_RATE, { SLV: 120, USA: 460, RUS: 600, CHN: 110, BRA: 100, TUR: 80, PHL: 40, ZAF: 300, KAZ: 600, BLR: 400, UKR: 400, GBR: 90, MEX: 100, COL: 90, ECU: 80, HND: 120 });
+swapEntries(JUSTICE_LAWS, { SLV: { dueProcess: 1 }, HND: undefined, ECU: undefined, PHL: undefined, RUS: { dueProcess: 2 }, TUR: { dueProcess: 2 }, ZAF: { dueProcess: 2 } });
+swapEntries(TFR, {
+  KOR: 1.6, TWN: 1.8, HKG: 1.27, SGP: 1.83, CHN: 2.3, JPN: 1.54, ITA: 1.33, ESP: 1.36, POL: 2.0, UKR: 1.85,
+  FIN: 1.78, CAN: 1.83, GRC: 1.4, DEU: 1.45, GBR: 1.83, FRA: 1.78, USA: 2.08, RUS: 1.9, THA: 2.1, CHL: 2.6,
+  BRA: 2.8, MEX: 3.4, TUR: 3.0, ISR: 2.8, IND: 4.0, PAK: 6.0, NGA: 6.4, NER: 7.7, COD: 6.7, ETH: 7.2, EGY: 4.4,
+  SLV: 4.0, ARG: 3.0, COL: 3.1, PER: 3.8, IRN: 4.8, SAU: 5.9, VNM: 3.6, IDN: 3.1, PHL: 4.3, BGD: 4.5, SWE: 2.13,
+  NOR: 1.93, KAZ: 2.7, UZB: 4.1, MYS: 3.5, DZA: 4.7, MAR: 4.0, IRQ: 5.9, AFG: 7.5, ZAF: 3.7, KEN: 6.0, CUB: 1.8,
+});
+swapEntries(FAMILY_LAWS, { KOR: { childcare: 1 }, SGP: { familyHousing: 1 }, HUN: { familyTax: 1 }, RUS: undefined, POL: undefined, CHN: undefined, JPN: undefined });

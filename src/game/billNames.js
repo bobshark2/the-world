@@ -55,6 +55,16 @@ const NAMES = {
   drugPolicy: { up: ['Drug Policy Reform', 'Cannabis Regulation'], down: ['Drug-Free Communities', 'War on Drugs'] },
   tuition: { up: ['Free Education', 'Opportunity for All'], down: ['University Funding', 'Higher Education Reform'] },
   pressFreedom: { up: ['Responsible Media', 'Disinformation'], down: ['Free Press', 'Press Freedom'] },
+  dueProcess: { up: ['State of Exception', 'Territorial Control', 'Public Safety Emergency'], down: ['Due Process Restoration', 'Habeas Corpus'] },
+  courtFastLane: { up: ['Swift Justice', 'Court Backlog'], down: ['Court Reform'] },
+  prisons: { up: ['Maximum Security', 'Prison Construction'], down: ['Prison Reform', 'Rehabilitation'] },
+  gangLaw: { up: ['Anti-Gang', 'Organised Crime Control'], down: ['Association Rights'] },
+  parentalLeave: { up: ['Paid Family Leave', 'Parents at Home'], down: ['Workplace Flexibility'] },
+  childcare: { up: ['Universal Childcare', 'Early Years'], down: ['Childcare Funding Reform'] },
+  familyTax: { up: ['Family Tax Relief', 'Mothers and Families'], down: ['Family Tax Reform'] },
+  babyBonus: { up: ['Baby Bonus', 'New Life'], down: ['Birth Grant Reform'] },
+  ivf: { up: ['Fertility Care', 'Hope for Families'], down: ['Fertility Funding Reform'] },
+  familyHousing: { up: ['Homes for Families', 'Young Families Housing'], down: ['Housing Allocation Reform'] },
 };
 /** How each submenu is named when a bill covers several of its policies, or joins another area. */
 const AREA = {
@@ -66,6 +76,7 @@ const AREA = {
   trade: { noun: 'Borders', up: ['Open Borders', 'Open Society'], down: ['Sovereignty', 'Secure Borders'], mixed: ['Trade and Borders'] },
   people: { noun: 'Immigration', up: ['Open Society', 'New Citizens'], down: ['Secure Borders', 'Integration and Belonging'], mixed: ['Immigration and Integration'] },
   crime: { noun: 'Justice', up: ['Tough on Crime', 'Law and Order'], down: ['Justice Reform', 'Civil Liberties'], mixed: ['Crime and Policing'] },
+  family: { noun: 'Families', up: ['Families First', 'Demographic Renewal'], down: ['Family Policy Reform'], mixed: ['Families and Children'] },
   society: { noun: 'Education', up: ['Education and Media'], down: ['Education and Media'], mixed: ['Education and Media'] },
 };
 const OMNIBUS = ['Economic Renewal', 'Omnibus Reform', 'National Recovery', 'Budget and Reform', 'Fresh Start'];

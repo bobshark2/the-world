@@ -32,6 +32,8 @@ import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
 import { serialize, deserialize, hasOpenDecision } from './save.js';
 import { programCosts, PROGRAM_LABELS, REVENUE_LABELS, ADULT_SHARE } from './programs.js';
+import { prisonersOf, occupancy } from './justice.js';
+import { birthsPerYear, fertilityDrivers } from './births.js';
 import { forecastBill } from './forecast.js';
 import { COMMODITY_KEYS, COMMODITY_LABELS, change12 } from './commodities.js';
 import { BALANCE, TRADE, CRISIS, REGIME, POP, DEFENCE } from './econConfig.js';
@@ -620,6 +622,8 @@ function renderCountry() {
     ${e.old65 !== undefined ? row('Aged 65 and over', pct(e.old65, 1), delta(e.old65, e.old650, { unit: 'pp', goodWhenUp: false })) : ''}
     ${e.compliance !== undefined ? row('Taxes owed that get paid', pct(e.compliance * 100, 0), delta(e.compliance * 100, 85, { unit: 'pp' })) : ''}
     <div class="muted small">An older population needs more health care and pensions and leaves fewer people working; a later retirement age and immigration slow it. Tax inspectors and a well-funded tax office raise what gets paid; scandals and bribes wear it down.</div>
+    ${familyRows(e)}
+    ${prisonRows(e)}
     <div class="section">Income groups</div>
     ${groupTable(e)}
     <div class="muted small">Yearly income per worker. Take-home is after taxes, plus benefits and pensions. Each group votes, and their approval decides elections.</div>
@@ -643,6 +647,38 @@ function renderCountry() {
     <div class="muted small">Markers show laws passed (gold) and major events (red, or green for good news). Hover or tap one to see what changed; click to highlight that month on every chart.</div>
     <div class="section">News</div>
     <div class="news">${game.news.slice(0, 12).map((n) => `<div class="news-item ${n.tone}"><span>${fmtMonth(dateOf(n.month))}</span> ${esc(n.text)}</div>`).join('')}</div>`;
+}
+
+/** Births: the fertility rate, why it is moving, and the workers it will (or won't) give in twenty years. */
+function familyRows(e) {
+  const f = e.family;
+  if (!f) return '';
+  const dr = fertilityDrivers(e);
+  const why = [['Family policy', dr.policy], ['Jobs', dr.jobs], ['Home prices', dr.housing], ['Births brought forward', dr.tempo]]
+    .filter(([, v]) => Math.abs(v) >= 0.005).map(([k, v]) => `${k} <span class="${v > 0 ? 'good' : 'bad'}">${v > 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(0)}%</span>`).join(' · ');
+  const kids = f.kids + (f.adultsGap || 0);
+  return `<div class="section">Births</div>
+    ${row('Children per woman', `<span class="${f.tfr < 1.3 ? 'bad' : ''}">${f.tfr.toFixed(2)}</span>`, delta(f.tfr, f.tfr0, { goodWhenUp: true }))}
+    ${row('Babies born a year', compact(birthsPerYear(e)))}
+    ${Math.abs(kids) >= 1000 ? row(kids > 0 ? 'Extra children since you took office' : 'Children not born since you took office', compact(Math.abs(kids))) : ''}
+    ${why ? `<div class="muted small">Pushing births: ${why}</div>` : ''}
+    <div class="muted small">2.1 keeps a population steady. Births drift down year after year as countries get richer; childcare, parental leave, tax breaks, homes for young families, fertility treatment and baby bonuses (Policy tab, Family &amp; births) push them up, a bit. Babies join the workforce twenty years later.</div>`;
+}
+
+/** Prisons: how many are held, how packed, and how many did nothing. */
+function prisonRows(e) {
+  const j = e.justice;
+  if (!j) return '';
+  const held = prisonersOf(j);
+  const per = (held / e.population) * 1e5;
+  const per0 = ((j.guilty0 + j.innocent0) / e.start.population) * 1e5;
+  const occ = occupancy(j);
+  return `<div class="section">Prisons</div>
+    ${row('Prisoners', `${compact(held)} <span class="muted small">(${Math.round(per)} per 100,000)</span>`, delta(per, per0, { goodWhenUp: false }))}
+    ${row('Prison places filled', `<span class="${occ > 1.3 ? 'bad' : ''}">${Math.round(occ * 100)}%</span>`)}
+    ${row('Held who did nothing (est.)', `<span class="${j.innocent > j.innocent0 * 1.5 ? 'bad' : ''}">${compact(j.innocent)}</span>`)}
+    ${row('Arrests a year', compact(j.arrests))}
+    <div class="muted small">Less due process, fast-track courts and an anti-gang law lock up more people for longer. Where gangs run neighbourhoods crime can collapse, but innocent people are swept up and packed prisons breed new gangs. Mega-prisons take over a year to build.</div>`;
 }
 
 function sectorTable(e) {

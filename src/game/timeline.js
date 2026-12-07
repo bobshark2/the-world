@@ -54,6 +54,11 @@ export const EVENT_INFO = {
   foreignCampaign: { imp: 2, kind: 'unrest', origin: 'self' },
   migrantsPushed: { imp: 2, kind: 'unrest', origin: 'event' },
   coupAttempt: { imp: 3, kind: 'war', origin: 'self' },
+  courtRuling: { imp: 2, kind: 'unrest', origin: 'self' },
+  prisonRiot: { imp: 2, kind: 'unrest', origin: 'self' },
+  rightsReport: { imp: 1, kind: 'unrest', origin: 'self' },
+  birthCrisis: { imp: 2, kind: 'unrest', origin: 'self' },
+  schoolClosures: { imp: 1, kind: 'unrest', origin: 'self' },
 };
 
 /** Ripple colours by kind. */

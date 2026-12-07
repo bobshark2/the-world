@@ -330,6 +330,67 @@ You can lead any of them: the governing party, or a small party as a challenge. 
 moved by how each income group feels about you. Every country's seats are allocated proportionally, so it is a
 simplification of real electoral systems. Party data is in `src/game/realParties.js`.
 
+## Crime, courts and prisons
+
+The **Crime & justice** section of the Policy tab has the usual levers (police, sentences, drug laws, judges), and four more that let you try a crackdown like El Salvador's after 2022:
+
+- **Due process**: full rights; limited (long detention before trial); minimal (mass hearings, no bail); or suspended (a state of exception).
+- **Fast-track courts**: special courts for gang cases, or fast lanes for all serious crime. These convict more of the guilty quickly and keep the right to a fair trial. They cost money.
+- **Prisons**: underfunded, standard, expanded or mega-prisons. New places take over a year to build and cost money to run.
+- **Anti-gang law**: being in a gang, shown by tattoos, messages or informants, is enough for a long sentence.
+
+Prisoners are counted on the Country tab. Arrests flow in and releases flow out, and the game starts at each country's real prison population.
+
+Taking away due process locks up many more people for longer. Where gangs run neighbourhoods (much of Central and South America, South Africa, Nigeria, the Philippines), locking up the people committing crimes makes crime fall a lot. Where crime isn't mostly organised, the effect is smaller.
+
+There are costs:
+
+- **Innocent people.** Some of those swept up did nothing. Low earners, whose neighbourhoods are where the sweeps happen, lose patience with you.
+- **Overcrowding.** Without enough places, packed prisons breed new gangs, riot, and release people early. A state of exception doesn't release anyone until the prisons physically can't hold more.
+- **Money and workers.** Every extra prisoner costs about half a year of average income, and is someone not working.
+- **Courts and the world.** In a democracy the supreme court may strike the crackdown down; you can obey, replace the judges, or ignore the ruling. Rights groups publish reports, and free countries cool on you a little for each level of due process you take away.
+- **Investors.** Investors want courts they can trust, so growth slows a little.
+
+El Salvador starts with its state of exception, mega-prisons and anti-gang law already in place. Honduras, Ecuador and the Philippines start with some of it.
+
+## Births and family policy
+
+Each country starts with its real fertility rate, from South Korea's 0.72 children per woman to Niger's 6.6. The rate drifts down year after year, faster in poorer countries.
+
+The **Family & births** section of the Policy tab can push it back up a little:
+
+- child benefit
+- paid parental leave
+- childcare
+- tax breaks for parents
+- a baby bonus
+- fertility treatment
+- homes for young families
+
+Childcare does the most, and also gets parents back to work. Long parental leave keeps some at home.
+
+A baby bonus brings births forward when it starts: people have the children they planned sooner. Births then settle only a little higher. Together, family policies can't raise births by more than about a quarter. Rising unemployment and home prices that outrun incomes push births down.
+
+Extra or missing babies change the population at once, but only join the workforce twenty years later. When they don't arrive, fewer workers pay for more pensioners.
+
+The Country tab shows:
+
+- children per woman, and what is pushing the rate up or down
+- babies born a year
+- how many children have been born, or not born, since you took office
+
+Below 1.3 children per woman, or after a large fall, a **birth crisis** makes the news. You can declare a national emergency, commission a study, bring in young workers from abroad, or call it a private matter. Later, half-empty schools have to be merged or kept open.
+
+Countries start with their own family laws:
+
+- Hungary: tax breaks for mothers and cheap loans for families.
+- South Korea and Singapore: baby bonuses.
+- The Nordic countries: long paid leave.
+- France: cheap childcare.
+- The United States: no paid leave.
+
+In a 1990 game, births and prisons start at 1990 levels, and these laws come later.
+
 ## Peoples: minorities, immigrants and integration
 
 Every country has a majority and the groups that matter politically, with real names and rounded census shares:

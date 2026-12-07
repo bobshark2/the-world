@@ -15,6 +15,8 @@ import { NEUTRAL_REAL_RATE, TARGET_INFLATION } from './game/bank.js';
 import { Society, GROUPS, GROUP_KEYS } from './game/society.js';
 import { regimeOf } from './game/regimes.js';
 import { peopleLaws } from './game/peoplesData.js';
+import { justiceLaws, initJustice, stepJustice, prisonLabour } from './game/justice.js';
+import { familyLaws, initFamily, stepBirths, extraKids } from './game/births.js';
 import { creditRisk, ratingFor, PREMIUM, debtRoom, debtCapacity, homeYield } from './game/credit.js';
 import { Sectors } from './game/sectors.js';
 import { Currency } from './game/currency.js';
@@ -88,7 +90,7 @@ export class Economy {
     const s = snapshot(stats);
     const laws = startingLaws(s.gdp / Math.max(1, s.population));
     // Dictatorships start with their own laws: state media, surveillance, a state-run economy, closed borders.
-    this.policy = { ...s.rates, ...laws, ...peopleLaws(stats.iso3, s.gdp / Math.max(1, s.population)), ...(regimeOf(stats.iso3)?.laws || {}) };
+    this.policy = { ...s.rates, ...laws, ...peopleLaws(stats.iso3, s.gdp / Math.max(1, s.population)), ...justiceLaws(stats.iso3, regimeOf(stats.iso3)?.type), ...familyLaws(stats.iso3), ...(regimeOf(stats.iso3)?.laws || {}) };
 
     this.inflation = clamp(stats.inflation, -2, MAX_START_INFLATION);
     this.expectedInflation = this.inflation;
@@ -148,6 +150,8 @@ export class Economy {
     this.policyStocks = { rd: 0, edu: 0, green: 0, invest: 0 }; // slow results of research, universities, renewables; investment
     this.old65 = old65Start(stats); // % of people aged 65 and over
     this.old650 = this.old65;
+    initJustice(this, stats.iso3); // prisons: the start is the steady state of its laws
+    initFamily(this, stats.iso3); // births
     this.compliance = COMP.start; // share of taxes owed that get paid
     this.world = null; // the rest of the world (rates, commodity prices), set by the game
     this.commodityFx = null; // this month's effects of world prices
@@ -205,6 +209,12 @@ export class Economy {
     this.defaultMood ??= 0;
     this.demandFx ??= 1;
     this.fiscalRef ??= null;
+    // Prisons and births (added later): as if the save had started with them.
+    if (!this.justice || !this.family) {
+      const then = { population: this.start.population, gdp: this.start.gdp, policy: this.start.policy };
+      if (!this.justice) { initJustice(then, this.currency.iso); this.justice = then.justice; }
+      if (!this.family) { initFamily(then, this.currency.iso); this.family = then.family; this.family.months = this.month ?? 0; }
+    }
   }
 
   get rates() { return this.policy; }
@@ -477,14 +487,16 @@ export class Economy {
     this.productivity *= 1 + (growth + noise() * K.growthNoise) / 12;
 
     // ---- People ----
+    const births = stepBirths(this); // fertility above or below the start's
     const popGrowth = clamp(
-      BASE_POP_GROWTH + K.immigrationPop * (p.immigration - st.immigration) + fx2.pop + (this.diplomacy?.migration ?? 0) - sum((t) => t.mood) * K.taxMoodPop - (this.unemployment - this.start.unemployment) * K.unemploymentPop,
+      BASE_POP_GROWTH + births + K.immigrationPop * (p.immigration - st.immigration) + fx2.pop + (this.diplomacy?.migration ?? 0) - sum((t) => t.mood) * K.taxMoodPop - (this.unemployment - this.start.unemployment) * K.unemploymentPop,
       -0.05, 0.05,
     );
     this.population *= 1 + popGrowth / 12;
     stepAgeing(this, p.immigration - st.immigration);
     const ageing = 1 - AGEING.labour * (this.old65 - this.old650);
-    this.laborForce = this.population * this.laborShareBase * (1 + K.retirementLabour * (p.retirementAge - st.retirementAge)) * fx2.labour * ageing - this.conscripts;
+    // Extra (or missing) children aren't workers yet; prisoners aren't working.
+    this.laborForce = (this.population - extraKids(this)) * this.laborShareBase * (1 + K.retirementLabour * (p.retirementAge - st.retirementAge)) * fx2.labour * ageing - this.conscripts - prisonLabour(this);
 
     this.gdpHistory.push(this.gdp);
     if (this.gdpHistory.length > 12) this.gdpHistory.shift();
@@ -506,6 +518,7 @@ export class Economy {
     this.debt /= 1 + (this.inflation - this.expectedInflation) / 100 / 12;
 
     this.society.step(this, fx2.terms);
+    stepJustice(this);
     stepCrime(this);
 
     // ---- Stock market: follows the economy's output per worker and confidence ----
