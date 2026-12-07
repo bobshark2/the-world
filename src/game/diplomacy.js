@@ -12,7 +12,7 @@ import GEO from '../data/geo.json' with { type: 'json' };
 import { describe } from '../countryInfo.js';
 import { makeNameGenerator } from './names.js';
 import { startingLeader } from './leaders.js';
-import { ERA } from './era.js';
+import { ERA, START_YEAR } from './era.js';
 import { isAbsorbed, eraName, worldState, onWorldChange, dividedStats } from './world1990.js';
 import { BLOCS, BLOC, DEALS, SANCTIONS, TIES, EXCLUSIVE, leaderTitle, blocKinds, blocBonus, the, The } from './worldData.js';
 
@@ -27,7 +27,7 @@ export const TARGETED_LABELS = ['None', '10%', '25%', '50%'];
 const UNION_TARIFF = { EU: 1, MERCOSUR: 2, GCC: 1, EAEU: 2 };
 
 export const WORLD_MODES = {
-  realism: { label: 'Realism', blurb: "Relations, blocs, trade deals and sanctions start as they are in the real world (early 2026)." },
+  realism: { label: 'Realism', get blurb() { return `Relations, blocs, trade deals and sanctions start as they are in the real world (early ${START_YEAR}).`; } },
   equal: { label: 'Equal', blurb: 'Every country starts neutral toward every other: no blocs, deals or sanctions.' },
 };
 

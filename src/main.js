@@ -12,6 +12,9 @@ import { createWarFx } from './warfx.js';
 import { createGlobeFx } from './globefx.js';
 import { MAP_MODES, MAP_MODE, mapValues, legendHtml } from './game/mapData.js';
 import { visuals, onVisualsChange } from './visuals.js';
+import { setEra, ERA, ERAS } from './game/era.js';
+import { worldState, onWorldChange, dividedStats } from './game/world1990.js';
+import { divideFeature, unionFeature, DIVIDE_LINES } from './eraMap.js';
 
 initMobile();
 import { compact, money, pct, row } from './format.js';
@@ -94,8 +97,15 @@ const countries = feature(world, countriesObj).features.map((f, index) => {
   const bounds = geoBounds(f); // [[west, south], [east, north]]; west > east when crossing 180°
   const anchor = geoCentroid(largestPolygon(f));
   const stats = STATS[f.properties.name];
-  return { index, feature: f, name, status, area, bounds, anchor, stats, playable: stats.population > 0 };
+  return { index, feature: f, name, status, area, bounds, anchor, stats, playable: stats.population > 0, feature0: f, name0: name, status0: status };
 });
+/** Give a country a new shape (a union, or what is left after a division), with its area, bounds and label point. */
+function setGeom(c, f) {
+  c.feature = f;
+  c.area = geoArea(f);
+  c.bounds = geoBounds(f);
+  c.anchor = geoCentroid(largestPolygon(f));
+}
 
 // Color the map so neighbouring countries never share a color.
 const adjacency = neighbors(countriesObj.geometries);
@@ -155,18 +165,21 @@ const projection = geoEquirectangular()
 const baseCanvas = document.createElement('canvas');
 baseCanvas.width = TEX_W;
 baseCanvas.height = TEX_H;
-{
+function drawBase() {
   const ctx = baseCanvas.getContext('2d');
   const path = geoPath(projection, ctx);
   ctx.fillStyle = OCEAN;
   ctx.fillRect(0, 0, TEX_W, TEX_H);
-  for (const c of countries) {
+  for (const c of [...countries, ...eraExtra.values()]) {
+    if (c.hidden) continue;
     ctx.beginPath();
     path(c.feature);
-    ctx.fillStyle = c.name === 'Antarctica' ? '#eef3f7' : colorOf[c.index];
+    ctx.fillStyle = c.name === 'Antarctica' ? '#eef3f7' : c.color ?? colorOf[c.index];
     ctx.fill();
   }
 }
+const eraExtra = new Map(); // iso -> country cut from another by the era's borders (East Germany, South Yemen)
+drawBase();
 
 // What is shown on the globe: the pristine map plus the selected country highlighted.
 const mapCanvas = document.createElement('canvas');
@@ -198,7 +211,8 @@ function redrawMap(player, selected) {
 
 // ---- Wars on the map: conquered land and hatching over countries at war ----
 const STATS_NAME = Object.fromEntries(countries.filter((c) => c.stats?.iso3).map((c) => [c.stats.iso3, c.name]));
-const byIso = new Map(countries.filter((c) => c.stats?.iso3).map((c) => [c.stats.iso3, c]));
+const byIso0 = new Map(countries.filter((c) => c.stats?.iso3).map((c) => [c.stats.iso3, c])); // every 2026 country
+const byIso = new Map(byIso0); // what is on the map now: the era's countries and those born in the game
 const hatch = (() => {
   const t = document.createElement('canvas');
   t.width = t.height = 14;
@@ -507,7 +521,7 @@ function drawOverlay(o, mode, game) {
   const path = geoPath(ovProjection, ctx);
   ctx.clearRect(0, 0, OV_W, OV_H);
   const me = player?.stats.iso3;
-  const all = [...countries, ...born.values()];
+  const all = [...countries.filter((c) => !c.hidden), ...eraExtra.values(), ...born.values()];
   for (const c of all) {
     const iso = c.stats?.iso3;
     if (!iso || c.name === 'Antarctica' || game.annexed?.[iso]) continue;
@@ -583,8 +597,14 @@ function cycleMapMode(dir = 1) {
 function meshToPaths(m) {
   return m.type === 'MultiLineString' ? m.coordinates : [m.coordinates];
 }
+const geomOwner = new Map(countriesObj.geometries.map((g, i) => [g, countries[i]]));
+const ownerCountry = (g) => { const c = geomOwner.get(g); return c.hidden ? c.owner : c; };
+const borderGeometry = () => pathsToSegments([
+  ...meshToPaths(mesh(world, countriesObj, (a, b) => a !== b && ownerCountry(a) !== ownerCountry(b))),
+  ...[...eraExtra.values()].flatMap((c) => c.cut), // the lines dividing a country
+], 1.0006);
 const borders = new THREE.LineSegments(
-  pathsToSegments(meshToPaths(mesh(world, countriesObj, (a, b) => a !== b)), 1.0006),
+  borderGeometry(),
   new THREE.LineBasicMaterial({ color: 0x2b2b2b, transparent: true, opacity: 0.85 }),
 );
 const coasts = new THREE.LineSegments(
@@ -677,11 +697,11 @@ function pickCountry(clientX, clientY) {
   if (!hit) return null;
   const lonLat = vec3ToLonLat(hit.point);
 
-  for (const c of born.values()) {
+  for (const c of [...born.values(), ...eraExtra.values()]) {
     if (inBounds(lonLat, c.bounds) && geoContains(c.feature, lonLat)) return c;
   }
   for (const c of countries) {
-    if (inBounds(lonLat, c.bounds) && geoContains(c.feature, lonLat)) return c;
+    if (!c.hidden && inBounds(lonLat, c.bounds) && geoContains(c.feature, lonLat)) return c;
   }
 
   // Nothing directly under the cursor: allow near-misses on tiny countries / islands.
@@ -689,7 +709,7 @@ function pickCountry(clientX, clientY) {
   let best = null;
   let bestDist = tolerance;
   for (const c of countries) {
-    if (c.area > SMALL_AREA) continue;
+    if (c.hidden || c.area > SMALL_AREA) continue;
     const d = angularDistance(lonLat, c.anchor);
     if (d < bestDist) { bestDist = d; best = c; }
   }
@@ -818,14 +838,88 @@ function beginGame(c, party, loaded = null) {
     },
     getMapMode: () => mapMode,
     setMapMode: (m) => setMapMode(m === 'toggle' ? (mapMode === 'normal' ? lastMode : 'normal') : m),
-    selectIso: (iso) => { const c = byIso.get(iso) || countries.find((x) => x.stats?.iso3 === iso); if (c) { select(c); flyTo(c, camera.position.length()); } },
+    selectIso: (iso) => { const c = byIso.get(iso) || byIso.get(worldState()?.absorbed[iso]); if (c) { select(c); flyTo(c, camera.position.length()); } },
   }, loaded);
 }
+
+// ---- The era's borders: unions drawn as one country, divided countries as two ----
+const pickColor = (avoid) => { const used = new Set([...avoid, PLAYER_FILL, '#e9c46a']); return PALETTE.find((p) => !used.has(p)) || PALETTE[1]; };
+const neighbourColors = (cs) => {
+  const own = new Set(cs.map((c) => c.index));
+  return cs.flatMap((c) => adjacency[c.index]).filter((j) => !own.has(j)).map((j) => countries[j].color ?? colorOf[j]);
+};
+/** Redraw the globe for the world in force: the 1990 world (worldState()), or today's (null). */
+function applyEraMap() {
+  const st = worldState();
+  for (const c of countries) {
+    c.hidden = false; c.owner = null; c.color = undefined; c.name = c.name0; c.status = c.status0;
+    if (c.feature !== c.feature0) setGeom(c, c.feature0);
+  }
+  eraExtra.clear();
+  if (st) {
+    const members = {};
+    for (const [m, core] of Object.entries(st.absorbed)) (members[core] ||= []).push(m);
+    for (const [core, ms] of Object.entries(members)) {
+      const c = byIso0.get(core);
+      const parts = ms.map((m) => byIso0.get(m)).filter(Boolean);
+      if (!c || !parts.length) continue;
+      setGeom(c, unionFeature(world, [c, ...parts].map((x) => countriesObj.geometries[x.index]), c.feature0.properties));
+      for (const x of parts) { x.hidden = true; x.owner = c; }
+      const around = neighbourColors([c, ...parts]);
+      if (around.includes(colorOf[c.index])) c.color = pickColor(around);
+    }
+    for (const iso of st.divided) {
+      const spec = DIVIDE_LINES[iso];
+      const from = byIso0.get(spec?.from);
+      const stats = dividedStats(iso);
+      if (!from || !stats) continue;
+      const name = st.names[iso] || stats.name;
+      const { part, rest, cut } = divideFeature(from.feature, spec, name);
+      setGeom(from, rest);
+      const c = { index: -1, feature: part, name, status: 'Sovereign country', stats, playable: true, era: true, cut: [cut] };
+      setGeom(c, part);
+      c.color = pickColor([...neighbourColors([from]), from.color ?? colorOf[from.index]]);
+      eraExtra.set(iso, c);
+    }
+    for (const [iso, nm] of Object.entries(st.names)) { const c = byIso0.get(iso); if (c) c.name = nm; }
+  }
+  // Who is on the map now.
+  byIso.clear();
+  for (const [iso, c] of byIso0) if (!c.hidden) byIso.set(iso, c);
+  for (const [iso, c] of [...eraExtra, ...born]) byIso.set(iso, c);
+  for (const [iso, c] of byIso) STATS_NAME[iso] = c.name;
+  drawBase();
+  borders.geometry.dispose();
+  borders.geometry = borderGeometry();
+  if (selected?.hidden || (selected?.era && !eraExtra.has(selected.stats.iso3))) select(null);
+  redrawMap(player, selected === player ? null : selected);
+  if (selected) { pin.textContent = selected.name; setOutline(selectOutline, selected); renderInfo(); }
+  if (player) setOutline(playerOutline, player);
+  if (mapMode !== 'normal') { overlayKey = ''; showMode(mapMode, true); }
+}
+onWorldChange(() => applyEraMap());
+if (worldState()) applyEraMap();
+
+// ---- Start screen: which year to begin in ----
+function renderEraChoice() {
+  const box = $('start-era');
+  if (!box) return;
+  box.innerHTML = Object.entries(ERAS).map(([k, o]) => `<button data-era="${k}" class="${ERA === k ? 'on' : ''}" title="${o.blurb}">${o.label}</button>`).join('')
+    + `<div class="muted small">${ERAS[ERA].blurb}</div>`;
+}
+$('start-era')?.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-era]');
+  if (!b || phase !== 'choose') return;
+  GameUI.settings.era = b.dataset.era;
+  setEra(b.dataset.era); // swaps the tables and redraws the map (onWorldChange)
+  renderEraChoice();
+});
+renderEraChoice();
 
 /** Carry on with a saved game. */
 GameUI.setLoader((game) => {
   const iso = game.country.stats.iso3;
-  const c = countries.find((x) => x.stats?.iso3 === iso && x.playable);
+  const c = byIso.get(iso) || countries.find((x) => x.stats?.iso3 === iso && x.playable);
   if (!c) throw new Error('That country is not on this map.');
   setMapMode('normal');
   beginGame(c, game.leaderParty, game);

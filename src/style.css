@@ -122,6 +122,10 @@ button.play:disabled { background: #3a4656; color: #9fb3c8; cursor: default; }
 #start p { margin: 6px 0 0; color: #b8c7d8; }
 #start-saves { margin-top: 12px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; pointer-events: auto; text-shadow: none; }
 #start-saves button { font-size: 14px; }
+#start-era { margin-top: 10px; pointer-events: auto; text-shadow: none; }
+#start-era button { font-size: 14px; padding: 4px 14px; margin: 0 2px; border-radius: 14px; background: rgba(20, 34, 52, 0.85); color: #b8c7d8; border: 1px solid #3a5372; cursor: pointer; }
+#start-era button.on { background: #ffbe0b; color: #102030; border-color: #ffbe0b; font-weight: 600; }
+#start-era .small { max-width: 420px; margin: 6px auto 0; padding: 5px 10px; border-radius: 8px; background: rgba(11, 21, 32, 0.75); color: #c8d4e2; }
 
 .save-slots { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
 .save-slot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); }

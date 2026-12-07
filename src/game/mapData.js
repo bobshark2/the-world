@@ -148,7 +148,7 @@ export const MAP_MODES = [
   { key: 'relations', icon: '🤝', label: 'Relations', hint: 'How each country feels about you',
     value: (v) => v.relation, color: (x) => (x === null || x === undefined ? null : relationColor(x)),
     legend: { stops: [[-100, '#d64545'], [0, '#8a8f99'], [100, '#3fb56b']], ticks: [[-100, 'Hostile'], [0, 'Neutral'], [100, 'Friendly']] } },
-  { key: 'growth', icon: '📈', label: 'Growth', hint: 'Yearly growth: yours live, others estimated from 2026 and world events',
+  { key: 'growth', icon: '📈', label: 'Growth', hint: 'Yearly growth: yours live, others estimated from the start and world events',
     value: (v) => v.growth, color: scale(GROWTH), legend: { stops: GROWTH, ticks: [[-4, '−4%'], [0, '0'], [3, '3%'], [6, '6%+']] } },
   { key: 'inflation', icon: '🔥', label: 'Inflation', hint: 'Yearly price rises',
     value: (v) => v.inflation, color: scale(INFL), legend: { stops: INFL, ticks: [[0, '0'], [5, '5%'], [12, '12%'], [40, '40%+']] } },

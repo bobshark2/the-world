@@ -1,6 +1,7 @@
 // The game's side of war: your commands and generals, campaigns you start, wars started against
 // you or between other countries, and what winning or losing means. Mixed into Game.
 import { rand } from './rng.js';
+import { ERA } from './era.js';
 import {
   Military, War, WAR_GOALS, COMMIT_LEVELS, COMMANDS, NUCLEAR, fightMonth, estimate, nationForces, makeGeneral,
   projection, reach, traitMul, airEdge, LANDLOCKED, REAL_BASES, BASE_UPKEEP, hasTrait, gstat, quality, DRAFT, DOCTRINES, SELLERS, ARMS_PACKAGES, PROTECTORS, DEFAULT_SPLIT,
@@ -48,8 +49,9 @@ export const WarMethods = {
     if (d.mode === 'realism') this.seedWars();
   },
 
-  /** Wars already going on in January 2026. */
+  /** Wars already going on in January 2026 (none between countries in January 1990). */
   seedWars() {
+    if (ERA !== '2026') return;
     const me = this.country.stats.iso3;
     const side = (iso) => (iso === me ? 'player' : iso);
     if (!this.nationOrMe('RUS') || !this.nationOrMe('UKR')) return;
