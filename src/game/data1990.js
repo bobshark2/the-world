@@ -58,12 +58,13 @@ swapArray(DEALS, [
   ...EFTA.map((x) => ['EU', x]), // industrial free trade with the Community since the 1970s
 ]);
 const WEST = [...EC, 'USA', 'CAN', 'JPN', 'AUS', 'NZL', 'NOR', 'SWE', 'FIN', 'DNK', 'ISL'];
-swapArray(SANCTIONS, [
+export const SANCTIONS_1990 = [
   ['USA', 'CUB'], ['USA', 'PRK'], ['USA', 'VNM'], ['USA', 'KHM'], ['USA', 'LBY'], ['USA', 'IRN'], ['USA', 'SYR'],
   ...WEST.map((w) => [w, 'ZAF']), // apartheid
   ...ARAB.filter((x) => x !== 'EGY').map((a) => [a, 'ISR']), // the Arab boycott (Egypt made peace in 1979)
   ['KOR', 'PRK'], ['JPN', 'PRK'],
-]);
+];
+swapArray(SANCTIONS, SANCTIONS_1990);
 swapArray(TIES, [
   // Rivalries and conflicts
   ['USA', 'RUS', -20], ['USA', 'CUB', -70], ['USA', 'PRK', -85], ['USA', 'IRN', -70], ['USA', 'LBY', -70], ['USA', 'VNM', -50],

@@ -1,5 +1,6 @@
 // Game interface: top bar, dashboard tabs (Country / Policy / Legislature), pop-ups.
 import { dateOf, START_YEAR } from './era.js';
+import { historyOutlook } from './history1990.js';
 import { billName } from './billNames.js';
 import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, SHUTDOWN_ACTIONS, describeChanges, FORECAST_TOL } from './game.js';
 import { RATINGS, RATING_NOTES, PREMIUM } from './credit.js';
@@ -1341,6 +1342,16 @@ function renderControl() {
   body.querySelectorAll('[data-trial]').forEach((b) => b.addEventListener('click', () => { const msg = g.showTrial(+b.dataset.trial); if (msg) toast(msg); render(); }));
 }
 
+/** A 1990 game: what history has done, and what it may do next. */
+function historyHtml(g) {
+  const h = historyOutlook(g);
+  if (!h || (!h.past.length && !h.coming.length)) return '';
+  return `<div class="section">History in the making</div>
+    ${h.coming.map((x) => row(`${esc(x.title)}${x.mine ? ' <span class="tag">involves you</span>' : ''}`, `<span class="${x.held ? 'bad' : x.when === 'any time now' ? 'warn' : 'muted'}">${x.when}</span>`)).join('')}
+    ${h.past.map((x) => row(`<span class="muted">${esc(x.title)}</span>`, `<span class="muted">${x.year}</span>`)).join('')}
+    <div class="muted small">Likely, not certain: each usually comes around its real date, but may come early, late or not at all. When your country is involved, you decide.</div>`;
+}
+
 function renderWorld() {
   $('dash-body').dataset.tab = 'world';
   const g = game;
@@ -1362,6 +1373,7 @@ function renderWorld() {
     <div class="btns"><button class="${mapOn ? 'primary' : 'secondary'}" data-act="map">🗺 ${mapOn ? 'Hide' : 'Show'} relations map</button>
       <button class="secondary" data-act="summit" ${g.capital >= DIPLO_COSTS.summit && summitWait <= 0 ? '' : 'disabled'} title="Invite neighbours and partners. Once a year.">🏛 Host a summit (⚡${DIPLO_COSTS.summit})</button></div>
     <div class="muted small">${summitWait > 0 ? `Next summit possible in ${summitWait} months. ` : ''}Tap a country on the globe, or in a list below, to see your relations and act.</div>
+    ${historyHtml(g)}
     <div class="section">Standing</div>
     ${row('Standing in the world', relSpan(d.standing))}
     ${row(`Trade, compared with ${START_YEAR}`, pct(d.tradeVolume(p) * 100, 0))}

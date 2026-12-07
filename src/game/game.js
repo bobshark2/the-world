@@ -2,6 +2,7 @@
 import { dateOf, START_YEAR, setEra, ERA } from './era.js';
 import { startState, applyWorld } from './world1990.js';
 import './data1990.js'; // the 1990 tables (swapped in by setEra)
+import { HistoryMethods } from './history1990.js';
 import { rand, makeStream, useStream } from './rng.js';
 import { CRISIS, BALANCE, COMPLIANCE } from './econConfig.js';
 import { GROUP_KEYS } from './society.js';
@@ -1831,6 +1832,7 @@ export class Game {
     this.stepIntel();
     this.stepHome();
     this.stepWorldRegimes();
+    if (this.w90) { this.stepHistory(); if (this.over) return; }
     this.stepPeoples();
     this.stepKin();
     this.stepCurrency();
@@ -1908,6 +1910,7 @@ export class Game {
     }
   }
 }
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(HistoryMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(WarMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(StaffMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(IntelMethods));

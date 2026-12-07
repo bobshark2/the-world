@@ -26,7 +26,7 @@ export const DIVIDED = {
 /** Names in January 1990 that differ from today's. */
 export const NAMES_1990 = {
   RUS: 'Soviet Union', SRB: 'Yugoslavia', CZE: 'Czechoslovakia', DEU: 'West Germany', YEM: 'North Yemen',
-  DDR: 'East Germany', YMD: 'South Yemen',
+  DDR: 'East Germany', YMD: 'South Yemen', COD: 'Zaire', SWZ: 'Swaziland', MKD: 'Macedonia', TLS: 'East Timor',
 };
 
 /** A fresh 1990 world state (game.w90). */

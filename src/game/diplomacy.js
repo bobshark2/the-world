@@ -82,7 +82,7 @@ export function relationColor(v) {
 
 // Countries by ISO3 code (one entry each, people only). In a 1990 world, parts of a union are left out,
 // East Germany and South Yemen are added, and names are those of the time (world1990.js).
-const COUNTRIES = {};
+export const COUNTRIES = {};
 const BORN = {}; // countries born during this game
 function buildCountries() {
   for (const k of Object.keys(COUNTRIES)) delete COUNTRIES[k];

@@ -50,7 +50,7 @@ export const PeoplesMethods = {
     const p = this.peoples;
     for (const x of list) {
       this.addGroup({ name: x.n, kind: x.k, c: x.c, r: x.r, dir: x.d || null, home: x.h || null, status: x.st || 'equal',
-        share: x.s / 100, integ: x.i ?? (x.k === 'imm' ? 50 : 85), griev: x.g ?? 25, skill: x.sk ?? 0.4, arrive: x.a || 0 });
+        share: x.s / 100, integ: x.i ?? (x.k === 'imm' ? 50 : 85), griev: x.g ?? 25, skill: x.sk ?? 0.4, arrive: x.a || 0, part: x.part || null });
     }
     const rates = this.arrivalRates();
     // Arrivals need somewhere to go: a country with no immigrant groups gets one, as if it had taken in
