@@ -173,6 +173,7 @@ export function fillDefaults(game) {
   game.initWorldRegimes();
   if (game.peoples === undefined) game.initPeoples(); // peoples: minorities, immigrants and integration
   else if (game.peoples && !game.peoples.undoc) game.initMigrationLate(); // peoples phase 2: migration routes, undocumented, crises
+  if (game.military) game.initDefence(); // small-country defence: reserves, stay-behind, legion, peacekeeping
   if (game.kin === undefined) game.initKin(); // peoples phase 4: kin abroad and claims
   // Peoples phase 3: land held from before has no people yet; give it its people as they are today.
   for (const o of game.occupied || []) {

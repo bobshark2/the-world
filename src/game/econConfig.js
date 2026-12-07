@@ -550,3 +550,62 @@ export const POP = {
     remit: 0.8, // % of GDP sent home per point of the population living abroad (poor countries)
   },
 };
+
+// ---------- Defence for small countries (defence.js) ----------
+export const DEFENCE = {
+  base: {
+    rent: 0.003, rentHost: 0.00002, // yearly rent a protector pays: share of your GDP, capped at a share of theirs
+    deter: 0.9, // its forces count this much toward what would-be attackers fear (was 0.5)
+    join: 0.95, // chance it fights when you're attacked
+    nationalist: 0.002, // monthly loss with nationalists per base: foreign boots on your soil
+  },
+  industry: {
+    licenceWealth: 1500, // GDP per person needed to build under licence (4000 alone)
+    licenceDiscount: 0.5, licenceRel: 10, // half price with a seller you're friends with (its minimum + this)
+    surge: 0.25, // extra equipment bought per level while you're at war
+    buyers: 0.03, buyerCount: 5, // monthly relations per level with your best customers
+  },
+  reserves: {
+    levels: [
+      { label: 'None', size: 0, cost: 0, blurb: 'Only the standing army.' },
+      { label: 'Reserve force', size: 0.5, cost: 0.0005, blurb: 'Former soldiers train a few weeks a year and can be called up.' },
+      { label: 'Large reserves', size: 1, cost: 0.001, blurb: 'A reserve as big as the army, with stores of weapons for it.' },
+      { label: 'Total defence', size: 1.8, cost: 0.002, blurb: 'The whole society is organised to fight: reserves, civil defence, shelters, stockpiles. Very hard to invade.' },
+    ],
+    build: 24, // months to build up a level
+    volunteerOnly: 0.5, // reserves are smaller without conscription
+    mobilise: 3, // months to call them all up once attacked
+    deter: 0.35, // what attackers fear: × (1 + this × size)
+    capital: 10,
+  },
+  stayBehind: {
+    levels: [
+      { label: 'None', cost: 0, blurb: 'If you are occupied, resistance will have to start from nothing.' },
+      { label: 'Networks', cost: 0.0003, blurb: 'Secret cells and hidden arms caches across the country, ready if it falls.' },
+      { label: 'Prepared resistance', cost: 0.0008, blurb: 'Trained cells in every town, caches, radio networks and plans to sabotage an occupier from day one.' },
+    ],
+    build: 18, start: 0.15, push: 0.004, // occupation of your land: resistance at the start and monthly, per level
+    deter: 0.25, // attackers need this much more strength per level
+    scandal: 0.04, // yearly chance per level that a cache is found and makes the news
+    capital: 10,
+  },
+  legion: {
+    capital: 15, minImm: 0.02, // needs immigrants to be 2%+ of the population
+    size: 0.003, fromImm: 0.03, // target: up to this share of the population, or of immigrants
+    maxShare: 0.25, // and no more than this share of the regular army
+    build: 24, pay: 0.6, // months to fill; yearly pay per legionnaire × GDP per person
+    integ: 0.4, // yearly integration for immigrant groups
+    nationalist: 0.04, // one-off loss with nationalists
+  },
+  peace: {
+    capital: 8, months: 24,
+    sizes: { small: 0.015, large: 0.05 }, // share of your troops
+    minTroops: 200,
+    exp: 0.004, // monthly experience at full size (large); quality × (1 + qualityPer × experience)
+    qualityPer: 0.12, decay: 0.002, warWin: 0.15,
+    rel: 0.3, risk: 0.012, // monthly relations with the host; monthly chance of casualties at danger 1
+    // Standing UN missions (host → danger). Countries just out of a war also qualify, at danger 1.2.
+    hosts: { COD: 1.6, SSD: 1.5, CAF: 1.5, SOM: 1.8, LBN: 1.1, HTI: 1.3, SDN: 1.6, MLI: 1.4, CYP: 0.2, SYR: 1.0, ESH: 0.4, XKX: 0.3 },
+    warDanger: 1.2,
+  },
+};

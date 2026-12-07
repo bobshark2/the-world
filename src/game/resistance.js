@@ -1,6 +1,7 @@
 // Land other countries seize: from each other, or from you. The people resist; you can arm them in secret,
 // the occupier may give up (pull out, grant independence, or make it a self-governing territory), and
 // you can go to war to free the land. Mixed into Game, like the insurgency methods.
+import { DEFENCE } from './econConfig.js';
 import { rand } from './rng.js';
 import { makeNameGenerator } from './names.js';
 import { sstat } from './intel.js';
@@ -51,7 +52,7 @@ export const ResistanceMethods = {
     const o = {
       id: this.foreignSeq++, by, iso: kind === 'yours' ? this.country.stats.iso3 : victim.iso, kind,
       name: kind === 'annex' ? victim.name : `${people.name} (occupied region)`,
-      since: this.month, pop, gdp, share, unrest: clamp((kind === 'annex' ? 0.7 : kind === 'yours' ? 0.8 : 0.5) + hostility, 0.2, 1),
+      since: this.month, pop, gdp, share, unrest: clamp((kind === 'annex' ? 0.7 : kind === 'yours' ? 0.8 + DEFENCE.stayBehind.start * (this.military?.stayBehind || 0) : 0.5) + hostility, 0.2, 1),
       movement: pick(kind === 'yours' ? YOUR_MOVEMENTS : MOVEMENTS).replace('{n}', people.name.replace(/^the /i, '')),
       chief: makeNameGenerator(people.stats)(), aid: 0, status: 'occupied', weary: 0, calm: 0, high: 0,
       nation: kind === 'annex' ? victim : null,
@@ -90,7 +91,7 @@ export const ResistanceMethods = {
       const a = AID_LEVELS[o.aid || 0];
       // The occupier's grip: stronger armies wear the resistance down faster.
       const grip = clamp(0.972 - Math.log10(1 + taker.forces.power) * 0.004, 0.95, 0.985);
-      o.unrest = o.unrest * (o.status === 'territory' ? 0.97 : grip) + a.push + (o.kind === 'yours' ? 0.006 : 0);
+      o.unrest = o.unrest * (o.status === 'territory' ? 0.97 : grip) + a.push + (o.kind === 'yours' ? 0.006 + DEFENCE.stayBehind.push * (this.military?.stayBehind || 0) : 0);
       if (rand() < 0.03 * (0.3 + o.unrest)) o.unrest += 0.08 + rand() * 0.1; // a new leader, a new cause
       if (o.status === 'territory') {
         o.resent = clamp((o.resent ?? 0.2) + 0.0025 + (rand() - 0.5) * 0.004 + a.push * 0.3, 0, 1);

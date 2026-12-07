@@ -32,7 +32,7 @@ import { serialize, deserialize, hasOpenDecision } from './save.js';
 import { programCosts, PROGRAM_LABELS, REVENUE_LABELS, ADULT_SHARE } from './programs.js';
 import { forecastBill } from './forecast.js';
 import { COMMODITY_KEYS, COMMODITY_LABELS, change12 } from './commodities.js';
-import { BALANCE, TRADE, CRISIS, REGIME, POP } from './econConfig.js';
+import { BALANCE, TRADE, CRISIS, REGIME, POP, DEFENCE } from './econConfig.js';
 import { compact, money, pct, fmtMonth, delta, row, esc, fxRate } from '../format.js';
 import { visuals, setVisual, VISUAL_OPTIONS } from '../visuals.js';
 
@@ -2592,6 +2592,7 @@ function buildHtml(g) {
   const okSellers = sellers.filter((iso) => g.sellerCheck(iso).ok);
   const protectors = PROTECTORS.filter((iso) => d.nations[iso] && !mil.bases.includes(iso));
   const arriving = mil.deliveries.reduce((a, x) => a + x.perMonth * x.monthsLeft, 0);
+  const licence = mil.industry < 3 ? g.licencePartner() : null;
   return `
     <div class="section">Building your forces</div>
     <div class="bloc"><div class="bloc-head"><b>Military service</b> <span class="muted small">Now: ${esc(DRAFT[mil.draft].label)}${mil.draft0 !== mil.draft ? ` (was ${esc(DRAFT[mil.draft0].label.toLowerCase())})` : ''}</span></div>
@@ -2608,9 +2609,9 @@ function buildHtml(g) {
       ${mil.doctrineChange ? `<div class="small warn">Retraining for ${esc(DOCTRINES[mil.doctrineChange.to].label.toLowerCase())}: ready ${fmtMonth(new Date(Date.UTC(2026, mil.doctrineChange.at, 1)))}.</div>` : ''}
       <div class="btns">${Object.entries(DOCTRINES).map(([k, x]) => `<button class="${k === mil.doctrine ? 'primary' : 'secondary'}" data-build="doctrine" data-k="${k}" ${k === mil.doctrine || mil.doctrineChange || g.capital < MIL_COSTS.doctrine ? 'disabled' : ''} title="${esc(x.blurb)}">${esc(x.label)}</button>`).join('')}</div></div>
     <div class="bloc"><div class="bloc-head"><b>Arms industry</b> <span class="muted small">Level ${mil.industry} of 3</span></div>
-      <div class="muted small">Home-made equipment costs less (each level adds 12% to what your equipment budget buys), and exports bring in money.</div>
-      ${ib ? `<div class="small warn">Building level ${ib.level}: ready ${fmtMonth(new Date(Date.UTC(2026, ib.at, 1)))}.</div>` : ''}
-      <div class="btns"><button class="secondary" data-build="industry" ${ind.ok ? '' : 'disabled'} title="${esc(ind.why || '')}">Expand it: ${money(g.industryCost())} over 2 years (⚡${MIL_COSTS.industry})</button></div>
+      <div class="muted small">Home-made equipment costs less (each level adds 12% to what your equipment budget buys), factories surge production in wartime, and exports bring in money and friends among your customers.${licence ? ` <b>${esc(licence.name)}</b> would help you build it under licence, at half the price.` : ' Close friends with an arms seller can build it under licence: half the price, and possible for poorer countries.'}</div>
+      ${ib ? `<div class="small warn">Building level ${ib.level}${ib.partner ? ` with ${esc(d.nations[ib.partner]?.name ?? ib.partner)}` : ''}: ready ${fmtMonth(new Date(Date.UTC(2026, ib.at, 1)))}.</div>` : ''}
+      <div class="btns"><button class="secondary" data-build="industry" ${ind.ok ? '' : 'disabled'} title="${esc(ind.why || '')}">Expand it: ${money(g.industryCost() * (licence ? DEFENCE.industry.licenceDiscount : 1))} over 2 years (⚡${MIL_COSTS.industry})</button></div>
       ${!ind.ok && !ib && mil.industry < 3 ? `<div class="muted small">${esc(ind.why)}</div>` : ''}</div>
     <div class="bloc"><div class="bloc-head"><b>Buy weapons abroad</b></div>
       <div class="muted small">Fast, and modern kit from a richer country is worth more than its price. Sellers want good relations; their rivals take note.</div>
@@ -2618,11 +2619,41 @@ function buildHtml(g) {
       <div class="btns"><button class="secondary" data-build="buy" ${okSellers.length && g.capital >= MIL_COSTS.buy ? '' : 'disabled'}>Shop for weapons (⚡${MIL_COSTS.buy})</button></div>
       ${okSellers.length ? '' : '<div class="muted small">No seller is friendly enough right now.</div>'}</div>
     <div class="bloc"><div class="bloc-head"><b>Foreign troops</b></div>
-      <div class="muted small">A great power with troops in your country will almost surely fight for you, and attackers think twice. Its rivals will hate it, and some of your people will protest.</div>
-      ${mil.bases.length ? mil.bases.map((iso) => `<div class="row"><span>${esc(d.nations[iso]?.name ?? iso)} has troops here</span><span><button class="danger small-btn" data-build="close" data-k="${iso}" ${g.capital >= MIL_COSTS.closeBase ? '' : 'disabled'}>Ask them to leave (⚡${MIL_COSTS.closeBase})</button></span></div>`).join('') : ''}
+      <div class="muted small">A great power with troops in your country will almost surely fight for you, attackers count its forces as if they were yours, and it pays rent. Its rivals will hate it, some of your people will protest, and nationalists resent foreign boots on your soil.</div>
+      ${mil.bases.length ? mil.bases.map((iso) => `<div class="row"><span>${esc(d.nations[iso]?.name ?? iso)} has troops here <span class="muted small">· pays ${money(g.baseRent(iso))}/yr</span></span><span><button class="danger small-btn" data-build="close" data-k="${iso}" ${g.capital >= MIL_COSTS.closeBase ? '' : 'disabled'}>Ask them to leave (⚡${MIL_COSTS.closeBase})</button></span></div>`).join('') : ''}
       <div class="btns">${protectors.map((iso) => { const c = g.baseCheck(iso); return `<button class="secondary" data-build="base" data-k="${iso}" ${c.ok ? '' : 'disabled'} title="${esc(c.why || `About ${Math.round(c.chance * 100)}% chance they agree`)}">Invite ${esc(d.nations[iso].name)}${c.ok ? ` (${Math.round(c.chance * 100)}%)` : ''}</button>`; }).join('')}</div>
       <div class="muted small">Inviting costs ⚡${MIL_COSTS.base}. Only close friends (relations 50+) say yes.</div></div>
+    ${defenceHtml(g)}
     ${abroadHtml(g)}`;
+}
+/** Reserves, stay-behind networks, a foreign legion and peacekeeping (defence.js). */
+function defenceHtml(g) {
+  const mil = g.military;
+  const d = g.diplomacy;
+  const R = DEFENCE.reserves;
+  const S = DEFENCE.stayBehind;
+  const lvlBtns = (levels, cur, build, kind, check) => `<div class="btns">${levels.map((L, i) => { const c = check(i); const on = i === (build?.level ?? cur); return `<button class="${on ? 'primary' : 'secondary'}" data-build="${kind}" data-k="${i}" ${on || !c.ok ? 'disabled' : ''} title="${esc(`${L.blurb}${L.cost ? ` About ${money(L.cost * g.economy.gdp)} a year.` : ''}${c.ok || on ? '' : ` ${c.why}`}`)}">${esc(L.label)}</button>`; }).join('')}</div>`;
+  const lc = g.legionCheck();
+  const missions = g.missionOptions();
+  const ready = (b) => (b ? `<div class="small warn">Building up to ${esc((b.kind === 'r' ? R : S).levels[b.level].label.toLowerCase())}: ready ${fmtMonth(new Date(Date.UTC(2026, Math.ceil(b.at), 1)))}.</div>` : '');
+  return `
+    <div class="bloc"><div class="bloc-head"><b>Reserves</b> <span class="muted small">Now: ${esc(R.levels[mil.reserves].label)}${mil.reserves ? ` · about ${num(mil.troops * g.reserveSize())} reservists` : ''}</span></div>
+      <div class="muted small">Cheap in peacetime. When you are attacked, reservists are called up over ${R.mobilise} months and the army swells; attackers count them. Called-up reservists leave their jobs. Half as many without conscription.</div>
+      ${mil.called > 0 ? `<div class="small warn">${num(mil.called)} reservists called up.</div>` : ''}
+      ${ready(mil.reserveBuild && { ...mil.reserveBuild, kind: 'r' })}
+      ${lvlBtns(R.levels, mil.reserves, mil.reserveBuild, 'reserves', (i) => g.reserveCheck(i))}</div>
+    <div class="bloc"><div class="bloc-head"><b>Stay-behind resistance</b> <span class="muted small">Now: ${esc(S.levels[mil.stayBehind].label)}</span></div>
+      <div class="muted small">Secret cells and arms caches. If your land is ever occupied, the resistance is strong from the first day, and would-be invaders know it: they need more strength to attack, and won't try to swallow you whole. Caches are sometimes found, and that makes the news.</div>
+      ${ready(mil.stayBuild && { ...mil.stayBuild, kind: 's' })}
+      ${lvlBtns(S.levels, mil.stayBehind, mil.stayBuild, 'stay', (i) => g.stayCheck(i))}</div>
+    <div class="bloc"><div class="bloc-head"><b>Foreign legion</b> <span class="muted small">${mil.legion || mil.legionTroops > 0 ? `${num(mil.legionTroops)} legionnaires` : 'None'}</span></div>
+      <div class="muted small">Immigrants serve for citizenship. More troops without conscription; immigrants settle in faster; nationalists object. Up to ${num(g.legionTarget())} could join, paid about ${money(DEFENCE.legion.pay * g.economy.gdp / Math.max(1, g.economy.population))} a year each.</div>
+      <div class="btns"><button class="${mil.legion ? 'danger' : 'secondary'}" data-build="legion" ${lc.ok ? '' : 'disabled'} title="${esc(lc.why || '')}">${mil.legion ? 'Disband it (⚡5)' : `Found a foreign legion (⚡${DEFENCE.legion.capital})`}</button></div></div>
+    <div class="bloc"><div class="bloc-head"><b>Peacekeeping</b> <span class="muted small">Combat experience: ${Math.round((mil.experience || 0) * 100)}% · troops ${Math.round(DEFENCE.peace.qualityPer * (mil.experience || 0) * 100)}% better</span></div>
+      <div class="muted small">Send troops on UN missions for two years. They come back with experience that makes your whole army better, the UN covers the cost, and the host and the world are grateful. Some may not come back. Winning a war gives experience too.</div>
+      ${mil.missions.map((m) => `<div class="row"><span>${num(m.troops)} in ${esc(d.nations[m.iso]?.name ?? m.iso)} <span class="muted small">until ${fmtMonth(new Date(Date.UTC(2026, m.until, 1)))}${m.killed ? ` · ${m.killed} killed` : ''}</span></span><span><button class="secondary small-btn" data-build="recall" data-k="${m.iso}">Bring them home</button></span></div>`).join('')}
+      ${missions.length ? missions.map((n) => { const cs = g.missionCheck(n.iso, 'small'); const cl = g.missionCheck(n.iso, 'large'); return `<div class="row"><span><a class="link" data-iso="${n.iso}">${esc(n.name)}</a> <span class="muted small">${n.danger >= 1.4 ? 'dangerous' : n.danger >= 0.9 ? 'some risk' : 'quiet'}</span></span><span><button class="secondary small-btn" data-build="mission" data-k="${n.iso}" data-s="small" ${cs.ok ? '' : 'disabled'} title="${esc(cs.why || '')}">${num(g.missionSize('small'))} troops</button> <button class="secondary small-btn" data-build="mission" data-k="${n.iso}" data-s="large" ${cl.ok ? '' : 'disabled'} title="${esc(cl.why || '')}">${num(g.missionSize('large'))}</button></span></div>`; }).join('') : '<div class="muted small">No UN missions need troops right now.</div>'}
+      <div class="muted small">Sending a contingent costs ⚡${DEFENCE.peace.capital}.</div></div>`;
 }
 /** Military tab: occupied land and client states, and how you fight their insurgents. */
 function insurgencyHtml(g) {
@@ -2840,11 +2871,18 @@ function bindBuild(root) {
     switch (b.dataset.build) {
       case 'draft': return confirmDialog(`Change military service to: ${DRAFT[k].label.toLowerCase()}?`, `${DRAFT[k].blurb} The legislature votes on it now: about ${g.draftVoteEstimate(k)} of ${SEATS} likely in favour. Costs ⚡${MIL_COSTS.draft}.`, 'Call the vote', false, () => g.setDraft(k));
       case 'doctrine': return confirmDialog(`Adopt a ${DOCTRINES[k].label.toLowerCase()} doctrine?`, `${DOCTRINES[k].blurb} Retraining takes 18 months. Costs ⚡${MIL_COSTS.doctrine}.`, 'Start retraining', false, () => g.setDoctrine(k));
-      case 'industry': return confirmDialog('Expand the arms industry?', `Costs ${money(g.industryCost())}, paid over two years. When it's done, your equipment budget buys more and exports bring in money. Costs ⚡${MIL_COSTS.industry}.`, 'Start building', false, () => g.buildIndustry());
+      case 'industry': return confirmDialog('Expand the arms industry?', `${g.licencePartner() ? `Built under licence from ${g.licencePartner().name}: ` : ''}costs ${money(g.industryCost() * (g.licencePartner() ? DEFENCE.industry.licenceDiscount : 1))}, paid over two years. When it's done, your equipment budget buys more and exports bring in money. Costs ⚡${MIL_COSTS.industry}.`, 'Start building', false, () => g.buildIndustry());
       case 'base': { const c = g.baseCheck(k); return confirmDialog(`Invite ${g.diplomacy.nations[k].name} to base troops here?`, `About ${Math.round(c.chance * 100)}% chance they agree. Their rivals will turn hostile, and some voters will protest. Costs ⚡${MIL_COSTS.base}.`, 'Ask them', false, () => g.inviteBase(k)); }
       case 'close': return confirmDialog(`Ask ${g.diplomacy.nations[k].name} to withdraw?`, `They will be offended. Costs ⚡${MIL_COSTS.closeBase}.`, 'Ask them to leave', true, () => g.closeBase(k));
       case 'abroad': return abroadDialog();
       case 'leave': return confirmDialog(`Close your base in ${g.diplomacy.nations[k]?.name ?? k}?`, `Your troops come home and the upkeep stops. They will be a little offended, and getting it back means asking again. Costs ⚡${MIL_COSTS.leaveBase}.`, 'Close the base', true, () => g.closeBaseAbroad(k));
+      case 'reserves': { const L = DEFENCE.reserves.levels[+k]; return confirmDialog(`Reserves: ${L.label.toLowerCase()}?`, `${L.blurb}${L.cost ? ` About ${money(L.cost * g.economy.gdp)} a year.` : ''} Building up takes time. Costs ⚡${DEFENCE.reserves.capital}.`, 'Do it', false, () => g.setReserves(+k)); }
+      case 'stay': { const L = DEFENCE.stayBehind.levels[+k]; return confirmDialog(`Stay-behind resistance: ${L.label.toLowerCase()}?`, `${L.blurb}${L.cost ? ` About ${money(L.cost * g.economy.gdp)} a year.` : ''} Costs ⚡${DEFENCE.stayBehind.capital}.`, 'Do it', false, () => g.setStayBehind(+k)); }
+      case 'legion': return g.military.legion
+        ? confirmDialog('Disband the foreign legion?', 'Its soldiers keep their citizenship. Your army shrinks over the coming months. Costs ⚡5.', 'Disband it', true, () => g.toggleLegion())
+        : confirmDialog('Found a foreign legion?', `Immigrants who serve earn citizenship: up to ${num(g.legionTarget())} troops within two years. Immigrants integrate faster; nationalists will call it an army of foreigners. Costs ⚡${DEFENCE.legion.capital}.`, 'Found it', false, () => g.toggleLegion());
+      case 'mission': { const n = g.diplomacy.nations[k]; const s = b.dataset.s; return confirmDialog(`Peacekeepers to ${n.name}?`, `${num(g.missionSize(s))} of your troops serve with the UN for two years. They are not available at home meanwhile. Costs ⚡${DEFENCE.peace.capital}.`, 'Send them', false, () => g.sendPeacekeepers(k, s)); }
+      case 'recall': return confirmDialog('Bring the peacekeepers home early?', 'The UN and the host will be disappointed.', 'Bring them home', false, () => g.recallPeacekeepers(k));
       case 'split': return splitDialog();
       case 'buy': return armsDialog();
     }

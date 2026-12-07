@@ -5,6 +5,7 @@
 // appoint generals to commands and, when a campaign starts, put one of them in charge. Each month
 // a war moves a "front" toward one side, depending on the forces committed, distance, the
 // generals and luck. Casualties are counted in people.
+import { DEFENCE } from './econConfig.js';
 import { rand, useStream } from './rng.js';
 import MILITARY from '../data/military.json' with { type: 'json' };
 import { makeNameGenerator } from './names.js';
@@ -211,7 +212,10 @@ export class Military {
     econ.conscripts = Math.max(0, this.troops - this.troops0);
   }
   perHead(econ) { return econ.gdp / Math.max(1, econ.population); }
-  power(econ) { return power(this.equipment, this.troops, this.perHead(econ)) * this.quality; }
+  /** Troops at home and ready: the army, plus a foreign legion, less peacekeepers abroad (defence.js). */
+  get fielded() { return Math.max(0, this.troops + (this.legionTroops || 0) - (this.deployed || 0)); }
+  /** Fighting power; `extra` adds troops (reservists called up). Combat experience makes everyone better. */
+  power(econ, extra = 0) { return power(this.equipment, this.fielded + extra, this.perHead(econ)) * this.quality * (1 + DEFENCE.peace.qualityPer * (this.experience || 0)); }
   reach() { return clamp(reach(this.equipment, this.landlocked) * this.doc.reach, 0, 1); }
 
   /** Yearly: generals age and retire; new officers come up. */

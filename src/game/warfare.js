@@ -18,7 +18,7 @@ export const TERRITORY_SIZES = [
 import { makeNameGenerator } from './names.js';
 import { partyBase } from './policies.js';
 import { tally, SEATS } from './legislature.js';
-import { POP } from './econConfig.js';
+import { POP, DEFENCE } from './econConfig.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
@@ -108,7 +108,8 @@ export const WarMethods = {
     const mil = this.military;
     if (iso === 'player') {
       const general = mil.general(w.commander) || mil.commands.chief;
-      return { power: mil.power(this.economy), troops: mil.troops, general, support: mil.commands, nuclear: mil.nuclear, doctrine: mil.doctrine };
+      const called = this.reservistsIn?.(w) || 0; // reservists, once called up (defence.js)
+      return { power: mil.power(this.economy, called), troops: mil.fielded + called, general, support: mil.commands, nuclear: mil.nuclear, doctrine: mil.doctrine };
     }
     const n = this.diplomacy.nations[iso];
     return { power: n.forces.power, troops: n.forces.troops, general: s === 'attacker' ? w.foeGeneral : w.defGeneral, support: null, nuclear: n.forces.nuclear };
@@ -429,7 +430,7 @@ export const WarMethods = {
         const n = d.nations[iso];
         if (!n || iso === w.attacker) continue;
         seen.add(iso);
-        if (rand() < 0.85) {
+        if (rand() < DEFENCE.base.join) {
           w.allies.defender.push({ iso, power: n.forces.power * 0.6 });
           this.log(`${n.name}, whose troops are based in your country, joined the fight.`, 'good');
         }
@@ -654,6 +655,7 @@ export const WarMethods = {
     w.over = true;
     w.end = this.month;
     w.result = winner;
+    if (w.playerSide && winner === w.playerSide) this.warExperience?.(); // veterans make a better army
     const d = this.diplomacy;
     const e = this.economy;
     const att = this.sideName(w.attacker);
@@ -816,7 +818,7 @@ export const WarMethods = {
     const d = this.diplomacy;
     const e = this.economy;
     const m = this.month;
-    const mine = this.military.power(e) * this.military.doc.def + this.protectorPower() * 0.5;
+    const mine = this.deterrence() * this.occupationDeterrent(); // forces, reserves, foreign bases, stay-behind networks (defence.js)
     // Against you.
     if (m >= 6 && !this.activeWars.some((w) => w.defender === 'player')) {
       for (const n of Object.values(d.nations)) {
@@ -865,8 +867,8 @@ export const WarMethods = {
     const e = this.economy;
     const theirs = this.insurgencies().some((x) => x.kind !== 'puppet' && x.iso === n.iso);
     const goal = theirs ? 'liberate' : n.neighbor || this.aiStaging(n.iso, 'player').overland
-      ? (e.population < 0.1 * n.stats.population && ratio > 5 && !this.military.nuclear ? 'annex' : 'territory')
-      : (ratio > 4 && !this.military.nuclear ? 'regime' : 'punitive');
+      ? (e.population < 0.1 * n.stats.population && ratio > 5 && !this.military.nuclear && !this.military.stayBehind ? 'annex' : 'territory')
+      : (ratio > 4 * this.occupationDeterrent() && !this.military.nuclear ? 'regime' : 'punitive'); // stay-behind networks make holding you a nightmare
     const w = this.newWar({ attacker: n.iso, defender: 'player', goal });
     if (goal === 'territory' && this.claimBy?.(n.iso)) w.region = this.claimRegion(n.iso); // the land it claims
     w.rally = 12;
@@ -931,7 +933,9 @@ export const WarMethods = {
     const mil = this.military;
     if (mil.industry >= 3) return { ok: false, why: 'Your arms industry is fully built.' };
     if (mil.industryBuild) return { ok: false, why: 'Already building.' };
-    if (this.economy.gdp / this.economy.population < 4000) return { ok: false, why: 'Your economy is too poor to support an arms industry.' };
+    const partner = this.licencePartner();
+    const pc = this.economy.gdp / this.economy.population;
+    if (pc < (partner ? DEFENCE.industry.licenceWealth : 4000)) return { ok: false, why: partner || pc < DEFENCE.industry.licenceWealth ? 'Your economy is too poor to support an arms industry.' : 'Your economy is too poor to build one alone: become close friends with an arms seller to build under licence.' };
     if (this.capital < MIL_COSTS.industry) return { ok: false, why: 'Not enough political capital.' };
     return { ok: true };
   },
@@ -939,8 +943,12 @@ export const WarMethods = {
     if (!this.canBuildIndustry().ok) return null;
     this.capital -= MIL_COSTS.industry;
     const mil = this.military;
-    mil.industryBuild = { level: mil.industry + 1, at: this.month + 24, perMonth: this.industryCost() / 24 };
-    const msg = `You launched a programme to build up the arms industry (level ${mil.industry + 1}): ${(this.industryCost() / 1e9).toFixed(1)} billion dollars over two years.`;
+    // With a friendly arms maker it's built under licence: their designs and help, at half the price.
+    const partner = this.licencePartner();
+    const cost = this.industryCost() * (partner ? DEFENCE.industry.licenceDiscount : 1);
+    mil.industryBuild = { level: mil.industry + 1, at: this.month + 24, perMonth: cost / 24, partner: partner?.iso ?? null };
+    if (partner) this.diplomacy.nudge(partner.iso, 5);
+    const msg = `You launched a programme to build up the arms industry (level ${mil.industry + 1})${partner ? `, under licence from ${partner.name}` : ''}: ${(cost / 1e9).toFixed(1)} billion dollars over two years.`;
     this.log(msg);
     return msg;
   },

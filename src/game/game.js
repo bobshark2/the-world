@@ -25,6 +25,7 @@ import { PeoplesMethods } from './peoples.js';
 import { MigrationMethods } from './migration.js';
 import { OccupationMethods } from './occupation.js';
 import { KinMethods } from './kin.js';
+import { DefenceMethods } from './defence.js';
 import { InsurgencyMethods } from './insurgency.js';
 import { ResistanceMethods } from './resistance.js';
 import { billName } from './billNames.js';
@@ -155,6 +156,7 @@ export class Game {
     this.initInsurgency();
     this.initResistance();
     this.initMilitary();
+    this.initDefence(); // reserves, stay-behind networks, legion, peacekeeping (defence.js)
     this.initStaff();
     this.initIntel();
     this.initHome();
@@ -1818,6 +1820,7 @@ export class Game {
     }
     this.stepMilitary();
     if (this.over) return;
+    this.stepDefence();
     this.stepStaff();
     this.stepIntel();
     this.stepHome();
@@ -1910,5 +1913,6 @@ Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(Peoples
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(MigrationMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(OccupationMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(KinMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(DefenceMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(InsurgencyMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(ResistanceMethods));
