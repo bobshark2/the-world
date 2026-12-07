@@ -143,6 +143,12 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
   jobs, debt, credit rating, wealth or your trade, each with a legend; modes fade into each other and your country
   keeps a gold outline. Your figures are live. Other countries show their 2026 figures moved by what the game knows
   about them: world slowdowns, oil and food prices, wars, unrest and sanctions.
+- **Migration mode** (🧳) draws arrows for this year's movements of people, with chevrons running toward where they
+  go and widths that follow how many a year: legal immigrants (teal), people coming without papers (amber),
+  refugees from a crisis you take in (pink), your own people leaving for richer countries (violet), people fleeing
+  land you hold (red) and refugees from wars elsewhere (grey). Countries are shaded by how many more come from
+  there than go there. Coming and going between the same two countries bow to opposite sides. Trade lanes hide
+  while it's on. Up to 18 arrows (10 on a phone): the biggest few of each kind, then the biggest of the rest.
 - **Trade lanes.** Glowing lanes run to your biggest trade partners (up to 12; 8 on a phone). Wider lanes with more
   ships carry more trade, and green lanes are trade deals or blocs. Tariffs thin a lane and turn it amber, a trade war
   turns it red and slows it, and sanctions or a war between you break it in the middle.

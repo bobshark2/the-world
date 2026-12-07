@@ -943,6 +943,7 @@ const globeFx = createGlobeFx({
   scene, camera, renderer, lonLatToVec3, byIso, globeUniforms,
   getGame: () => (phase === 'play' ? GameUI.getGame() : null),
   playerIso: () => player?.stats.iso3,
+  mapMode: () => mapMode,
   running: GameUI.isRunning,
   speed: GameUI.getSpeed,
   lite: TOUCH || isPhone(),

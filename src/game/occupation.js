@@ -190,8 +190,10 @@ export const OccupationMethods = {
     const pop = gs.reduce((a, g) => a + g.share, 0) * e.population;
     let flee = (O.flee.base + O.flee.unrest * s.unrest) * P.flee / 12;
     if (P.expel) flee = P.expel;
+    s.fleeRate = 0;
     if (flee > 0 && pop > 0) {
       const gone = pop * flee;
+      s.fleeRate = gone * 12; // a year, for the Migration map
       for (const g of gs) g.share *= 1 - flee;
       e.population -= gone;
       s.fled = (s.fled || 0) + gone;

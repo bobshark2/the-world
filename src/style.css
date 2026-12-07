@@ -631,6 +631,11 @@ p.bill-name { margin: -4px 0 6px; font-size: 1.05em; }
 #map-legend .ml-ticks span:first-child { transform: none; }
 #map-legend .ml-ticks span:last-child { transform: translateX(-100%); }
 #map-legend .ml-sw { display: flex; gap: 2px; }
+#map-legend:has(.ml-arrows) { flex-wrap: wrap; row-gap: 2px; }
+#map-legend .ml-arrows { display: flex; flex-wrap: wrap; gap: 3px 8px; flex-basis: 100%; }
+#map-legend .ml-arrows b { font-weight: normal; white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; }
+#map-legend .ml-arrows i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; position: relative; }
+#map-legend .ml-arrows i::after { content: ''; position: absolute; right: -4px; top: -3px; border-left: 5px solid currentColor; border-top: 4.5px solid transparent; border-bottom: 4.5px solid transparent; }
 #map-legend .ml-sw b { font-size: 9px; padding: 1px 3px; border-radius: 3px; color: #10202e; }
 #map-legend .you { font-weight: 600; padding-left: 14px; position: relative; white-space: nowrap; }
 #map-legend .you::before { content: ""; position: absolute; left: 0; top: 1px; width: 8px; height: 8px; border: 2px solid #ffbe0b; border-radius: 2px; }

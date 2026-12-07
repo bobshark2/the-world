@@ -22,6 +22,7 @@ import { worldRoll } from './regimeEnd.js';
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const at = (t, i) => t[clamp(Math.round(i ?? 0), 0, t.length - 1)];
 const perHeadOf = (st) => st.gdp / Math.max(1, st.population);
+const MIG_CACHE = new WeakMap(); // game → this month's migrationMap()
 
 export const CRISIS_WHY = {
   war: 'war', collapse: 'the collapse of its government', famine: 'famine', crackdown: 'a crackdown on protesters', disaster: 'a disaster',
@@ -426,6 +427,74 @@ export const MigrationMethods = {
     e.productivity *= 1 + (remit - dr.remit) * 0.6 - D.growth * extra / 12;
     dr.remit = remit;
     void me;
+  },
+
+  // ---------- For the map ----------
+  /**
+   * This year's movements of people, for the Migration map mode: [{ from, to, people (a year), kind }].
+   * kind: legal | illegal | refugee (a crisis you take in) | emigrant (your own leaving) | fled (from land
+   * you hold) | world (refugees from wars elsewhere). Computed once a month; changes nothing.
+   */
+  migrationMap() {
+    const hit = MIG_CACHE.get(this);
+    if (hit && hit.month === this.month) return hit.list;
+    const p = this.peoples;
+    const e = this.economy;
+    const d = this.diplomacy;
+    const me = this.country.stats.iso3;
+    const pop = e.population;
+    const list = [];
+    const add = (from, to, people, kind) => { if (from && to && from !== to && people >= 50 && d.nations[from === me ? to : from]) list.push({ from, to, people, kind }); };
+    if (p?.groups) {
+      // Legal newcomers, by where they come from.
+      const rates = this.arrivalRates();
+      const legal = (rates.low + rates.skilled + rates.refugee) * pop;
+      for (const s of p.sources || this.arrivalSources()) add(s.iso, me, legal * s.share, 'legal');
+      // Without papers (including refugees turned away who come anyway).
+      if (p.undoc) for (const [iso, f] of this.illegalFlows()) add(iso, me, f * pop, 'illegal');
+      // Refugee crises you take in.
+      for (const c of p.crises || []) if (!c.over) add(c.iso, me, this.crisisFlow(c).legal * pop, 'refugee');
+      // Your own people leaving, to richer places nearby, partners with free movement and big rich countries.
+      if (p.drain) {
+        const out = p.drain.rate * POP.drain.skilled * pop;
+        const mine = e.gdp / Math.max(1, pop);
+        const dest = [];
+        for (const n of Object.values(d.nations)) {
+          if (n.territory || n.removed || !(n.stats?.population > 2e6)) continue; // not Monaco or Liechtenstein
+          const gap = Math.log10(perHeadOf(n.stats) / Math.max(100, mine));
+          if (gap <= 0.05) continue;
+          // Few settle in dictatorships, except the rich ones that run on foreign workers (the Gulf).
+          const closed = n.autocracy && perHeadOf(n.stats) < 30000 ? 0.12 : 1;
+          const w = Math.sqrt(n.stats.population / 1e6) * Math.min(1.5, gap) ** 2 * (n.neighbor ? 3 : 1) * (this.freeMovement(n.iso) ? 3 : 1)
+            / (1 + (n.distance || 5000) / 3000) * (n.relation < -40 ? 0.2 : 1) * closed;
+          dest.push({ iso: n.iso, w });
+        }
+        dest.sort((a, b) => b.w - a.w);
+        const top = dest.slice(0, 5);
+        const t = top.reduce((a, x) => a + x.w, 0) || 1;
+        for (const x of top) add(me, x.iso, out * x.w / t, 'emigrant');
+      }
+    }
+    // People fleeing land you hold, back to the country it was taken from.
+    for (const x of this.insurgencies?.() || []) {
+      const s = x.s;
+      if (x.kind === 'puppet' || !s?.fleeRate || !s.iso) continue;
+      add(me, s.iso, s.fleeRate, 'fled');
+    }
+    // Refugees from wars elsewhere: from the country attacked into its neighbours (not you: that's a crisis).
+    for (const w of this.activeWars || []) {
+      if (w.attacker === 'player' || w.defender === 'player') continue;
+      const n = d.nations[w.defender];
+      if (!n?.stats?.population) continue;
+      const total = n.stats.population * 0.015 * (w.commit === 'total' ? 1.6 : w.commit === 'limited' ? 0.5 : 1);
+      const nb = (d.geo(n.iso)?.n || []).filter((iso) => iso !== w.attacker && iso !== me && d.nations[iso] && !d.nations[iso].territory)
+        .map((iso) => ({ iso, w: Math.sqrt(perHeadOf(d.nations[iso].stats)) }))
+        .sort((a, b) => b.w - a.w).slice(0, 3);
+      const t = nb.reduce((a, x) => a + x.w, 0) || 1;
+      for (const x of nb) add(n.iso, x.iso, total * x.w / t, 'world');
+    }
+    MIG_CACHE.set(this, { month: this.month, list });
+    return list;
   },
 
   /** Migration's part of what peoples do to the economy (added to peopleFx). */

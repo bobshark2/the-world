@@ -3,7 +3,7 @@
 // diplomacy, wars and the timeline's ripples in game.fx) and never changes it.
 import * as THREE from 'three';
 import { geoContains, geoEquirectangular, geoPath } from 'd3-geo';
-import { mapValues } from './game/mapData.js';
+import { mapValues, MIG_KINDS } from './game/mapData.js';
 import { change12 } from './game/commodities.js';
 import { startingSectors } from './game/sectors.js';
 import { visuals, onVisualsChange } from './visuals.js';
@@ -429,7 +429,7 @@ export function createGlobeFx(ctx) {
   };
   function updateLanes(dt) {
     const g = game;
-    const show = !!g && visuals.lanes && !g.over;
+    const show = !!g && visuals.lanes && !g.over && ctx.mapMode?.() !== 'migration'; // the Migration mode has its own arrows
     if (show) {
       const d = g.diplomacy;
       const sig = `${g.month}|${ctx.playerIso()}|${g.economy.policy.tariffs}|${g.activeWars.length}|${Object.values(d.nations).filter((n) => n.tariff || n.theirTariff || n.sanctioned || n.sanctionsUs).map((n) => `${n.iso}${n.tariff}${n.theirTariff}${+n.sanctioned}${+n.sanctionsUs}`).join(',')}`;
@@ -464,6 +464,157 @@ export function createGlobeFx(ctx) {
     }
     pos.needsUpdate = true;
     col.needsUpdate = true;
+  }
+
+  // ======================= Migration arrows =======================
+  // In the Migration map mode: an arrow for each big movement of people (game.migrationMap()), from where
+  // they leave to where they go. Width follows how many a year; chevrons run along it toward the head.
+  // Arrows between the same two countries bow to opposite sides, so coming and going don't overlap.
+  const ARROW_N = lite ? 10 : 18;
+  const arrowMat = new THREE.ShaderMaterial({
+    uniforms: { time: { value: 0 }, still: { value: 0 }, opacity: { value: 0 } },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      attribute vec4 rgba;
+      attribute vec3 arr; // x: 0..1 along, y: chevrons along the body, z: 1 on the head
+      attribute float side_;
+      varying vec4 vC;
+      varying vec3 vA;
+      varying float vSide;
+      void main() { vC = rgba; vA = arr; vSide = side_; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float time, still, opacity;
+      varying vec4 vC;
+      varying vec3 vA;
+      varying float vSide;
+      void main() {
+        float t = vA.x;
+        float start = smoothstep(0.0, 0.1, t);
+        float edge = 1.0 - 0.5 * pow(abs(vSide), 4.0);
+        float body = 1.0;
+        if (vA.z < 0.5) {
+          float ph = fract(t * vA.y + abs(vSide) * 0.6 - (still > 0.5 ? 0.0 : time * 0.9));
+          body = 0.5 + 0.5 * smoothstep(0.1, 0.25, ph) * smoothstep(0.75, 0.6, ph);
+        }
+        gl_FragColor = vec4(vC.rgb * (vA.z > 0.5 ? 1.15 : 1.0), vC.a * start * edge * body * opacity);
+      }`,
+  });
+  let arrowMesh = null;
+  let arrowSig = '';
+  let arrowFade = 0;
+  let arrowList = [];
+
+  /** The biggest flows: the top few of each kind first, then the biggest of the rest. */
+  function arrowSpecs(g) {
+    const all = (g.migrationMap?.() || []).filter((f) => byIso.has(f.from) && byIso.has(f.to) && !g.annexed?.[f.from] && !g.annexed?.[f.to]);
+    all.sort((a, b) => b.people - a.people);
+    const pick = new Set();
+    for (const k of Object.keys(MIG_KINDS)) all.filter((f) => f.kind === k).slice(0, lite ? 2 : 3).forEach((f) => pick.add(f));
+    for (const f of all) { if (pick.size >= ARROW_N) break; pick.add(f); }
+    return [...pick].slice(0, ARROW_N + 4);
+  }
+
+  function buildArrows(specs) {
+    if (arrowMesh) { scene.remove(arrowMesh); arrowMesh.geometry.dispose(); arrowMesh = null; }
+    arrowList = specs;
+    if (!specs.length) return;
+    // Width is relative to the flows that involve you; wars elsewhere can't drown them out.
+    const max = Math.max(1, ...specs.filter((s) => s.kind !== 'world').map((s) => s.people));
+    const pairs = new Map(); // arrows from the same place to the same place fan out
+    const pos = [];
+    const rgba = [];
+    const arr = [];
+    const sideA = [];
+    const index = [];
+    const up = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    const across = new THREE.Vector3();
+    const bow = new THREE.Vector3();
+    const col = new THREE.Color();
+    const SEGS = 36;
+    for (const s of specs) {
+      const ca = byIso.get(s.from);
+      const cb = byIso.get(s.to);
+      let a0 = lonLatToVec3(ca.anchor[0], ca.anchor[1], 1, new THREE.Vector3());
+      const b0 = lonLatToVec3(cb.anchor[0], cb.anchor[1], 1, new THREE.Vector3());
+      // People fleeing land you hold leave from that land: inside their old country, on the side facing you.
+      if (s.kind === 'fled') a0 = b0.clone().lerp(a0, Math.min(0.5, 0.07 / Math.max(0.01, b0.angleTo(a0)))).normalize();
+      const ang0 = a0.angleTo(b0);
+      if (ang0 < 0.004) continue;
+      // Pull both ends in a little, so the heads don't all pile onto one point.
+      const trim = Math.min(0.015, ang0 * 0.08) / ang0;
+      const a = a0.clone().lerp(b0, trim).normalize();
+      const b = b0.clone().lerp(a0, trim).normalize();
+      const ang = a.angleTo(b);
+      const key = `${s.from}>${s.to}`;
+      const nth = pairs.get(key) || 0;
+      pairs.set(key, nth + 1);
+      const vol = Math.min(s.kind === 'world' ? 0.7 : 1, Math.sqrt(s.people / max));
+      const width = 0.0022 + 0.0085 * vol;
+      const headLen = Math.min(0.3, (0.012 + width * 2.2) / Math.max(ang, 1e-3));
+      const h = 0.01 + ang * 0.09;
+      bow.crossVectors(a, b).normalize().multiplyScalar(Math.min(0.08, ang * 0.14) * (1 + 1.3 * nth) + 0.012 * nth);
+      const at = (t, out) => {
+        out.copy(a).lerp(b, t);
+        if (out.lengthSq() < 1e-6) out.set(0, 1, 0);
+        out.normalize().addScaledVector(bow, Math.sin(Math.PI * t));
+        return out.setLength(1.004 + h * Math.sin(Math.PI * t));
+      };
+      // Along the arrow: the body, a shoulder (the same point twice: body width, then head width), the tip.
+      const H = 1 - headLen;
+      const ts = [];
+      for (let i = 0; i <= SEGS; i++) ts.push([H * i / SEGS, width, 0]);
+      ts.push([H, width * 2.7, 1], [1, 0, 1]);
+      col.set(MIG_KINDS[s.kind].color);
+      const alpha = s.kind === 'world' ? 0.65 : 0.92;
+      const chev = Math.max(2, Math.round(ang / 0.035));
+      const base = pos.length / 3;
+      const p = new THREE.Vector3();
+      const q = new THREE.Vector3();
+      const r = new THREE.Vector3();
+      ts.forEach(([t, w, head], i) => {
+        at(t, p);
+        at(Math.min(1, t + 0.01), q);
+        at(Math.max(0, t - 0.01), r);
+        up.copy(p).normalize();
+        dir.copy(q).sub(r).normalize();
+        across.crossVectors(dir, up).normalize().multiplyScalar(w);
+        for (const k of [-1, 1]) {
+          pos.push(p.x + across.x * k, p.y + across.y * k, p.z + across.z * k);
+          rgba.push(col.r, col.g, col.b, alpha);
+          arr.push(t, chev, head);
+          sideA.push(k);
+        }
+        if (i < ts.length - 1) { const v = base + i * 2; index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2); }
+      });
+    }
+    if (!pos.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('rgba', new THREE.Float32BufferAttribute(rgba, 4));
+    geo.setAttribute('arr', new THREE.Float32BufferAttribute(arr, 3));
+    geo.setAttribute('side_', new THREE.Float32BufferAttribute(sideA, 1));
+    geo.setIndex(index);
+    arrowMesh = new THREE.Mesh(geo, arrowMat);
+    arrowMesh.renderOrder = 5;
+    arrowMesh.frustumCulled = false;
+    scene.add(arrowMesh);
+  }
+
+  function updateArrows(dt) {
+    const g = game;
+    const show = !!g && !g.over && ctx.mapMode?.() === 'migration';
+    if (show) {
+      const sig = `${g.month}|${ctx.playerIso()}`;
+      if (sig !== arrowSig) { arrowSig = sig; buildArrows(arrowSpecs(g)); }
+    }
+    arrowFade += clamp((show ? 1 : 0) - arrowFade, -dt * 2.5, dt * 2.5);
+    arrowMat.uniforms.opacity.value = arrowFade;
+    arrowMat.uniforms.time.value = clock;
+    arrowMat.uniforms.still.value = motion() ? 0 : 1;
+    if (arrowMesh) arrowMesh.visible = arrowFade > 0.01;
   }
 
   // ======================= Event ripples =======================
@@ -623,6 +774,7 @@ export function createGlobeFx(ctx) {
       updateSun(dt);
       updateLights(dt);
       updateLanes(dt);
+      updateArrows(dt);
       updateRipples(dt);
     },
     /** A small camera offset after the biggest events (zero otherwise). */
@@ -632,6 +784,7 @@ export function createGlobeFx(ctx) {
     stats: () => ({
       lights: lights ? lights.geometry.attributes.position.count : 0, lanes: laneList.map((l) => ({ broken: l.broken, n: l.n, color: `#${l.color.getHexString()}` })),
       ripples: ripples.filter((r) => r.mesh.visible).length, sunLon, dayNight,
+      arrows: arrowList.map((a) => `${a.from}>${a.to}:${a.kind}:${Math.round(a.people)}`),
       level: (iso) => level[isoIndex.get(iso)], flicker: (iso) => flick[isoIndex.get(iso)],
     }),
   };
