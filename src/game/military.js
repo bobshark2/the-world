@@ -124,7 +124,7 @@ export const hasTrait = (g, t) => !!g?.traits.includes(t);
 
 // ---------- Building your forces ----------
 /** Countries with conscription in 2026 (universal or selective). */
-const CONSCRIPTION = {
+export const CONSCRIPTION = {
   universal: ['PRK', 'KOR', 'ISR', 'TWN', 'SGP', 'FIN', 'EST', 'GRC', 'CYP', 'TUR', 'IRN', 'EGY', 'ERI', 'CUB', 'VNM', 'SYR', 'UKR', 'RUS', 'BLR', 'ARM', 'AZE', 'GEO', 'MNG', 'KAZ', 'UZB', 'TKM', 'TJK', 'KGZ', 'CHE', 'AUT', 'MMR', 'DZA', 'LAO', 'KHM', 'COL', 'VEN', 'BOL'],
   selective: ['NOR', 'SWE', 'DNK', 'LTU', 'LVA', 'THA', 'BRA', 'MEX', 'MAR', 'TUN', 'CHN', 'IDN', 'AGO', 'MOZ', 'SDN', 'CHL', 'PRY', 'ECU', 'PER', 'GTM', 'HRV'],
 };

@@ -1,4 +1,7 @@
 // Ties the economy and the legislature together and runs the monthly clock.
+import { dateOf, START_YEAR, setEra, ERA } from './era.js';
+import { startState, applyWorld } from './world1990.js';
+import './data1990.js'; // the 1990 tables (swapped in by setEra)
 import { rand, makeStream, useStream } from './rng.js';
 import { CRISIS, BALANCE, COMPLIANCE } from './econConfig.js';
 import { GROUP_KEYS } from './society.js';
@@ -73,6 +76,9 @@ export function describeChanges(changes, policy) {
 
 export class Game {
   constructor(country, leaderParty, settings) {
+    setEra(settings.era || '2026'); // first: every country table depends on it
+    this.era = ERA; // '2026' or '1990': which world it started in
+    if (ERA === '1990') { this.w90 = startState(); applyWorld(this.w90); } // who is still part of whom, names (world1990.js)
     // Every random draw in the simulation comes from this stream (settings.seed replays a game).
     this.rng = makeStream(settings.seed);
     useStream(this.rng);
@@ -1413,7 +1419,7 @@ export class Game {
 
   /** What a three-year cultural exchange costs. */
   exchangeCost() { return 0.00003 * this.economy.gdp; }
-  monthLabel(m) { const dt = new Date(Date.UTC(2026, m, 1)); return `${dt.toLocaleString('en', { month: 'short', timeZone: 'UTC' })} ${dt.getUTCFullYear()}`; }
+  monthLabel(m) { const dt = dateOf(m); return `${dt.toLocaleString('en', { month: 'short', timeZone: 'UTC' })} ${dt.getUTCFullYear()}`; }
   /** Chance a country accepts a friendship treaty. */
   treatyChance(iso) {
     const n = this.diplomacy.nations[iso];

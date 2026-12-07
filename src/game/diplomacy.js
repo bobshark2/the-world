@@ -12,6 +12,8 @@ import GEO from '../data/geo.json' with { type: 'json' };
 import { describe } from '../countryInfo.js';
 import { makeNameGenerator } from './names.js';
 import { startingLeader } from './leaders.js';
+import { ERA } from './era.js';
+import { isAbsorbed, eraName, worldState, onWorldChange, dividedStats } from './world1990.js';
 import { BLOCS, BLOC, DEALS, SANCTIONS, TIES, EXCLUSIVE, leaderTitle, blocKinds, blocBonus, the, The } from './worldData.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -78,19 +80,38 @@ export function relationColor(v) {
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
 
-// Countries by ISO3 code (one entry each, people only).
+// Countries by ISO3 code (one entry each, people only). In a 1990 world, parts of a union are left out,
+// East Germany and South Yemen are added, and names are those of the time (world1990.js).
 const COUNTRIES = {};
-for (const [raw, s] of Object.entries(STATS)) {
-  if (!s.iso3 || !(s.population > 0) || COUNTRIES[s.iso3]) continue;
-  const info = describe(raw);
-  COUNTRIES[s.iso3] = { iso: s.iso3, name: info.name, stats: s, territory: info.status.startsWith('Territory of') ? info.status.slice(13) : null };
+const BORN = {}; // countries born during this game
+function buildCountries() {
+  for (const k of Object.keys(COUNTRIES)) delete COUNTRIES[k];
+  for (const [raw, s] of Object.entries(STATS)) {
+    if (!s.iso3 || !(s.population > 0) || COUNTRIES[s.iso3] || isAbsorbed(s.iso3)) continue;
+    const info = describe(raw);
+    COUNTRIES[s.iso3] = { iso: s.iso3, name: eraName(s.iso3) || info.name, stats: s, territory: info.status.startsWith('Territory of') ? info.status.slice(13) : null };
+  }
+  for (const iso of worldState()?.divided || []) COUNTRIES[iso] = { iso, name: eraName(iso) || dividedStats(iso).name, stats: dividedStats(iso), territory: null };
+  Object.assign(COUNTRIES, BORN);
 }
+buildCountries();
+onWorldChange(buildCountries);
 export const countryName = (iso) => COUNTRIES[iso]?.name || iso;
 /** A new country born during a game (a region you let go): known by name from then on. */
-export function registerCountry(iso, name, stats) { COUNTRIES[iso] = { iso, name, stats, territory: null, born: true }; }
+export function registerCountry(iso, name, stats) { BORN[iso] = COUNTRIES[iso] = { iso, name, stats, territory: null, born: true }; }
+/** Forget the countries born in another game. */
+export function clearBorn() { for (const k of Object.keys(BORN)) { delete BORN[k]; } buildCountries(); }
 
 const tieMap = new Map();
-for (const [a, b, v] of TIES) { tieMap.set(`${a}:${b}`, v); tieMap.set(`${b}:${a}`, v); }
+let tieEra = null; // TIES changes with the era (data1990.js): rebuild the lookup when it does
+function tieOf(a, b) {
+  if (tieEra !== ERA) {
+    tieMap.clear();
+    for (const [x, y, v] of TIES) { tieMap.set(`${x}:${y}`, v); tieMap.set(`${y}:${x}`, v); }
+    tieEra = ERA;
+  }
+  return tieMap.get(`${a}:${b}`) ?? 0;
+}
 const blocsOf = (iso) => BLOCS.filter((b) => b.members.includes(iso));
 
 /** The relationship two countries start with in Realism mode. */
@@ -105,7 +126,7 @@ function tiesBaseline(a, b) {
   if (GEO[a]?.n.includes(b)) v += 5;
   if (hasRealDeal(a, b)) v += 8;
   if (SANCTIONS.some(([x, y]) => (x === a && y === b) || (x === b && y === a))) v -= 30;
-  v += tieMap.get(`${a}:${b}`) ?? 0;
+  v += tieOf(a, b);
   return v;
 }
 

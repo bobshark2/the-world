@@ -1,4 +1,5 @@
 // Small SVG line charts for the economy tab, with markers where laws passed and major events hit.
+import { dateOf, START_YEAR } from './era.js';
 import { fmtMonth, esc } from '../format.js';
 import { POLICY, formatPolicy } from './policies.js';
 
@@ -61,7 +62,7 @@ export function lineChart(history, series, opts = {}) {
   const zero = min < 0 && max > 0 ? `<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${y(0)}" y2="${y(0)}" stroke="rgba(255,255,255,0.25)" stroke-dasharray="3 3"/>` : '';
   const last = history[history.length - 1];
   const legend = series.map((s) => `<span><i class="dot" style="background:${s.color}"></i>${s.label} <b>${Number.isFinite(last[s.key]) ? fmt(last[s.key]) : '–'}</b></span>`).join('');
-  const date = (m) => fmtMonth(new Date(Date.UTC(2026, m, 1)));
+  const date = (m) => fmtMonth(dateOf(m));
   const marks = opts.markers === false ? '' : markerSvg(m0, m1, x);
   let hl = '';
   if (ctx.highlight !== null && ctx.highlight >= m0 && ctx.highlight <= m1) {
@@ -133,7 +134,7 @@ const DELTA_KEYS = [['growth', 'Growth', '%'], ['inflation', 'Inflation', '%'], 
 export function markerTip(ids) {
   const items = ids.split(',').map(Number).map((i) => ctx.timeline[i]).filter(Boolean).sort((a, b) => b.imp - a.imp);
   if (!items.length) return '';
-  const date = (m) => fmtMonth(new Date(Date.UTC(2026, m, 1)));
+  const date = (m) => fmtMonth(dateOf(m));
   const rows = items.slice(0, 4).map((t) => {
     const how = t.kind === 'bill' ? { bill: 'Your bill passed', signed: 'You signed it', override: 'Passed over your veto', decree: 'Executive order' }[t.how] || 'Became law' : '';
     const changes = t.changes ? Object.entries(t.changes).slice(0, 3).map(([k, v]) => `<div class="tip-change">${esc(POLICY[k]?.label || k)} → <b>${esc(formatPolicy(k, v))}</b></div>`).join('') : '';

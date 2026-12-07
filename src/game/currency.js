@@ -13,6 +13,7 @@ import { rand } from './rng.js';
 import { newCommodities, stepCommodities } from './commodities.js';
 import { COMMODITIES, BALANCE, TRADE } from './econConfig.js';
 import CURRENCY_DATA from '../data/currency.json' with { type: 'json' };
+import { ERA } from './era.js';
 import { TARGET_INFLATION, NEUTRAL_REAL_RATE } from './bank.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -21,16 +22,16 @@ const wealthOf = (gdpPerPerson) => clamp(Math.log10(Math.max(1, gdpPerPerson) / 
 /** Euro area members (Bulgaria joined on 1 January 2026). */
 export const EURO_AREA = ['AUT', 'BEL', 'BGR', 'HRV', 'CYP', 'EST', 'FIN', 'FRA', 'DEU', 'GRC', 'IRL', 'ITA', 'LVA', 'LTU', 'LUX', 'MLT', 'NLD', 'PRT', 'SVK', 'SVN', 'ESP'];
 /** Countries that simply use the euro or the dollar without a say in setting rates. */
-const ADOPTED = { MNE: 'EUR', XKX: 'EUR', AND: 'EUR', MCO: 'EUR', SMR: 'EUR', VAT: 'EUR', ECU: 'USD', SLV: 'USD', PAN: 'USD', TLS: 'USD', FSM: 'USD', MHL: 'USD', PLW: 'USD', ZWE: 'USD' };
+export const ADOPTED = { MNE: 'EUR', XKX: 'EUR', AND: 'EUR', MCO: 'EUR', SMR: 'EUR', VAT: 'EUR', ECU: 'USD', SLV: 'USD', PAN: 'USD', TLS: 'USD', FSM: 'USD', MHL: 'USD', PLW: 'USD', ZWE: 'USD' };
 /** Fixed exchange rates (approximate list of hard pegs). */
-const PEGS = {
+export const PEGS = {
   SAU: 'USD', ARE: 'USD', QAT: 'USD', BHR: 'USD', OMN: 'USD', JOR: 'USD', BHS: 'USD', BRB: 'USD', BLZ: 'USD', DJI: 'USD', AWG: 'USD', CUW: 'USD', TKM: 'USD', ERI: 'USD',
   DNK: 'EUR', BIH: 'EUR', CPV: 'EUR', COM: 'EUR', STP: 'EUR',
   // CFA francs, pegged to the euro
   BEN: 'EUR', BFA: 'EUR', CIV: 'EUR', GNB: 'EUR', MLI: 'EUR', NER: 'EUR', SEN: 'EUR', TGO: 'EUR',
   CMR: 'EUR', CAF: 'EUR', TCD: 'EUR', COG: 'EUR', GNQ: 'EUR', GAB: 'EUR',
 };
-const EXTRA = {
+export const EXTRA = {
   TWN: { code: 'TWD', name: 'New Taiwan Dollar', perUsd: 30.5, reserves: 5.8e11, imports: 55, exports: 63 },
   VEN: { code: 'VES', name: 'Bolívar', perUsd: 250, reserves: 1e10, imports: 15, exports: 20 },
   BGR: { code: 'EUR', name: 'Euro', perUsd: 0.885 },
@@ -49,8 +50,10 @@ export const ANCHORS = ANCHOR_NAME;
 /** The rest of the world: the US and euro-area interest rates the anchors set. */
 export class World {
   constructor() {
-    this.usRate = 3.75; // Federal Reserve, early 2026
-    this.ecbRate = 2.0; // European Central Bank
+    this.usRate = ERA === '1990' ? 8.25 : 3.75; // Federal Reserve, early 2026 (or 1990)
+    this.ecbRate = ERA === '1990' ? 8.0 : 2.0; // European Central Bank (in 1990, the Bundesbank)
+    // In 1990 rates were far higher; the gap closes over the decade.
+    this.highRates = ERA === '1990' ? { us: 2.5, ecb: 4 } : null;
     this.slowdown = 0; // global slowdowns pull rates down for a while
     this.commodities = newCommodities(); // oil, food and metals price indices (100 = 2026)
   }
@@ -58,8 +61,9 @@ export class World {
   step() {
     this.slowdown *= 0.95;
     stepCommodities(this.commodities, this.slowdown);
-    const usTarget = 3.25 - 1.5 * this.slowdown;
-    const ecbTarget = 2.0 - 1.2 * this.slowdown;
+    if (this.highRates) { this.highRates.us *= 0.99; this.highRates.ecb *= 0.99; }
+    const usTarget = 3.25 + (this.highRates?.us || 0) - 1.5 * this.slowdown;
+    const ecbTarget = 2.0 + (this.highRates?.ecb || 0) - 1.2 * this.slowdown;
     const move = (rate, target) => {
       const gap = target - rate;
       if (Math.abs(gap) >= 0.25 && rand() < 0.2) return rate + 0.25 * Math.sign(gap);

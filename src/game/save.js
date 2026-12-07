@@ -1,5 +1,7 @@
 // Saving and loading a game. The whole game is an object graph (with class instances, shared
 // references, Maps and Sets), so it is written as a table of nodes that point at each other by number.
+import { setEra } from './era.js';
+import { applyWorld } from './world1990.js';
 import { rand, makeStream, useStream } from './rng.js';
 import { Game } from './game.js';
 import { Economy } from '../economy.js';
@@ -199,6 +201,8 @@ export function deserialize(text) {
   if (!(data.v >= 1 && data.v <= SAVE_VERSION)) throw new Error('This save is from an incompatible version of the game.');
   const game = decode(data.nodes);
   if (!(game instanceof Game)) throw new Error('Not a saved game.');
+  setEra(game.era || '2026'); // before anything reads the country tables
+  if (game.era === '1990' && game.w90) applyWorld(game.w90);
   setPartySystem(game.country.stats.iso3, { free: !!game.freed });
   // Saves before version 3 had no seeded stream: start one.
   if (!game.rng) game.rng = makeStream();

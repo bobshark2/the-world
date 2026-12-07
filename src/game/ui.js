@@ -1,4 +1,5 @@
 // Game interface: top bar, dashboard tabs (Country / Policy / Legislature), pop-ups.
+import { dateOf, START_YEAR } from './era.js';
 import { billName } from './billNames.js';
 import { Game, COSTS, DECREE_LIMIT, OUSTER_OPTIONS, MODE_OPTIONS, SHUTDOWN_ACTIONS, describeChanges, FORECAST_TOL } from './game.js';
 import { RATINGS, RATING_NOTES, PREMIUM } from './credit.js';
@@ -39,7 +40,7 @@ import { visuals, setVisual, VISUAL_OPTIONS } from '../visuals.js';
 const $ = (id) => document.getElementById(id);
 const SECONDS_PER_MONTH = 10; // at normal speed; fast is 3x, fastest 8x
 
-export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent', events: 'normal', cycles: true, world: 'realism',
+export const settings = { ouster: 'simple', mode: 'endless', bank: 'independent', events: 'normal', cycles: true, world: 'realism', era: '2026',
   // Which kinds of news stop the clock (decisions always do).
   pauseFor: { votes: false, elections: false, war: false, intel: false, insurgency: false, other: false } };
 
@@ -83,7 +84,7 @@ export function showSetup(country, onStart) {
       <p class="muted">${real?.regime
         ? `${esc(country.name)} is a ${esc(REGIME_TYPES[real.regime.type].label.toLowerCase())} run by the ${esc(real.regime.ruling)}. There are no elections. Choose the faction of its Central Committee you rise from: you become ${esc(real.regime.title)}, and you rule as long as the Committee, the army and the streets let you.`
         : real
-        ? `Choose the party you lead. These are ${esc(country.name)}'s real parties, with their seats in the ${partySystem.chamber} as of January 2026 (scaled to 100) and recent polling. Lead the governing party, or take on a harder challenge.${partySystem.threshold ? ` Parties need ${partySystem.threshold}% of the vote to win seats.` : ''}`
+        ? `Choose the party you lead. These are ${esc(country.name)}'s real parties, with their seats in the ${partySystem.chamber} as of January ${START_YEAR} (scaled to 100) and recent polling. Lead the governing party, or take on a harder challenge.${partySystem.threshold ? ` Parties need ${partySystem.threshold}% of the vote to win seats.` : ''}`
         : "Choose the party you lead. You'll start as the largest party, but without a majority."}</p>
       <div class="party-cards">
         ${order.map((id) => PARTY[id]).map((p) => `
@@ -578,7 +579,7 @@ function renderHud() {
   if (!hd.querySelector('.day')) hd.innerHTML = '<span class="day"></span><span class="yr"></span><i class="month-bar"><i></i></i>';
   shownDay = 0;
   showDay();
-  const nc = g.noConfidence ? `<span class="chip bad">⚠ ${g.regime ? 'Plenum against you' : 'No-confidence vote'} ${fmtMonth(new Date(Date.UTC(2026, g.noConfidence.voteAt, 1)))}</span>` : '';
+  const nc = g.noConfidence ? `<span class="chip bad">⚠ ${g.regime ? 'Plenum against you' : 'No-confidence vote'} ${fmtMonth(dateOf(g.noConfidence.voteAt))}</span>` : '';
   const est = g.regime ? g.moodEstimate : null;
   $('hud-stats').innerHTML = `
     <span class="chip" title="Political capital: spend it on meetings, promises, executive orders and campaigning">⚡ ${Math.floor(g.capital)}</span>
@@ -588,8 +589,8 @@ function renderHud() {
     ${g.shutdown ? `<span class="chip bad" title="Government shutdown: no budget has passed">⛔ Shutdown · ${g.shutdownMonths + 1} mo</span>` : ''}
     ${g.economy.rating >= 6 ? `<span class="chip bad" title="Credit rating">💳 ${g.rating}</span>` : ''}
     <span class="chip ${g.economy.inflation > 6 ? 'bad' : ''}" title="Inflation · national bank interest rate">📈 ${pct(g.economy.inflation)} · 🏦 ${g.bank.rate.toFixed(2)}%</span>
-    ${g.nextElection != null ? `<span class="chip" title="Next legislative election">🗳 ${fmtMonth(new Date(Date.UTC(2026, g.nextElection, 1)))}</span>` : `<span class="chip" title="${esc(g.regimeType.blurb)}">★ ${esc(g.regimeTitle)}</span>`}
-    ${g.nextLeaderElection !== null ? `<span class="chip ${g.monthsToLeaderElection <= 6 ? 'bad' : ''}" title="Leader election: lose it and the game is over">🏛 You face voters ${fmtMonth(new Date(Date.UTC(2026, g.nextLeaderElection, 1)))}</span>` : ''}
+    ${g.nextElection != null ? `<span class="chip" title="Next legislative election">🗳 ${fmtMonth(dateOf(g.nextElection))}</span>` : `<span class="chip" title="${esc(g.regimeType.blurb)}">★ ${esc(g.regimeTitle)}</span>`}
+    ${g.nextLeaderElection !== null ? `<span class="chip ${g.monthsToLeaderElection <= 6 ? 'bad' : ''}" title="Leader election: lose it and the game is over">🏛 You face voters ${fmtMonth(dateOf(g.nextLeaderElection))}</span>` : ''}
     ${nc}`;
   // Keep the dashboard just below the top bar, however many lines the chips take (PC layout).
   const dash = $('dashboard');
@@ -632,15 +633,15 @@ function renderCountry() {
     ${row('Budget balance', `<span class="${balance >= 0 ? 'good' : 'bad'}">${money(balance, 2)}/yr</span>`)}
     ${row('Government debt', `${money(e.debt, 2)} (${pct(e.debtPct, 0)} of GDP)`)}
     ${row('Inflation', pct(e.inflation))}
-    ${row('Crime <span class="muted">(2026 = 100)</span>', `<span class="${e.crime > 105 ? 'bad' : e.crime < 95 ? 'good' : ''}">${Math.round(e.crime)}</span>`)}
+    ${row(`Crime <span class="muted">(${START_YEAR} = 100)</span>`, `<span class="${e.crime > 105 ? 'bad' : e.crime < 95 ? 'good' : ''}">${Math.round(e.crime)}</span>`)}
     ${row('Interest rate', `${game.bank.rate.toFixed(2)}%`)}
     ${e.currency.isAnchor ? '' : row('GDP at today\'s exchange rate', money(e.gdp * e.currency.q, 2))}
-    <div class="muted small">Money is shown in 2026 US dollars, at January 2026 exchange rates.</div>
+    <div class="muted small">Money is shown in 2026 US dollars${START_YEAR !== 2026 ? ' (adjusted for inflation since ' + START_YEAR + ')' : ''}, at January ${START_YEAR} exchange rates.</div>
     <div class="section">Approval and crime</div>
-    ${lineChart(game.history, [{ key: 'approval', label: 'Approval', color: '#ffd166' }, { key: 'crime', label: 'Crime (2026 = 100)', color: '#e5989b' }], { unit: '' })}
+    ${lineChart(game.history, [{ key: 'approval', label: 'Approval', color: '#ffd166' }, { key: 'crime', label: `Crime (${START_YEAR} = 100)`, color: '#e5989b' }], { unit: '' })}
     <div class="muted small">Markers show laws passed (gold) and major events (red, or green for good news). Hover or tap one to see what changed; click to highlight that month on every chart.</div>
     <div class="section">News</div>
-    <div class="news">${game.news.slice(0, 12).map((n) => `<div class="news-item ${n.tone}"><span>${fmtMonth(new Date(Date.UTC(2026, n.month, 1)))}</span> ${esc(n.text)}</div>`).join('')}</div>`;
+    <div class="news">${game.news.slice(0, 12).map((n) => `<div class="news-item ${n.tone}"><span>${fmtMonth(dateOf(n.month))}</span> ${esc(n.text)}</div>`).join('')}</div>`;
 }
 
 function sectorTable(e) {
@@ -667,7 +668,7 @@ function groupTable(e) {
       <td class="${a < 35 ? 'bad' : a >= 55 ? 'good' : ''}">${pct(a, 0)}</td>
     </tr>`;
   }).join('');
-  return `<table class="group-table"><thead><tr><th>Group</th><th title="Before tax, per worker a year, in 2026 money">Income</th><th title="After tax and benefits, in 2026 money: adjusted for inflation, so it falls when prices rise faster than pay. The change is since you took office.">Take-home <span class="muted small">(real, 2026 $)</span></th><th>Approve</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table class="group-table"><thead><tr><th>Group</th><th title="Before tax, per worker a year, in 2026 money">Income</th><th title="After tax and benefits, in 2026 money: adjusted for inflation, so it falls when prices rise faster than pay. The change is since you took office.">Take-home <span class="muted small">(real, ${START_YEAR} $)</span></th><th>Approve</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function housingRows(e) {
@@ -699,7 +700,7 @@ function renderEconomy() {
   const bankControls = forced ? forcedRateNote(g)
     : g.bankMode === 'independent'
     ? `${row('Governor', `${esc(gov.name)} · <b>${STANCES[gov.stance].label}</b>`)}
-       ${row('Term ends', fmtMonth(new Date(Date.UTC(2026, gov.termEnds, 1))))}
+       ${row('Term ends', fmtMonth(dateOf(gov.termEnds)))}
        <div class="btns">
          <button class="secondary" data-lean="-1" ${g.capital >= COSTS.pressure ? '' : 'disabled'}>Push for a cut (${COSTS.pressure}⚡)</button>
          <button class="secondary" data-lean="1" ${g.capital >= COSTS.pressure ? '' : 'disabled'}>Push for a rise (${COSTS.pressure}⚡)</button>
@@ -728,7 +729,7 @@ function renderEconomy() {
     ${row('Unemployment (normal level)', `${pct(e.unemployment)} (${pct(e.naturalUnemployment)})`)}
     ${row('GDP growth', pct(e.gdpGrowth))}
     ${row('Government debt', `${pct(e.debtPct, 0)} of GDP`)}
-    ${row('Interest on the debt', `${money(e.interest, 2)}/yr`, ' <span class="muted small" title="In 2026 dollars: the interest paid beyond what inflation wipes off the debt">ⓘ</span>')}
+    ${row('Interest on the debt', `${money(e.interest, 2)}/yr`, ` <span class="muted small" title="In 2026 dollars: the interest paid beyond what inflation wipes off the debt">ⓘ</span>`)}
     <div class="section">Inflation and interest rate</div>
     ${lineChart(g.history, [{ key: 'inflation', label: 'Inflation', color: '#ff7b7b' }, { key: 'rate', label: 'Interest rate', color: '#8ecae6' }], { band: [1, 3] })}
     ${cur.regime === 'union' ? '' : `<div class="section">Currency value abroad (start = 100, after inflation)</div>
@@ -800,10 +801,10 @@ function currencyBox(g) {
     <div class="box-title">💱 Currency · ${esc(cur.name)} (${esc(cur.code)})</div>
     ${row('Set-up', regime)}
     ${cur.isAnchor ? '' : row('Exchange rate', `<b>${fxRate(cur.perUsd)}</b> per US dollar`)}
-    ${cur.regime === 'union' ? '' : row('Value abroad, after inflation', `${sign(change)} since 2026 · ${sign(year)} this year`)}
+    ${cur.regime === 'union' ? '' : row('Value abroad, after inflation', `${sign(change)} since ${START_YEAR} · ${sign(year)} this year`)}
     ${cur.regime === 'union' ? '' : row('Reserves', `${money(cur.reserves)} (${cur.reserveMonths(e).toFixed(1)} months of imports)`)}
     ${cur.regime === 'peg' ? row('Pressure on the peg', pressure) : ''}
-    ${cur.regime === 'union' && !cur.imports ? '' : row('Trade balance', `<span class="${cur.tradeBalance < TRADE.deficitWarn ? 'bad' : cur.tradeBalance >= 0 ? 'good' : ''}">${cur.tradeBalance >= 0 ? '+' : ''}${cur.tradeBalance.toFixed(1)}% of GDP</span> <span class="muted">(${(cur.tradeGap || 0) >= 0 ? '+' : ''}${(cur.tradeGap || 0).toFixed(1)} since 2026)</span>`)}
+    ${cur.regime === 'union' && !cur.imports ? '' : row('Trade balance', `<span class="${cur.tradeBalance < TRADE.deficitWarn ? 'bad' : cur.tradeBalance >= 0 ? 'good' : ''}">${cur.tradeBalance >= 0 ? '+' : ''}${cur.tradeBalance.toFixed(1)}% of GDP</span> <span class="muted">(${(cur.tradeGap || 0) >= 0 ? '+' : ''}${(cur.tradeGap || 0).toFixed(1)} since ${START_YEAR})</span>`)}
     ${cur.fxDebt >= 0.05 ? row('Government debt owed in foreign currency', pct(cur.fxDebt * 100, 0)) : ''}
     <div class="muted small">${cur.regime === 'union'
       ? 'No exchange rate of your own: if prices rise faster here than in the rest of the euro area, your goods get dearer abroad and the economy slows until they catch up.'
@@ -951,7 +952,7 @@ function renderTimeline() {
   let html = '';
   let year = null;
   for (const x of list) {
-    const dt = new Date(Date.UTC(2026, x.month, 1));
+    const dt = dateOf(x.month);
     const y = dt.getUTCFullYear();
     if (y !== year) { year = y; html += `<div class="tl-year">${y}</div>`; }
     html += `<div class="tl-row imp${x.imp} ${x.tone}">
@@ -962,7 +963,7 @@ function renderTimeline() {
   }
   body.innerHTML = `
     <div class="title">Timeline</div>
-    <div class="status">${esc(g.country.name)} since ${fmtMonth(new Date(Date.UTC(2026, start, 1)))} · ${years < 1 ? `${Math.max(0, g.month - start)} months` : `${years.toFixed(1)} years`} in office</div>
+    <div class="status">${esc(g.country.name)} since ${fmtMonth(dateOf(start))} · ${years < 1 ? `${Math.max(0, g.month - start)} months` : `${years.toFixed(1)} years`} in office</div>
     <div class="tl-sum">
       <span class="chip">📜 ${count('laws')} laws</span>
       <span class="chip">⚔️ ${(g.wars || []).filter((w) => w.playerSide).length} wars of yours · ${(g.wars || []).filter((w) => !w.playerSide).length} elsewhere</span>
@@ -1028,7 +1029,7 @@ function regimeWorldHtml(g) {
     ${row('Nuclear weapons', nukeLabel)}
     ${c.nuke === 1 ? row('Device ready', g.canTest ? 'Now' : `in about ${N.build - (g.month - c.nukeSince)} months`) : ''}
     ${c.nuke ? row('Leverage abroad', `${Math.round(c.leverage)} of 100`) : ''}
-    ${g.month < c.freezeUntil ? `<div class="note warn">You promised to freeze testing until ${fmtMonth(new Date(Date.UTC(2026, c.freezeUntil, 1)))}. Testing before then breaks the deal.</div>` : ''}
+    ${g.month < c.freezeUntil ? `<div class="note warn">You promised to freeze testing until ${fmtMonth(dateOf(c.freezeUntil))}. Testing before then breaks the deal.</div>` : ''}
     <div class="btns">
       ${c.nuke ? '' : `<button class="secondary" data-nuke="start" ${g.capital >= N.startCapital ? '' : 'disabled'}>Start a secret programme (⚡${N.startCapital})</button>`}
       ${c.nuke ? `<button class="danger" data-nuke="test" ${g.canTest && g.capital >= N.testCapital ? '' : 'disabled'}>${c.nuke === 1 ? 'Test a nuclear device' : 'Nuclear and missile tests'} (⚡${N.testCapital})</button>` : ''}
@@ -1055,7 +1056,7 @@ function regimeEndHtml(g) {
     <div class="section">🕊️ The way out</div>
     <div class="muted small">Lead your country to democracy: first open up, then legalise opposition parties, then hold free elections. Each step angers hardliners, the secret police and the army, who may try a coup. If you get there, the Committee's factions become ordinary parties and you face the voters.</div>
     ${t ? row('Stage', ['', 'Openness', 'Free elections set', 'Democracy'][step]) : ''}
-    ${t?.electionAt != null && step === 2 ? row('Free elections', `${fmtMonth(new Date(Date.UTC(2026, t.electionAt, 1)))} (${t.electionAt - g.month} months)`) : ''}
+    ${t?.electionAt != null && step === 2 ? row('Free elections', `${fmtMonth(dateOf(t.electionAt))} (${t.electionAt - g.month} months)`) : ''}
     <div class="btns">
       ${!t ? `<button class="primary" data-end="open" ${g.capital >= K.reform.openCapital ? '' : 'disabled'}>1. Open up: free the press and the internet (⚡${K.reform.openCapital})</button>` : ''}
       ${step === 1 ? `<button class="primary" data-end="parties" ${g.capital >= K.reform.partiesCapital && g.month - t.since >= K.reform.gap ? '' : 'disabled'} title="${g.month - t.since < K.reform.gap ? `Possible in ${K.reform.gap - (g.month - t.since)} months` : ''}">2. Legalise opposition parties and call elections (⚡${K.reform.partiesCapital})</button>` : ''}
@@ -1128,7 +1129,7 @@ function renderPeople() {
       ${meter(x.griev, x.griev >= 50 ? 'bad' : '')}
       ${row('In middle or higher incomes', pct(x.skill * 100, 0))}
       ${row('Out of work (est.)', pct(x.gu ?? e.unemployment, 1))}
-      ${x.occ ? '<div class="muted small">Ruled under your occupation policy (Military tab). Once the land is made part of the country they are treated like any other minority.</div>' : `<div class="muted small">Treated as: <b>${esc(STATUS_LABEL[x.status])}</b>${x.status !== x.status0 ? ` (was ${esc(STATUS_LABEL[x.status0].toLowerCase())} ${x.annexed ? 'when the land became yours' : 'in 2026'})` : ''}</div>
+      ${x.occ ? '<div class="muted small">Ruled under your occupation policy (Military tab). Once the land is made part of the country they are treated like any other minority.</div>' : `<div class="muted small">Treated as: <b>${esc(STATUS_LABEL[x.status])}</b>${x.status !== x.status0 ? ` (was ${esc(STATUS_LABEL[x.status0].toLowerCase())} ${x.annexed ? 'when the land became yours' : `in ${START_YEAR}`})` : ''}</div>
       ${statusBtns(x)}`}</div>`;
   };
   body.innerHTML = `
@@ -1138,10 +1139,10 @@ function renderPeople() {
     <div class="muted small">${esc(p.majority.name)}: ${pct(Math.max(0, 1 - minority) * 100, 0)} · immigrants and their children: ${pct(g.immigrantShare * 100, 1)}</div>
 
     <div class="section">Social tension</div>
-    ${row('Tension', `<span class="${p.tension >= 50 ? 'bad' : ''}">${Math.round(p.tension)} of 100</span> <span class="muted small">(2026: ${Math.round(p.tension0)})</span>`)}
+    ${row('Tension', `<span class="${p.tension >= 50 ? 'bad' : ''}">${Math.round(p.tension)} of 100</span> <span class="muted small">(${START_YEAR}: ${Math.round(p.tension0)})</span>`)}
     ${meter(p.tension, p.tension >= 50 ? 'bad' : '')}
     <div class="muted small">Rises with newcomers who haven't settled in and are poor and out of work, with angry minorities, with crime, and when arrivals come faster than people are used to. ${dT > 3 ? `Nationalist parties are drawing about ${Math.round((g.tensionVote('national') - 1) * 100)}% more votes than they would.` : ''}</div>
-    ${row('Unsettled, low-income people', `${p.unint.toFixed(1)} per 100 <span class="muted small">(2026: ${p.unint0.toFixed(1)})</span>`)}
+    ${row('Unsettled, low-income people', `${p.unint.toFixed(1)} per 100 <span class="muted small">(${START_YEAR}: ${p.unint0.toFixed(1)})</span>`)}
     ${row('Crime from failed integration', `<span class="${(e.peopleFx?.crime || 0) > 0.02 ? 'bad' : (e.peopleFx?.crime || 0) < -0.02 ? 'good' : ''}">${(e.peopleFx?.crime || 0) >= 0 ? '+' : ''}${Math.round((e.peopleFx?.crime || 0) * 100)}%</span>`)}
 
     <div class="section">Arrivals</div>
@@ -1237,7 +1238,7 @@ function migrationHtml(g) {
     <div class="muted small">Legal arrivals, roughly: ${p.sources.map((x) => `${esc(x.name)} ${pct(x.share * 100, 0)}`).join(' · ')}. Neighbours, poorer countries, places with family already here, and places in turmoil send the most.</div>
 
     <div class="section">Without papers</div>
-    ${row('Undocumented people', `<span class="${du > 0.002 ? 'bad' : du < -0.002 ? 'good' : ''}">${pct(u * 100, 2)}</span> of the population <span class="muted small">(2026: ${pct((p.undoc0 || 0) * 100, 2)})</span>`)}
+    ${row('Undocumented people', `<span class="${du > 0.002 ? 'bad' : du < -0.002 ? 'good' : ''}">${pct(u * 100, 2)}</span> of the population <span class="muted small">(${START_YEAR}: ${pct((p.undoc0 || 0) * 100, 2)})</span>`)}
     ${row('Arriving illegally', `about ${pct((p.illegalRate || 0) * 100, 2)} a year`)}
     ${row('Leaving, deported or getting papers', `about ${pct(g.undocLeaveRate() * 100, 0)} of them a year`)}
     ${top.map((x) => `<div class="row small"><span style="width:38%">${esc(x.name)}</span><span style="flex:1">${`<div class="progress"><i style="width:${(x.share / maxU) * 100}%"></i></div>`}</span><span style="margin-left:8px">${pct(x.share * 100, 2)}</span></div>`).join('')}
@@ -1250,9 +1251,9 @@ function migrationHtml(g) {
     ${past.length ? `<div class="muted small">Earlier: ${past.map((c) => `${esc(c.name)} (${esc(CRISIS_WHY[c.why])}, ${esc(g.monthLabel(c.start))}): took in ${pct(c.taken * 100, 2)}`).join(' · ')}</div>` : ''}
 
     <div class="section">Emigration</div>
-    ${row('Skilled people leaving', `<span class="${drainUp > 0.0005 ? 'bad' : ''}">${pct(dr.rate * 100, 2)}</span> of them a year <span class="muted small">(2026: ${pct(dr.rate0 * 100, 2)})</span>`)}
+    ${row('Skilled people leaving', `<span class="${drainUp > 0.0005 ? 'bad' : ''}">${pct(dr.rate * 100, 2)}</span> of them a year <span class="muted small">(${START_YEAR}: ${pct(dr.rate0 * 100, 2)})</span>`)}
     ${row('People living abroad', pct(dr.abroad * 100, 1))}
-    ${Math.abs(dr.remit) > 0.0002 ? row('Money sent home (change since 2026)', `${dr.remit >= 0 ? '+' : ''}${(dr.remit * 100).toFixed(2)}% of GDP`) : ''}
+    ${Math.abs(dr.remit) > 0.0002 ? row(`Money sent home (change since ${START_YEAR})`, `${dr.remit >= 0 ? '+' : ''}${(dr.remit * 100).toFixed(2)}% of GDP`) : ''}
     <div class="muted small">Doctors, engineers and the young leave poor, repressive or war-torn countries, and when minorities are persecuted or jobs dry up. Every one lost costs productivity; those abroad send money home, which softens the blow.</div>`;
 }
 const DIR_WORDS = { N: 'in the north', NE: 'in the north-east', E: 'in the east', SE: 'in the south-east', S: 'in the south', SW: 'in the south-west', W: 'in the west', NW: 'in the north-west' };
@@ -1363,7 +1364,7 @@ function renderWorld() {
     <div class="muted small">${summitWait > 0 ? `Next summit possible in ${summitWait} months. ` : ''}Tap a country on the globe, or in a list below, to see your relations and act.</div>
     <div class="section">Standing</div>
     ${row('Standing in the world', relSpan(d.standing))}
-    ${row('Trade, compared with 2026', pct(d.tradeVolume(p) * 100, 0))}
+    ${row(`Trade, compared with ${START_YEAR}`, pct(d.tradeVolume(p) * 100, 0))}
     ${row('Tariffs on imports', `${d.customsUnion ? `${d.customsUnion.short} common tariff: ` : ''}${p.tariffs ?? 0}%`)}
     ${row('Tariff income', `${money(rev)}/yr (${pct((rev / e.gdp) * 100, 2)} of GDP)`)}
     ${row('Share of imports paying tariffs', pct(d.tariffBase(p) * 100, 0))}
@@ -1386,7 +1387,7 @@ function renderWorld() {
     <div class="section">History</div>
     <div class="muted small">Standing in the world</div>
     ${lineChart(g.history, [{ key: 'standing', label: 'Standing', color: '#7bd88f' }], { unit: '' })}
-    <div class="muted small">Trade (2026 = 100)</div>
+    <div class="muted small">Trade (${START_YEAR} = 100)</div>
     ${lineChart(g.history, [{ key: 'trade', label: 'Trade', color: '#8ecae6' }], { unit: '' })}`;
   const body = $('dash-body');
   body.querySelector('[data-act="map"]').addEventListener('click', toggleRelationsMap);
@@ -1612,7 +1613,7 @@ function resistanceHtml(list) {
   const g = game;
   return list.map((o) => {
     const t = g.occTaker(o);
-    const since = fmtMonth(new Date(Date.UTC(2026, o.since, 1)));
+    const since = fmtMonth(dateOf(o.since));
     return `<div class="bloc"><div class="bloc-head"><b>${esc(o.movement)}</b> <span class="muted small">led by ${esc(o.chief)}</span></div>
       <div class="small">${o.kind === 'yours' ? '<b>Land taken from you</b>' : esc(g.occPeople(o).name) + (o.kind === 'annex' ? ' (annexed)' : ': an occupied region')}, held by ${t ? `<a class="link" data-iso="${t.iso}">${esc(t.name)}</a>` : 'a foreign power'} since ${since}${o.status === 'territory' ? ' · now a self-governing territory' : ''} · ${compact(o.pop)} people</div>
       <div class="row"><span>Resistance</span><span>${resistLabel(o.unrest)}</span></div>
@@ -1676,7 +1677,7 @@ function renderBudget() {
   const inc = e.income;
   const year = g.date.getUTCFullYear();
   const status = g.budgetDebate
-    ? `<div class="box">Your ${year} budget is being debated. The legislature returns it in ${fmtMonth(new Date(Date.UTC(2026, g.budgetDebate.returnAt, 1)))}.</div>`
+    ? `<div class="box">Your ${year} budget is being debated. The legislature returns it in ${fmtMonth(dateOf(g.budgetDebate.returnAt))}.</div>`
     : `<div class="muted small">You propose a new budget every January. Next: January ${year + 1}.</div>`;
   const healthShort = e.budget.health < e.healthNeed * 0.97;
   const r = e.rating;
@@ -1689,7 +1690,7 @@ function renderBudget() {
       <div class="box-title">💳 Credit rating: <span class="rating r${r}">${g.rating}</span> · outlook ${outlookTxt}</div>
       <div class="muted small">${RATING_NOTES[r]}</div>
       ${row('Extra interest lenders charge', `${e.debtPremium.toFixed(2)} pts <span class="muted">(${PREMIUM[r]} at this rating)</span>`)}
-      ${row('Next review', fmtMonth(new Date(Date.UTC(2026, nextReview, 1))))}
+      ${row('Next review', fmtMonth(dateOf(nextReview)))}
       <div class="rating-scale">${RATINGS.map((x, i) => `<span class="${i === r ? 'on' : ''} r${i}">${x}</span>`).join('')}</div>
       <div class="muted small">Agencies look at debt for a country of your income, the deficit, inflation and growth. Downgrades raise borrowing costs; below B, a debt crisis can strike.</div>
     </div>
@@ -1702,7 +1703,7 @@ function renderBudget() {
     ${e.subsidyCost ? row('First-time buyer subsidy', `${money(e.subsidyCost)}/yr`) : ''}
     ${e.industryCost ? row('Farm subsidies & industrial policy', `${money(e.industryCost)}/yr`) : ''}
     ${e.blocDues ? row('Net payments to shared bloc budgets', `${money(e.blocDues)}/yr`) : ''}
-    ${Object.entries(programCosts(e)).map(([k, v]) => row(`${PROGRAM_LABELS[k]} <span class="muted">(change since 2026)</span>`, `${v < 0 ? '−' : '+'}${money(Math.abs(v))}/yr`)).join('')}
+    ${Object.entries(programCosts(e)).map(([k, v]) => row(`${PROGRAM_LABELS[k]} <span class="muted">(change since ${START_YEAR})</span>`, `${v < 0 ? '−' : '+'}${money(Math.abs(v))}/yr`)).join('')}
     ${row('Intelligence agency', `${money(e.agencyCost)}/yr`)}
     ${e.basesCost ? row('New bases abroad', `${money(e.basesCost)}/yr`) : ''}
     ${g.eventSpend?.year === year && g.eventSpend.total ? row('One-off spending from your decisions this year', `${g.eventSpend.total < 0 ? '−' : ''}${money(Math.abs(g.eventSpend.total))} <span class="muted">(on the debt)</span>`) : ''}
@@ -1715,9 +1716,9 @@ function renderBudget() {
     ${row(`Property tax (${e.policy.propertyTax.toFixed(1)}%)`, `${money(inc.byTax.propertyTax || 0)}/yr`)}
     ${inc.byTax.carbonTax ? row('Carbon tax', `${money(inc.byTax.carbonTax)}/yr`) : ''}
     ${inc.byTax.fund ? row('Transfer from the national fund', `${money(inc.byTax.fund)}/yr`) : ''}
-    ${inc.byTax.commodities ? row('Oil & mining royalties <span class="muted">(vs 2026 prices)</span>', `${inc.byTax.commodities < 0 ? '−' : '+'}${money(Math.abs(inc.byTax.commodities))}/yr`) : ''}
+    ${inc.byTax.commodities ? row(`Oil & mining royalties <span class="muted">(vs ${START_YEAR} prices)</span>`, `${inc.byTax.commodities < 0 ? '−' : '+'}${money(Math.abs(inc.byTax.commodities))}/yr`) : ''}
     ${inc.byTax.tariffs ? row('Tariffs', `${money(inc.byTax.tariffs)}/yr`) : ''}
-    ${Object.entries(inc.newTaxes || {}).map(([k, v]) => row(`${REVENUE_LABELS[k]} <span class="muted">(change since 2026)</span>`, `${v < 0 ? '−' : '+'}${money(Math.abs(v))}/yr`)).join('')}
+    ${Object.entries(inc.newTaxes || {}).map(([k, v]) => row(`${REVENUE_LABELS[k]} <span class="muted">(change since ${START_YEAR})</span>`, `${v < 0 ? '−' : '+'}${money(Math.abs(v))}/yr`)).join('')}
     ${inc.byTax.blocFunds ? row('Money from shared bloc budgets', `${money(inc.byTax.blocFunds)}/yr`) : ''}
     ${row('<b>Tax income</b>', `<b>${money(inc.total, 2)}/yr</b>`)}
     <div class="section">Balance</div>
@@ -1765,7 +1766,7 @@ function debtBox(g) {
     <input type="range" id="debt-mix" min="${lo * 100}" max="${hi * 100}" step="5" value="${Math.round(e.shortTarget * 100)}" />
     <div class="muted small">Short-term debt is usually cheaper, but it reprices within months when rates rise, and lenders worry about rolling over a big pile of it. Long-term debt locks in today's rate for years.</div>
     <div class="section">National fund</div>
-    ${row('Sovereign wealth fund', `<b>${money(fund, 2)}</b>${e.fund0 ? ` <span class="muted">(${fund >= e.fund0 ? '+' : '−'}${money(Math.abs(fund - e.fund0))} since 2026)</span>` : ''}`)}
+    ${row('Sovereign wealth fund', `<b>${money(fund, 2)}</b>${e.fund0 ? ` <span class="muted">(${fund >= e.fund0 ? '+' : '−'}${money(Math.abs(fund - e.fund0))} since ${START_YEAR})</span>` : ''}`)}
     ${inc.saved ? row('Commodity windfall saved this year', `${money(inc.saved)}/yr`) : ''}
     <label class="radio sub"><input type="checkbox" data-fund="save" ${e.fundRule.save ? 'checked' : ''}/> Save commodity windfalls in the fund instead of spending them</label>
     <label class="radio sub"><input type="checkbox" data-fund="draw" ${e.fundRule.draw ? 'checked' : ''} ${fund > 0 ? '' : 'disabled'}/> Spend ${BALANCE.fund.draw * 100}% of the fund each year (${money(fund * BALANCE.fund.draw)}/yr)</label>
@@ -1782,7 +1783,7 @@ function commodityBox(g) {
   const yr = (k) => { const v = (Math.exp(change12(c, k)) - 1) * 100; return `<span class="${Math.abs(v) < 5 ? 'muted' : v > 0 ? 'warn' : 'good'}">${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(0)}% in a year</span>`; };
   const producer = (e.sectors.oilRents || 0) + (e.sectors.miningRents || 0) >= 3;
   const hist = g.history.filter((h) => h.oil !== undefined);
-  return `<div class="section">World prices (2026 = 100)</div>
+  return `<div class="section">World prices (${START_YEAR} = 100)</div>
     ${COMMODITY_KEYS.map((k) => row(COMMODITY_LABELS[k], `<b>${Math.round(c[k])}</b> ${yr(k)}`)).join('')}
     ${row(producer ? 'Windfall from oil and mining prices' : 'Oil and food prices are adding to inflation', producer
       ? `${(fx.windfallPct ?? 0) >= 0 ? '+' : '−'}${Math.abs(fx.windfallPct ?? 0).toFixed(1)}% of GDP <span class="muted">(${Math.abs(fx.revenuePct ?? 0).toFixed(1)}% to the budget)</span>`
@@ -2094,7 +2095,7 @@ function forecastRecord(g) {
       const inRange = a >= p.lo - FORECAST_TOL[k] && a <= p.hi + FORECAST_TOL[k];
       return `<tr><td>${label}</td><td>${fmtRange(p, d, unit)}</td><td><b>${sNum(a, d)}${unit}</b></td><td class="${inRange ? 'good' : 'bad'}">${inRange ? '✓' : '✗'}</td></tr>`;
     }).join('');
-    return `<details class="fc-rec"><summary><b>${esc(f.name)}</b> <span class="muted small">· ${fmtMonth(new Date(Date.UTC(2026, f.month, 1)))} · ${f.hits}/${Object.keys(FC_LABELS).length} right</span></summary>
+    return `<details class="fc-rec"><summary><b>${esc(f.name)}</b> <span class="muted small">· ${fmtMonth(dateOf(f.month))} · ${f.hits}/${Object.keys(FC_LABELS).length} right</span></summary>
       <table class="fc-table"><tr><th></th><th>Predicted</th><th>Actual</th><th></th></tr>${cells}</table></details>`;
   }).join('');
   return `<details class="box fc-box" ${fcRecordOpen ? 'open' : ''}>
@@ -2146,7 +2147,7 @@ function legislatorCard(m) {
   const pet = m.pet ? `${m.pet.dir > 0 ? 'Raise' : 'Lower'} ${POLICY[m.pet.key].label.toLowerCase()}` : 'Nothing in particular';
   const tags = [
     m.bribedUntil >= g.month ? '💰 On your payroll' : '',
-    m.promise ? `🤝 Promised: ${m.promise.dir > 0 ? 'raise' : 'lower'} ${POLICY[m.promise.key].label.toLowerCase()} by ${fmtMonth(new Date(Date.UTC(2026, m.promise.deadline, 1)))}${m.promise.byAide ? ` (made by your ${game.aideTitle})` : ''}` : '',
+    m.promise ? `🤝 Promised: ${m.promise.dir > 0 ? 'raise' : 'lower'} ${POLICY[m.promise.key].label.toLowerCase()} by ${fmtMonth(dateOf(m.promise.deadline))}${m.promise.byAide ? ` (made by your ${game.aideTitle})` : ''}` : '',
     m.betrayed ? '💔 You broke a promise to them' : '',
   ].filter(Boolean);
   const stances = [];
@@ -2190,7 +2191,7 @@ function renderLegislature() {
   let nc = '';
   if (g.noConfidence) {
     const w = g.noConfidenceWhip();
-    nc = `<div class="box alert-box"><div class="box-title">⚠ No-confidence vote ${fmtMonth(new Date(Date.UTC(2026, g.noConfidence.voteAt, 1)))}</div>
+    nc = `<div class="box alert-box"><div class="box-title">⚠ No-confidence vote ${fmtMonth(dateOf(g.noConfidence.voteAt))}</div>
       <div>Likely to vote you out: <b class="${w.remove >= w.needed ? 'bad' : 'good'}">${w.remove}</b> (needs ${w.needed})</div>
       <div class="muted small">${g.regime ? 'Win Committee members over before the plenum.' : 'Win legislators over before the vote.'}</div></div>`;
   }
@@ -2199,7 +2200,7 @@ function renderLegislature() {
     <div class="title">${partySystem.real ? esc(partySystem.chamber) : 'Legislature'}</div>
     <div class="muted small">${g.regime
     ? `${esc(g.regime.ruling)} · ${esc(g.regimeType.label)}. Its factions bargain over every law: bills need 51 votes. There are no elections; removing you takes ${g.ousterVotes} votes at a plenum. Committee loyalty: <b class="${g.eliteLoyalty < -0.15 ? 'bad' : g.eliteLoyalty > 0.2 ? 'good' : ''}">${g.eliteLoyalty >= 0 ? '+' : ''}${Math.round(g.eliteLoyalty * 100)}</b>.`
-    : `Bills need 51 votes. Removing you needs ${g.ousterVotes}. Next election ${fmtMonth(new Date(Date.UTC(2026, g.nextElection, 1)))} (${g.monthsToElection} months).`}</div>
+    : `Bills need 51 votes. Removing you needs ${g.ousterVotes}. Next election ${fmtMonth(dateOf(g.nextElection))} (${g.monthsToElection} months).`}</div>
     ${nc}
     ${aideHtml(g)}
     ${hemicycle(g.members)}
@@ -2598,7 +2599,7 @@ function buildHtml(g) {
     <div class="bloc"><div class="bloc-head"><b>Military service</b> <span class="muted small">Now: ${esc(DRAFT[mil.draft].label)}${mil.draft0 !== mil.draft ? ` (was ${esc(DRAFT[mil.draft0].label.toLowerCase())})` : ''}</span></div>
       <div class="muted small">${esc(DRAFT[mil.draft].blurb)} Changing it needs a vote.</div>
       <div class="btns">${Object.entries(DRAFT).map(([k, x]) => `<button class="${k === mil.draft ? 'primary' : 'secondary'}" data-build="draft" data-k="${k}" ${k === mil.draft || g.capital < MIL_COSTS.draft ? 'disabled' : ''} title="${esc(x.blurb)}">${esc(x.label)}</button>`).join('')}</div>
-      ${e.conscripts > 1000 ? `<div class="muted small">${num(e.conscripts)} more people in uniform than in 2026, out of the workforce.</div>` : ''}</div>
+      ${e.conscripts > 1000 ? `<div class="muted small">${num(e.conscripts)} more people in uniform than in ${START_YEAR}, out of the workforce.</div>` : ''}</div>
     <div class="bloc"><div class="bloc-head"><b>Where the money goes</b> <span class="muted small">${pct(e.budget.defence, 1)} of GDP on defence</span></div>
       ${row('People (pay, more troops)', pct(sp.personnel * 100, 0))}
       ${row('Equipment (more and newer kit)', pct(sp.equipment * 100, 0))}
@@ -2606,11 +2607,11 @@ function buildHtml(g) {
       <div class="btns"><button class="secondary" data-build="split" ${g.capital >= MIL_COSTS.split ? '' : 'disabled'}>Change the plan (⚡${MIL_COSTS.split})</button></div></div>
     <div class="bloc"><div class="bloc-head"><b>Doctrine</b> <span class="muted small">Now: ${esc(DOCTRINES[mil.doctrine].label)}</span></div>
       <div class="muted small">${esc(DOCTRINES[mil.doctrine].blurb)}</div>
-      ${mil.doctrineChange ? `<div class="small warn">Retraining for ${esc(DOCTRINES[mil.doctrineChange.to].label.toLowerCase())}: ready ${fmtMonth(new Date(Date.UTC(2026, mil.doctrineChange.at, 1)))}.</div>` : ''}
+      ${mil.doctrineChange ? `<div class="small warn">Retraining for ${esc(DOCTRINES[mil.doctrineChange.to].label.toLowerCase())}: ready ${fmtMonth(dateOf(mil.doctrineChange.at))}.</div>` : ''}
       <div class="btns">${Object.entries(DOCTRINES).map(([k, x]) => `<button class="${k === mil.doctrine ? 'primary' : 'secondary'}" data-build="doctrine" data-k="${k}" ${k === mil.doctrine || mil.doctrineChange || g.capital < MIL_COSTS.doctrine ? 'disabled' : ''} title="${esc(x.blurb)}">${esc(x.label)}</button>`).join('')}</div></div>
     <div class="bloc"><div class="bloc-head"><b>Arms industry</b> <span class="muted small">Level ${mil.industry} of 3</span></div>
       <div class="muted small">Home-made equipment costs less (each level adds 12% to what your equipment budget buys), factories surge production in wartime, and exports bring in money and friends among your customers.${licence ? ` <b>${esc(licence.name)}</b> would help you build it under licence, at half the price.` : ' Close friends with an arms seller can build it under licence: half the price, and possible for poorer countries.'}</div>
-      ${ib ? `<div class="small warn">Building level ${ib.level}${ib.partner ? ` with ${esc(d.nations[ib.partner]?.name ?? ib.partner)}` : ''}: ready ${fmtMonth(new Date(Date.UTC(2026, ib.at, 1)))}.</div>` : ''}
+      ${ib ? `<div class="small warn">Building level ${ib.level}${ib.partner ? ` with ${esc(d.nations[ib.partner]?.name ?? ib.partner)}` : ''}: ready ${fmtMonth(dateOf(ib.at))}.</div>` : ''}
       <div class="btns"><button class="secondary" data-build="industry" ${ind.ok ? '' : 'disabled'} title="${esc(ind.why || '')}">Expand it: ${money(g.industryCost() * (licence ? DEFENCE.industry.licenceDiscount : 1))} over 2 years (⚡${MIL_COSTS.industry})</button></div>
       ${!ind.ok && !ib && mil.industry < 3 ? `<div class="muted small">${esc(ind.why)}</div>` : ''}</div>
     <div class="bloc"><div class="bloc-head"><b>Buy weapons abroad</b></div>
@@ -2635,7 +2636,7 @@ function defenceHtml(g) {
   const lvlBtns = (levels, cur, build, kind, check) => `<div class="btns">${levels.map((L, i) => { const c = check(i); const on = i === (build?.level ?? cur); return `<button class="${on ? 'primary' : 'secondary'}" data-build="${kind}" data-k="${i}" ${on || !c.ok ? 'disabled' : ''} title="${esc(`${L.blurb}${L.cost ? ` About ${money(L.cost * g.economy.gdp)} a year.` : ''}${c.ok || on ? '' : ` ${c.why}`}`)}">${esc(L.label)}</button>`; }).join('')}</div>`;
   const lc = g.legionCheck();
   const missions = g.missionOptions();
-  const ready = (b) => (b ? `<div class="small warn">Building up to ${esc((b.kind === 'r' ? R : S).levels[b.level].label.toLowerCase())}: ready ${fmtMonth(new Date(Date.UTC(2026, Math.ceil(b.at), 1)))}.</div>` : '');
+  const ready = (b) => (b ? `<div class="small warn">Building up to ${esc((b.kind === 'r' ? R : S).levels[b.level].label.toLowerCase())}: ready ${fmtMonth(dateOf(Math.ceil(b.at)))}.</div>` : '');
   return `
     <div class="bloc"><div class="bloc-head"><b>Reserves</b> <span class="muted small">Now: ${esc(R.levels[mil.reserves].label)}${mil.reserves ? ` · about ${num(mil.troops * g.reserveSize())} reservists` : ''}</span></div>
       <div class="muted small">Cheap in peacetime. When you are attacked, reservists are called up over ${R.mobilise} months and the army swells; attackers count them. Called-up reservists leave their jobs. Half as many without conscription.</div>
@@ -2651,7 +2652,7 @@ function defenceHtml(g) {
       <div class="btns"><button class="${mil.legion ? 'danger' : 'secondary'}" data-build="legion" ${lc.ok ? '' : 'disabled'} title="${esc(lc.why || '')}">${mil.legion ? 'Disband it (⚡5)' : `Found a foreign legion (⚡${DEFENCE.legion.capital})`}</button></div></div>
     <div class="bloc"><div class="bloc-head"><b>Peacekeeping</b> <span class="muted small">Combat experience: ${Math.round((mil.experience || 0) * 100)}% · troops ${Math.round(DEFENCE.peace.qualityPer * (mil.experience || 0) * 100)}% better</span></div>
       <div class="muted small">Send troops on UN missions for two years. They come back with experience that makes your whole army better, the UN covers the cost, and the host and the world are grateful. Some may not come back. Winning a war gives experience too.</div>
-      ${mil.missions.map((m) => `<div class="row"><span>${num(m.troops)} in ${esc(d.nations[m.iso]?.name ?? m.iso)} <span class="muted small">until ${fmtMonth(new Date(Date.UTC(2026, m.until, 1)))}${m.killed ? ` · ${m.killed} killed` : ''}</span></span><span><button class="secondary small-btn" data-build="recall" data-k="${m.iso}">Bring them home</button></span></div>`).join('')}
+      ${mil.missions.map((m) => `<div class="row"><span>${num(m.troops)} in ${esc(d.nations[m.iso]?.name ?? m.iso)} <span class="muted small">until ${fmtMonth(dateOf(m.until))}${m.killed ? ` · ${m.killed} killed` : ''}</span></span><span><button class="secondary small-btn" data-build="recall" data-k="${m.iso}">Bring them home</button></span></div>`).join('')}
       ${missions.length ? missions.map((n) => { const cs = g.missionCheck(n.iso, 'small'); const cl = g.missionCheck(n.iso, 'large'); return `<div class="row"><span><a class="link" data-iso="${n.iso}">${esc(n.name)}</a> <span class="muted small">${n.danger >= 1.4 ? 'dangerous' : n.danger >= 0.9 ? 'some risk' : 'quiet'}</span></span><span><button class="secondary small-btn" data-build="mission" data-k="${n.iso}" data-s="small" ${cs.ok ? '' : 'disabled'} title="${esc(cs.why || '')}">${num(g.missionSize('small'))} troops</button> <button class="secondary small-btn" data-build="mission" data-k="${n.iso}" data-s="large" ${cl.ok ? '' : 'disabled'} title="${esc(cl.why || '')}">${num(g.missionSize('large'))}</button></span></div>`; }).join('') : '<div class="muted small">No UN missions need troops right now.</div>'}
       <div class="muted small">Sending a contingent costs ⚡${DEFENCE.peace.capital}.</div></div>`;
 }
@@ -2678,7 +2679,7 @@ function insurgencyHtml(g) {
         const label = busy ? (k === 'raid' ? 'Raid under way…' : 'Gathering intelligence…') : `${esc(a.label)}${k === 'raid' ? ` (${Math.round(g.raidOdds(s) * 100)}%)` : ''} ⚡${a.capital}`;
         return `<button class="secondary" data-coin-act="${x.key}" data-k="${k}" ${!busy && g.capital >= a.capital ? '' : 'disabled'} title="${esc(a.blurb)}">${label}</button>`;
       };
-      return `<div class="bloc"><div class="bloc-head"><a class="link" data-iso="${s.newIso || x.iso}">${esc(x.name)}</a> <span class="muted small">${cw ? 'Self-governing territory' : kindLabel[x.kind]} since ${fmtMonth(new Date(Date.UTC(2026, s.since, 1)))}${s.autonomy && !cw ? ' · self-rule' : ''}</span></div>
+      return `<div class="bloc"><div class="bloc-head"><a class="link" data-iso="${s.newIso || x.iso}">${esc(x.name)}</a> <span class="muted small">${cw ? 'Self-governing territory' : kindLabel[x.kind]} since ${fmtMonth(dateOf(s.since))}${s.autonomy && !cw ? ' · self-rule' : ''}</span></div>
         <div class="ins-bar"><i style="width:${Math.round(u * 100)}%" class="${u > 0.6 ? 'bad' : u > 0.25 ? 'warn' : 'good'}"></i></div>
         <div class="small">Insurgency: ${level}${u > 0 ? ` (${Math.round(u * 100)}%)` : ''}${s.movement && u > 0 ? ` · ${esc(s.movement)}, led by ${esc(s.chief)}` : ''}${s.highMonths >= 3 && x.kind !== 'puppet' ? ' · <span class="bad">close to breaking free</span>' : ''}</div>
         ${cw ? `<div class="small">Resentment of your rule: <span class="${s.resent > 0.5 ? 'bad' : s.resent > 0.3 ? 'warn' : 'good'}">${Math.round(s.resent * 100)}%</span> <span class="muted">${s.resent > 0.5 ? '· a demand for an independence vote is coming' : s.resent > 0.35 ? '· protests can turn violent' : '· calm for now, but it builds over time'}</span></div>` : ''}
@@ -2724,14 +2725,14 @@ function occPeopleHtml(g, x) {
     <div class="muted small">${esc(P.blurb)}${!g.regime ? ' Settling and expelling are laws the legislature must pass.' : ''}</div>
     <div class="btns"><button class="secondary" data-occ-consent="${x.key}" ${cc.ok ? '' : 'disabled'} title="${esc(cc.ok ? 'Ask the people there whether they want to join your country. A yes makes the legislature and the world far more willing to accept it.' : cc.why)}">Ask them to vote on joining ⚡${POP.occ.consentCapital}</button>
       <button class="secondary" data-occ-join="${x.key}" ${ic.ok ? '' : 'disabled'} title="${esc(ic.ok ? (ic.vote ? `Make it part of your country by law. About ${g.integrateVotes(x.key)} of 100 legislators would vote yes.` : 'Decree that it is part of your country.') : ic.why)}">Make it part of the country ⚡${POP.occ.integrateCapital}</button></div>
-    ${s.consent ? `<div class="muted small">They voted ${Math.round(s.consent.yes * 100)}% to join in ${fmtMonth(new Date(Date.UTC(2026, s.consent.month, 1)))}.</div>` : ''}
+    ${s.consent ? `<div class="muted small">They voted ${Math.round(s.consent.yes * 100)}% to join in ${fmtMonth(dateOf(s.consent.month))}.</div>` : ''}
   </div>`;
 }
 function integratedHtml(g) {
   const list = g.integratedLand;
   if (!list.length) return '';
   return `<div class="section">Land made part of the country</div>
-    ${list.map((o) => `<div class="row"><span>${esc(o.name)}</span><span class="muted small">since ${fmtMonth(new Date(Date.UTC(2026, o.integratedAt, 1)))}${o.consent?.yes > 0.5 ? ' · by their vote' : ' · not recognised abroad'}</span></div>`).join('')}`;
+    ${list.map((o) => `<div class="row"><span>${esc(o.name)}</span><span class="muted small">since ${fmtMonth(dateOf(o.integratedAt))}${o.consent?.yes > 0.5 ? ' · by their vote' : ' · not recognised abroad'}</span></div>`).join('')}`;
 }
 function bindInsurgency(root) {
   const g = game;
@@ -2830,7 +2831,7 @@ function abroadHtml(g) {
   const ready = (b) => b.ready <= g.month;
   return `<div class="bloc"><div class="bloc-head"><b>Your bases abroad</b> <span class="muted small">${mil.abroad.length || 'none'}</span></div>
       <div class="muted small">Wars are fought at a distance: the farther the target, the less of your force arrives. A campaign is launched from home or from your best base that the host lets you use. Hosts refuse to be used against a country they are on good terms with or allied to; against one they merely don't mind, only close friends of yours (50+) agree. Client states always agree. The campaign planner shows every launch point and why. A base next to the target lets you march in without a landing from the sea.</div>
-      ${mil.abroad.map((b) => `<div class="row"><span>${esc(d.nations[b.iso]?.name ?? b.iso)} <span class="muted small">${ready(b) ? '' : `· ready ${fmtMonth(new Date(Date.UTC(2026, b.ready, 1)))}`}${b.paid ? ` · ${money(g.baseUpkeep())}/yr` : ''}</span></span><span><button class="secondary small-btn" data-build="leave" data-k="${b.iso}" ${g.capital >= MIL_COSTS.leaveBase ? '' : 'disabled'}>Close (⚡${MIL_COSTS.leaveBase})</button></span></div>`).join('')}
+      ${mil.abroad.map((b) => `<div class="row"><span>${esc(d.nations[b.iso]?.name ?? b.iso)} <span class="muted small">${ready(b) ? '' : `· ready ${fmtMonth(dateOf(b.ready))}`}${b.paid ? ` · ${money(g.baseUpkeep())}/yr` : ''}</span></span><span><button class="secondary small-btn" data-build="leave" data-k="${b.iso}" ${g.capital >= MIL_COSTS.leaveBase ? '' : 'disabled'}>Close (⚡${MIL_COSTS.leaveBase})</button></span></div>`).join('')}
       <div class="btns"><button class="secondary" data-build="abroad" ${g.capital >= MIL_COSTS.baseAbroad ? '' : 'disabled'}>Ask a country for a base (⚡${MIL_COSTS.baseAbroad})</button></div>
       <div class="muted small">A new base takes 6 months to set up and costs about ${money(g.baseUpkeep())} a year. Hosts must be close friends (relations 50+, or 30+ for allies); a host that turns hostile will throw you out.</div></div>`;
 }
@@ -2952,7 +2953,7 @@ function warHtml(g, w) {
     <div class="small">${esc(g.frontText(w))}</div>
     <div class="front"><span>${you ? 'You' : esc(g.sideName(w.attacker))}</span><div class="progress two"><i style="width:${pctBar}%"></i></div><span>${you ? 'Them' : esc(g.sideName(w.defender))}</span></div>
     ${killedHead}
-    ${w.started ? '<div class="muted small">Losses counted from January 2026.</div>' : ''}
+    ${w.started ? `<div class="muted small">Losses counted from January ${START_YEAR}.</div>` : ''}
     ${allies.length ? row('Joined the fighting', allies.map((x) => esc(g.sideName(x.iso))).join(', ')) : ''}
     ${controls}</div>`;
 }

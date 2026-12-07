@@ -149,7 +149,7 @@ export const TIES = [
 
 /** What leaders are called (most others: President). */
 const PRIME_MINISTER = ['GBR', 'CAN', 'AUS', 'NZL', 'IND', 'JPN', 'ITA', 'ESP', 'NLD', 'BEL', 'SWE', 'NOR', 'DNK', 'FIN', 'IRL', 'GRC', 'PRT', 'CZE', 'SVK', 'HUN', 'POL', 'ISR', 'PAK', 'BGD', 'THA', 'MYS', 'SGP', 'NPL', 'LKA', 'BTN', 'LUX', 'MLT', 'EST', 'LVA', 'LTU', 'HRV', 'SVN', 'BGR', 'ROU', 'ALB', 'MKD', 'MNE', 'SRB', 'GEO', 'ARM', 'ISL', 'JAM', 'TTO', 'BHS', 'BRB', 'FJI', 'PNG', 'ETH', 'IRQ', 'LBN', 'CAM', 'KHM', 'MUS', 'LSO', 'SLB', 'VUT', 'TON', 'WSM', 'BLZ', 'GRD', 'LCA', 'VCT', 'ATG', 'KNA', 'DMA', 'TUV', 'AND', 'CYM'];
-const TITLES = {
+export const TITLES = {
   DEU: 'Chancellor', AUT: 'Chancellor', SAU: 'King', MAR: 'King', JOR: 'King', ESW: 'King', SWZ: 'King',
   QAT: 'Emir', KWT: 'Emir', OMN: 'Sultan', BRN: 'Sultan', ARE: 'President', BHR: 'King',
   IRN: 'Supreme Leader', PRK: 'Supreme Leader', CHN: 'President', VNM: 'General Secretary', LAO: 'President', CUB: 'President',

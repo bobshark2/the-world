@@ -4,6 +4,7 @@
 // unemployment, inflation, government debt and central-government tax revenue as % of GDP.
 // Starting tax rates are "effective" rates calibrated so that the model's tax income matches
 // that real figure. Money is shown in constant 2026 dollars. From there it's a game, not a forecast.
+import { dateOf, START_YEAR } from './game/era.js';
 import { rand } from './game/rng.js';
 import { commodityEffects } from './game/commodities.js';
 import { old65Start, stepAgeing } from './game/demography.js';
@@ -280,7 +281,7 @@ export class Economy {
   get debtPct() { return (this.debt / this.gdp) * 100; }
   get treasury() { return -this.debt; }
   set treasury(v) { this.debt = -v; }
-  get date() { return new Date(Date.UTC(2026, this.month, 1)); }
+  get date() { return dateOf(this.month); }
   get gdpGrowth() {
     const n = this.gdpHistory.length;
     return n >= 3 ? ((this.gdp / this.gdpHistory[0]) ** (12 / n) - 1) * 100 : NORMAL_GDP_GROWTH * 100;
