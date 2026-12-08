@@ -59,6 +59,11 @@ export const EVENT_INFO = {
   rightsReport: { imp: 1, kind: 'unrest', origin: 'self' },
   birthCrisis: { imp: 2, kind: 'unrest', origin: 'self' },
   schoolClosures: { imp: 1, kind: 'unrest', origin: 'self' },
+  newDrug: { imp: 1, kind: 'disaster', origin: 'self' },
+  overdoseCrisis: { imp: 2, kind: 'unrest', origin: 'self' },
+  youthCrisis: { imp: 1, kind: 'unrest', origin: 'self' },
+  obesityCrisis: { imp: 1, kind: 'unrest', origin: 'self' },
+  aiLayoffs: { imp: 2, kind: 'unrest', origin: 'self' },
 };
 
 /** Ripple colours by kind. */

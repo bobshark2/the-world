@@ -25,13 +25,13 @@ const FACTIONS = {
   hard: {
     name: 'Hardliner faction', short: 'HL', color: '#b5121b', base: 'national', lr: 9,
     blurb: 'Party purists: the state owns the economy, the party controls the press, and nothing comes in from outside.',
-    wants: { income: 1.0, corporate: 1.2, stateOwnership: 4, pressFreedom: 3, surveillance: 3, foreignInvestment: 3, capitalControls: 2.7, competition: 0, unionRights: 1, immigration: 0, skilledVisas: 0, refugees: 0, tariffs: 3, foreignBuyers: 2, drugPolicy: 0, mandatoryMinimums: 3, profiling: 2, policeSize: 4, industrialPolicy: 2.3, dueProcess: 2, prisons: 2 },
+    wants: { income: 1.0, corporate: 1.2, stateOwnership: 4, pressFreedom: 3, surveillance: 3, foreignInvestment: 3, capitalControls: 2.7, competition: 0, unionRights: 1, immigration: 0, skilledVisas: 0, refugees: 0, tariffs: 3, foreignBuyers: 2, drugPolicy: 0, mandatoryMinimums: 3, profiling: 2, policeSize: 4, industrialPolicy: 2.3, dueProcess: 2, prisons: 2, socialMediaAge: 2, aiRules: 1 },
     budget: { health: 1.0, education: 1.0, welfare: 1.0, infrastructure: 1.0, defence: 1.3, admin: 1.1 },
   },
   reform: {
     name: 'Reformist faction', short: 'RF', color: '#2a9d8f', base: 'liberty', lr: 5,
     blurb: 'Open up the economy the way China did after 1978: private business, foreign investment, a looser grip.',
-    wants: { income: 0.9, corporate: 0.8, sales: 1.0, payroll: 0.9, stateOwnership: 2, pressFreedom: 2, surveillance: 1, foreignInvestment: 1, capitalControls: 1, competition: 2, skilledVisas: 3, tariffs: 1, immigration: 1, unionRights: 1, policeSize: 2, mandatoryMinimums: 1, profiling: 1, dueProcess: 1, courtFastLane: 1 },
+    wants: { income: 0.9, corporate: 0.8, sales: 1.0, payroll: 0.9, stateOwnership: 2, pressFreedom: 2, surveillance: 1, foreignInvestment: 1, capitalControls: 1, competition: 2, skilledVisas: 3, tariffs: 1, immigration: 1, unionRights: 1, policeSize: 2, mandatoryMinimums: 1, profiling: 1, dueProcess: 1, courtFastLane: 1, retraining: 1 },
     budget: { health: 1.0, education: 1.2, welfare: 0.9, infrastructure: 1.2, defence: 0.8, admin: 0.9 },
   },
   army: {
@@ -43,13 +43,13 @@ const FACTIONS = {
   security: {
     name: 'Security faction', short: 'SEC', color: '#3d405b', base: 'national', lr: 9.5,
     blurb: 'The secret police: cameras everywhere, informants in every block, and harsh courts.',
-    wants: { stateOwnership: 3, pressFreedom: 3, surveillance: 3, policeSize: 4, policeArms: 4, profiling: 3, mandatoryMinimums: 3, judgeHarsh: 0, judgeLenient: 1, capitalControls: 2.7, immigration: 0, foreignInvestment: 3, dueProcess: 3, prisons: 2, gangLaw: 1 },
+    wants: { stateOwnership: 3, pressFreedom: 3, surveillance: 3, policeSize: 4, policeArms: 4, profiling: 3, mandatoryMinimums: 3, judgeHarsh: 0, judgeLenient: 1, capitalControls: 2.7, immigration: 0, foreignInvestment: 3, dueProcess: 3, prisons: 2, gangLaw: 1, socialMediaAge: 2, harmReduction: -2 },
     budget: { health: 0.9, education: 0.9, welfare: 0.9, infrastructure: 0.9, defence: 1.1, admin: 1.4 },
   },
   tech: {
     name: 'Technocrat faction', short: 'TEC', color: '#e9c46a', base: 'centre', lr: 6,
     blurb: 'Planners and engineers: growth, science and infrastructure, with the party firmly in charge.',
-    wants: { stateOwnership: 3, research: 1.8, competition: 2, foreignInvestment: 1, skilledVisas: 3, renewables: 2, pressFreedom: 2, surveillance: 2, industrialPolicy: 2.3, tuition: 3 },
+    wants: { stateOwnership: 3, research: 1.8, competition: 2, foreignInvestment: 1, skilledVisas: 3, renewables: 2, pressFreedom: 2, surveillance: 2, industrialPolicy: 2.3, tuition: 3, aiRules: -1, retraining: 2 },
     budget: { health: 1.05, education: 1.3, welfare: 0.95, infrastructure: 1.35, defence: 0.9, admin: 0.9 },
   },
 };

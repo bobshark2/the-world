@@ -391,6 +391,44 @@ Countries start with their own family laws:
 
 In a 1990 game, births and prisons start at 1990 levels, and these laws come later.
 
+## Modern social problems
+
+Four problems from the news around 2025 work like the birth crisis. Each has a measure on the Country tab, under **Social problems**. Each drifts on its own as the years pass. Each can turn into a crisis you have to answer. The laws that push back are in two sections of the Policy tab:
+
+- **Health & wellbeing:** harm reduction, addiction treatment, mental health care, a sugar tax, and weight-loss drugs.
+- **Technology:** phones in schools, a social media age limit, AI rules, retraining, and a tax on automation.
+
+**Drug overdoses** (deaths per 100,000 a year) start at real levels: about 25 in the United States, 19 in Canada, 7 in Britain, under 1 in Japan.
+
+- Now and then a deadlier drug reaches the streets (nitazenes, carfentanil, xylazine-laced fentanyl) and deaths jump unless you act.
+- Harm reduction (naloxone, supervised sites, drug checking) saves lives cheaply, but neighbours object. Addiction treatment costs more and gets people back to work.
+- Overdoses cost workers, approval and a little crime.
+- Above 15 per 100,000, or after a big rise, an **overdose crisis** makes you choose: a public health emergency, a war on dealers, blaming other countries, or saying people make their own choices.
+
+**Young people's mental health** (the share of 15–24-year-olds with depression or anxiety) rises every year from 2012 to the early 2030s as phones and social media spread.
+
+- A school phone ban, a social media age limit and more therapists push it back down. Parents like the bans; teenagers and the tech industry don't.
+- Anxious young people study and work less, and their parents blame you.
+- A **generation in crisis** event lets you fund a campaign, sue the platforms, or leave it to parents.
+
+**Obesity** (the share of adults who are obese) creeps up every year and adds to the health bill.
+
+- A sugar tax raises money and helps a little, but low earners pay most of it.
+- Weight-loss drugs work much better. They exist from 2021, take a few years to reach people, and cost a lot until the patents run out in the 2030s.
+- The obesity crisis event can get you a cheaper bulk deal with the drug makers.
+
+**AI** takes on more of the work every year along an S-curve, fastest in rich countries.
+
+- It raises output per worker, but each step puts people out of work until they find new jobs.
+- Retraining gets them back to work much faster.
+- AI rules and a tax on automation slow it down: fewer layoffs, but less of the boom. The tax raises more as AI spreads.
+- When too many are still looking for work, an **AI is taking jobs** event lets you fund emergency retraining, lean on companies for a year-long pause, or call it progress.
+- A basic income (Work & welfare) is the other answer.
+
+Countries start with their own laws: Australia's under-16 social media ban, France's and the Netherlands' phone bans, Mexico's and Britain's sugar taxes, Portugal's and Switzerland's treatment-first drug policy, the EU's AI Act.
+
+A 1990 game starts before all of this. There's no AI, no fentanyl and no smartphones, and obesity is lower. The problems arrive on their real schedule if the game runs long enough.
+
 ## Peoples: minorities, immigrants and integration
 
 Every country has a majority and the groups that matter politically, with real names and rounded census shares:

@@ -10,6 +10,8 @@ const at = (table, i) => table[clamp(Math.round(i ?? 0), 0, table.length - 1)];
 import { COST_PCT, PROGRAMS, EFFECTS, NEW_TAXES, CRIME, AGEING, POP, JUSTICE, FAMILY } from './econConfig.js';
 import { justiceCrime, prisonCost, innocentMood } from './justice.js';
 import { birthsPerYear } from './births.js';
+import { SOCIAL } from './econConfig.js';
+import { socialEffects, socialCrime, obesityCost, drugPrice } from './situations.js';
 import { pensionPressure } from './demography.js';
 export const PROGRAM_LABELS = {
   childBenefit: 'Child benefit', unemploymentBenefits: 'Unemployment benefits', basicIncome: 'Basic income',
@@ -18,8 +20,10 @@ export const PROGRAM_LABELS = {
   surveillance: 'Surveillance cameras', ageing: 'Pensions and care for an older population', taxEnforcement: 'Tax inspectors', mandatoryMinimums: 'Prisons (mandatory sentences)', drugPolicy: 'Prisons (drug offences)', nuclear: 'New nuclear plants',
   courtFastLane: 'Fast-track courts', prisons: 'Prisons', parentalLeave: 'Parental leave', childcare: 'Childcare', familyTax: 'Tax breaks for parents',
   babyBonus: 'Baby bonus', ivf: 'Fertility treatment', familyHousing: 'Homes for young families',
+  harmReduction: 'Harm reduction', addictionCare: 'Addiction treatment', mentalHealth: 'Mental health care', weightDrugs: 'Weight-loss drugs',
+  retraining: 'Retraining', obesity: 'Health costs of obesity',
 };
-export const REVENUE_LABELS = { capitalGains: 'Capital gains tax', wealthTax: 'Wealth tax', inheritanceTax: 'Inheritance tax', drugTax: 'Tax on legal drugs' };
+export const REVENUE_LABELS = { capitalGains: 'Capital gains tax', wealthTax: 'Wealth tax', inheritanceTax: 'Inheritance tax', drugTax: 'Tax on legal drugs', sugarTax: 'Sugar tax', robotTax: 'Tax on automation' };
 const REPLACEMENT = PROGRAMS.replacement; // share of a lost wage that unemployment benefits pay
 export const ADULT_SHARE = PROGRAMS.adultShare;
 
@@ -47,6 +51,9 @@ function costs(e, p, oilFactor = 1) {
   // Courts and families.
   out.courtFastLane = (e.gdp * at(JUSTICE.fastLaneCost, p.courtFastLane)) / 100;
   for (const [k, t] of Object.entries(FAMILY.cost)) out[k] = (e.gdp * at(t, p[k])) / 100;
+  // Modern problems: treatment, therapists, weight-loss drugs, retraining.
+  for (const kind of ['overdose', 'mind', 'obesity', 'ai']) for (const [k, t] of Object.entries(SOCIAL[kind].cost)) out[k] = (e.gdp * at(t, p[k])) / 100;
+  out.weightDrugs *= drugPrice(e);
   out.babyBonus = birthsPerYear(e) * at(FAMILY.babyBonus, p.babyBonus) * (e.gdp / Math.max(1, e.population));
   return out;
 }
@@ -64,6 +71,8 @@ export function programCosts(e) {
   // Prisoners and prison places beyond the start's (guards, food, building).
   const prisons = prisonCost(e);
   if (Math.abs(prisons) > 1) out.prisons = (out.prisons || 0) + prisons;
+  const obesity = obesityCost(e);
+  if (Math.abs(obesity) > 1) out.obesity = obesity;
   return out;
 }
 export function programTotal(e) { return Object.values(programCosts(e)).reduce((a, b) => a + b, 0); }
@@ -77,6 +86,8 @@ function revenues(e, p) {
     wealthTax: e.gdp * (wt / 100) * Math.max(NEW_TAXES.wealthTax.floor, 1 - NEW_TAXES.wealthTax.leave * wt), // the rich and their money leave
     inheritanceTax: e.gdp * NEW_TAXES.inheritanceTax.base * it * (1 - NEW_TAXES.inheritanceTax.avoid * it * it),
     drugTax: (p.drugPolicy ?? 1) >= 3 ? e.gdp * NEW_TAXES.drugTax : 0,
+    sugarTax: (e.gdp * SOCIAL.obesity.sugarRevenue * (p.sugarTax || 0)) / 100,
+    robotTax: e.gdp * SOCIAL.ai.robotRevenue * (e.social?.ai.a || 0) * (p.robotTax || 0),
   };
 }
 /** Revenue from the newer taxes, compared with 2026. */
@@ -127,20 +138,23 @@ export function policyEffects(e, POLICY) {
   const T = EFFECTS.terms;
   const FT = FAMILY.terms;
   const JT = JUSTICE.terms;
+  const sx = socialEffects(e);
+  const soc = (g) => ['overdose', 'mind', 'obesity', 'ai'].reduce((a, k) => a + lin(SOCIAL[k].terms[g] || {}), 0);
   const out = {
-    growth: lin(EFFECTS.growth, ex) + JUSTICE.growthDue * d('dueProcess'),
-    unemployment: lin(EFFECTS.unemployment, ex),
+    growth: lin(EFFECTS.growth, ex) + JUSTICE.growthDue * d('dueProcess') + sx.growth,
+    unemployment: lin(EFFECTS.unemployment, ex) + sx.unemployment,
     inflation: lin(EFFECTS.inflation, ex) + ubiPrices(e),
     pop: lin(EFFECTS.pop, ex),
-    labour: (1 - PROGRAMS.ubiLabour * clamp(ubi / meanPay(e), 0, 1)) * (1 + lin(FAMILY.labour)),
+    labour: (1 - PROGRAMS.ubiLabour * clamp(ubi / meanPay(e), 0, 1)) * (1 + lin(FAMILY.labour)) * sx.labour,
     terms: {
-      low: lin(T.low, ex) + lin(FT.low) + lin(JT.low) + innocentMood(e),
-      middle: lin(T.middle, ex) + lin(FT.middle) + lin(JT.middle),
-      upper: lin(T.upper, ex) + lin(FT.upper),
-      rich: lin(T.rich, ex) + lin(FT.rich),
+      low: lin(T.low, ex) + lin(FT.low) + lin(JT.low) + innocentMood(e) + soc('low'),
+      middle: lin(T.middle, ex) + lin(FT.middle) + lin(JT.middle) + soc('middle') + sx.middle,
+      upper: lin(T.upper, ex) + lin(FT.upper) + soc('upper'),
+      rich: lin(T.rich, ex) + lin(FT.rich) + soc('rich'),
     },
     common: EFFECTS.common.surveillance * d('surveillance') + EFFECTS.common.pressFreedom * d('pressFreedom')
-      - clamp(EFFECTS.common.crime * (e.crime - 100), ...EFFECTS.common.crimeClamp),
+      - clamp(EFFECTS.common.crime * (e.crime - 100), ...EFFECTS.common.crimeClamp)
+      + sx.common, // overdose deaths
   };
   return out;
 }
@@ -173,6 +187,7 @@ export function crimeDrivers(e) {
     integration: e.peopleFx?.crime || 0,
     // Prisons: the guilty off the streets; packed prisons as schools for gangs (justice.js).
     prisons: justiceCrime(e),
+    addiction: socialCrime(e), // drug overdoses as a sign of addiction (situations.js)
   };
 }
 /** Monthly: crime moves slowly toward what its drivers say. 100 = the 2026 level. */

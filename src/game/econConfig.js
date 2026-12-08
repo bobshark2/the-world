@@ -329,6 +329,66 @@ export const FAMILY = {
   crisis: 1.3, // "lowest-low" fertility: a birth crisis
 };
 
+/**
+ * Modern social problems (situations.js): drug overdoses, young people's mental health, obesity, and AI
+ * taking over work. Each measure drifts with the calendar and moves toward a target that policy pushes
+ * (log-points per level vs the start). Costs are % of GDP a year by level.
+ */
+export const SOCIAL = {
+  speed: 1 / 24, // monthly pull toward the target
+  overdose: {
+    // deaths per 100,000 a year
+    drift: { before: 0.02, after: 0, until: 2023 }, // a year, rich and middle-income countries
+    policy: { harmReduction: -0.12, addictionCare: -0.15, borderEnforcement: -0.03 },
+    unemployment: 0.02, // per point above the start
+    wave: { chance: 0.006, size: [0.2, 0.45] }, // a new synthetic drug arrives (a month, where it can)
+    labour: 15, // people out of work per death a year (addiction)
+    crime: 0.006, // log-points of crime per death per 100,000 above the start
+    mood: 0.12, // everyone's approval per death per 100,000 above the start
+    cost: { harmReduction: [0, 0.01, 0.03], addictionCare: [0, 0.05, 0.15] },
+    terms: { low: { addictionCare: 0.3, harmReduction: 0.2 }, middle: { harmReduction: -0.4 } },
+    crisis: 15, // deaths per 100,000: a national emergency
+  },
+  mind: {
+    // share of young people (15–24) with depression or anxiety, %
+    drift: { from: 2012, until: 2032, rich: 0.02, mid: 0.015, poor: 0.005 }, // a year: smartphones and social media
+    policy: { phoneBan: -0.04, socialMediaAge: -0.06, mentalHealth: -0.05 },
+    unemployment: 0.01,
+    labour: 0.0015, // workforce lost per point above the start (young people too ill to work or study)
+    growth: -0.00015, // a year, per point above the start (learning lost)
+    middleMood: 0.15, // parents' approval per point above the start
+    cost: { mentalHealth: [0, 0.08, 0.2] },
+    terms: { low: { socialMediaAge: -0.3, mentalHealth: 0.3 }, middle: { phoneBan: 0.5, socialMediaAge: 0.3, mentalHealth: 0.4 } },
+    crisis: 25,
+  },
+  obesity: {
+    // adults who are obese, %
+    drift: { rich: 0.006, mid: 0.012, poor: 0.015 }, // a year
+    policy: { sugarTax: -0.03, weightDrugs: -0.1 },
+    drugsFrom: 2021, drugsFull: 4, // weight-loss drugs exist from 2021 and take years to reach people
+    health: 0.03, // % of GDP in health costs per point above the start
+    labour: 0.001, // per point above the start
+    sugarRevenue: 0.08, // % of GDP per level
+    cost: { weightDrugs: [0, 0.1, 0.4] },
+    terms: { low: { sugarTax: -0.5, weightDrugs: 0.3 }, middle: { weightDrugs: 0.4, sugarTax: -0.2 } },
+    crisis: 35,
+  },
+  ai: {
+    // share of work done by AI (0..1): an S-curve in the calendar year
+    from: 2023, mid: 2032, width: 2.5, cap: { rich: 0.3, mid: 0.2, poor: 0.08 },
+    rules: [1, 0.85, 0.6], robotTax: [1, 0.9], // how far AI goes under each level
+    productivity: 0.35, // output per worker gained per unit of AI share
+    displace: 0.3, // workers displaced per unit of AI share
+    rehire: 1 / 24, // monthly share of displaced people who find new work
+    retraining: [1, 1.5, 2.2], // times faster with retraining
+    rulesGrowth: -0.0003, // a year per level of rules (compliance)
+    robotRevenue: 0.03, // share of GDP per unit of AI share, with the tax
+    cost: { retraining: [0, 0.1, 0.3] },
+    terms: { low: { robotTax: 0.4, retraining: 0.3 }, upper: { aiRules: -0.2, robotTax: -0.3 }, rich: { aiRules: -0.6, robotTax: -1.5 } },
+    crisis: 0.008, // displaced and not yet rehired, share of the workforce
+  },
+};
+
 /** Sector effects of policy (sectors.js), % a year per level vs 2026. */
 export const SECTOR_FX = {
   mix: {

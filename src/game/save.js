@@ -22,6 +22,7 @@ import { peopleLaws } from './peoplesData.js';
 import { justiceLaws } from './justice.js';
 import { regimeOf } from './regimes.js';
 import { familyLaws } from './births.js';
+import { modernLaws } from './situations.js';
 
 export const SAVE_VERSION = 5;
 const CLASSES = { Game, Economy, Bank, World, Currency, Diplomacy, Military, War, Sectors, Society };
@@ -155,7 +156,7 @@ export function fillDefaults(game) {
   if (missing.length) {
     const perHead = e.start.gdp / Math.max(1, e.start.population);
     const iso = game.country.stats.iso3;
-    const laws = { ...startingLaws(perHead), ...peopleLaws(iso, perHead), ...justiceLaws(iso, regimeOf(iso)?.type), ...familyLaws(iso), ...(regimeOf(iso)?.laws || {}) };
+    const laws = { ...startingLaws(perHead), ...peopleLaws(iso, perHead), ...justiceLaws(iso, regimeOf(iso)?.type), ...familyLaws(iso), ...modernLaws(iso, perHead), ...(regimeOf(iso)?.laws || {}) };
     for (const obj of new Set([e.policy, e.start.policy, e.start.rates, game.start].filter(Boolean))) {
       for (const p of missing) if (obj[p.key] === undefined) obj[p.key] = clampPolicy(p.key, laws[p.key] ?? 0);
     }

@@ -34,6 +34,7 @@ import { serialize, deserialize, hasOpenDecision } from './save.js';
 import { programCosts, PROGRAM_LABELS, REVENUE_LABELS, ADULT_SHARE } from './programs.js';
 import { prisonersOf, occupancy } from './justice.js';
 import { birthsPerYear, fertilityDrivers } from './births.js';
+import { socialPush } from './situations.js';
 import { forecastBill } from './forecast.js';
 import { COMMODITY_KEYS, COMMODITY_LABELS, change12 } from './commodities.js';
 import { BALANCE, TRADE, CRISIS, REGIME, POP, DEFENCE } from './econConfig.js';
@@ -624,6 +625,7 @@ function renderCountry() {
     <div class="muted small">An older population needs more health care and pensions and leaves fewer people working; a later retirement age and immigration slow it. Tax inspectors and a well-funded tax office raise what gets paid; scandals and bribes wear it down.</div>
     ${familyRows(e)}
     ${prisonRows(e)}
+    ${socialRows(e)}
     <div class="section">Income groups</div>
     ${groupTable(e)}
     <div class="muted small">Yearly income per worker. Take-home is after taxes, plus benefits and pensions. Each group votes, and their approval decides elections.</div>
@@ -663,6 +665,21 @@ function familyRows(e) {
     ${Math.abs(kids) >= 1000 ? row(kids > 0 ? 'Extra children since you took office' : 'Children not born since you took office', compact(Math.abs(kids))) : ''}
     ${why ? `<div class="muted small">Pushing births: ${why}</div>` : ''}
     <div class="muted small">2.1 keeps a population steady. Births drift down year after year as countries get richer; childcare, parental leave, tax breaks, homes for young families, fertility treatment and baby bonuses (Policy tab, Family &amp; births) push them up, a bit. Babies join the workforce twenty years later.</div>`;
+}
+
+/** Modern social problems: overdoses, young people's mental health, obesity and AI. */
+function socialRows(e) {
+  const s = e.social;
+  if (!s) return '';
+  const push = (k) => { const v = socialPush(e, k); return Math.abs(v) >= 0.01 ? ` <span class="muted small">laws ${v < 0 ? '−' : '+'}${Math.abs(v * 100).toFixed(0)}%</span>` : ''; };
+  const ai = s.ai;
+  return `<div class="section">Social problems</div>
+    ${row('Overdose deaths', `<span class="${s.overdose.v > 15 ? 'bad' : ''}">${s.overdose.v.toFixed(1)}</span> <span class="muted small">per 100,000 a year</span>${push('overdose')}`, delta(s.overdose.v, s.overdose.v0, { goodWhenUp: false }))}
+    ${row('Young people with depression or anxiety', `<span class="${s.mind.v > 25 ? 'bad' : ''}">${pct(s.mind.v, 0)}</span>${push('mind')}`, delta(s.mind.v, s.mind.v0, { goodWhenUp: false, unit: 'pp' }))}
+    ${row('Adults who are obese', `<span class="${s.obesity.v > 35 ? 'bad' : ''}">${pct(s.obesity.v, 0)}</span>${push('obesity')}`, delta(s.obesity.v, s.obesity.v0, { goodWhenUp: false, unit: 'pp' }))}
+    ${row('Work done by AI', pct(ai.a * 100, 1), delta(ai.a * 100, ai.a0 * 100, { unit: 'pp' }))}
+    ${ai.displaced * 100 >= 0.05 ? row('Lost jobs to AI, still looking', `<span class="${ai.displaced > 0.008 ? 'bad' : ''}">${pct(ai.displaced * 100, 1)}</span> <span class="muted small">of workers</span>`) : ''}
+    <div class="muted small">New drugs, phones and social media, junk food and AI change the country whatever you do. Laws under Health &amp; wellbeing and Technology in the Policy tab push back: overdoses cost lives, workers and approval; anxious young people study and work less; obesity fills hospitals; AI raises output per worker but puts people out of work until they retrain.</div>`;
 }
 
 /** Prisons: how many are held, how packed, and how many did nothing. */
