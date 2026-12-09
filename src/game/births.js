@@ -3,6 +3,7 @@
 // baby bonuses) and the economy (jobs, home prices) push it up or down. Extra or missing babies change the
 // population at once but only join the workforce twenty years later; when they don't, fewer workers pay
 // for more pensioners.
+import { mindBirths } from './situations.js';
 import { FAMILY as F } from './econConfig.js';
 import { rand } from './rng.js';
 import { helpers as H } from './events.js';
@@ -71,6 +72,7 @@ export function fertilityDrivers(e) {
     jobs: clamp(F.unemployment * (e.unemployment - e.start.unemployment), -0.15, 0.1),
     housing,
     tempo: f.tempo,
+    mind: mindBirths(e),
   };
 }
 

@@ -336,6 +336,18 @@ export const FAMILY = {
  */
 export const SOCIAL = {
   speed: 1 / 24, // monthly pull toward the target
+  // How problems feed each other (log-points of the target), see the drivers in situations.js.
+  links: {
+    aiOverdose: 4, // per share of workers who lost jobs to AI and are still looking
+    aiMind: 6,
+    mindOverdose: 0.015, // per point of young people's depression or anxiety above the start
+    housingMind: 0.25, // per log of home prices to incomes, vs the start
+    povertyOverdose: -0.8, // per log of the low-paid's real take-home vs a normal rise
+    povertyObesity: -0.4,
+    povertyMind: -0.3,
+    mindBirths: -0.012, // fertility, per point of young people's depression or anxiety above the start
+    clamp: 0.15,
+  },
   overdose: {
     // deaths per 100,000 a year
     drift: { before: 0.02, after: 0, until: 2023 }, // a year, rich and middle-income countries
@@ -387,6 +399,31 @@ export const SOCIAL = {
     terms: { low: { robotTax: 0.4, retraining: 0.3 }, upper: { aiRules: -0.2, robotTax: -0.3 }, rich: { aiRules: -0.6, robotTax: -1.5 } },
     crisis: 0.008, // displaced and not yet rehired, share of the workforce
   },
+};
+
+/**
+ * Other countries' economies (worldEcon.js). Each has a trend, an output gap that follows a shared world cycle,
+ * its commodities, wars, sanctions and its own shocks; now and then a financial crisis, and sometimes a
+ * default. What happens to them reaches you through exports, markets, migrants and commodity prices.
+ */
+export const WORLD_ECON = {
+  trend: { rich: 0.016, mid: 0.03, poor: 0.04 }, // a year
+  persist: 0.97, // monthly: how slowly a gap closes
+  noise: { rich: 0.0018, mid: 0.0028, poor: 0.0035 }, // monthly shocks to the gap
+  world: { persist: 0.985, noise: 0.0012 }, // the shared world cycle
+  beta: [0.6, 1.4], // sensitivity to the world cycle, by openness (closed → open)
+  commodity: 0.35, // gap per log-point of oil (and metals) prices, times exports of them as a share of output
+  war: -0.06, // gap while fighting
+  sanction: -0.4, // gap per unit of your share of world output, while you sanction them
+  crisis: { chance: 0.0006, debt: 90, poorMul: 1.5, worldMul: 3, cooldown: 60, depth: [0.04, 0.09], months: 6, defaultDebt: 70, defaultChance: 0.3 },
+  boom: { chance: 0.0004, size: [0.015, 0.03], months: 6 },
+  contagion: { worldShare: 0.05, shock: -0.012 }, // a crisis in a big economy shakes the whole world
+  // You: output moves with your partners' gaps (times your exports as a share of output).
+  demand: 1.0,
+  confidence: -0.15, // your markets' mood when a big partner (or a big economy) falls into crisis
+  premium: 0.4, // extra rate points for weaker borrowers when an emerging economy crashes (fades)
+  slowdown: 25, // world gap → the slowdown that cuts rates abroad and commodity prices
+  news: { partner: 0.04, world: 0.03 }, // news for partners above this share of your trade, or this share of world output
 };
 
 /** Sector effects of policy (sectors.js), % a year per level vs 2026. */
@@ -593,7 +630,7 @@ export const POP = {
     checksLeave: [0, 0.01, 0.04],
     deport: [0, 0.015, 0.06, 0.18], // yearly share removed, by deportations (none → mass)
     divert: 0.35, // of legal low-income and refugee places cut below 2026, this share comes illegally instead
-    push: { unrest: 40, war: 0.6, autocracy: 0.3, crisis: 1 }, // push from home: 1 + unrest/40 + …
+    push: { unrest: 40, war: 0.6, autocracy: 0.3, crisis: 1, econ: 0.5, gap: 8 }, // push from home: 1 + unrest/40 + … (econ: a crash; gap: per unit of slump)
     crime: 1.4, // undocumented people count this much in the unintegrated index (no papers, no legal work)
     tension: 1.2, // native anxiety, per point of the population undocumented above 2026
     taxGap: 0.2, // % of GDP in lost taxes per point of the population working off the books (above 2026)

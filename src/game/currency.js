@@ -9,6 +9,7 @@
 //
 // q is the real value of the currency (1 at the start; above 1 is stronger). A weaker currency makes
 // imports dearer (inflation) and helps exporters; it also swells any debt owed in foreign currency.
+import { WORLD_ECON } from './econConfig.js';
 import { rand } from './rng.js';
 import { newCommodities, stepCommodities } from './commodities.js';
 import { COMMODITIES, BALANCE, TRADE } from './econConfig.js';
@@ -56,10 +57,13 @@ export class World {
     this.highRates = ERA === '1990' ? { us: 2.5, ecb: 4 } : null;
     this.slowdown = 0; // global slowdowns pull rates down for a while
     this.commodities = newCommodities(); // oil, food and metals price indices (100 = 2026)
+    this.cycle = 0; // the shared world business cycle (log output gap); worldEcon.js
+    this.gap = 0; // the world's output gap, weighted by output (set by the game from every country)
   }
-  fillDefaults() { this.commodities ??= newCommodities(); }
+  fillDefaults() { this.commodities ??= newCommodities(); this.cycle ??= 0; this.gap ??= 0; }
   step() {
     this.slowdown *= 0.95;
+    this.slowdown = Math.max(this.slowdown, Math.min(1, -this.gap * WORLD_ECON.slowdown)); // a real world recession
     stepCommodities(this.commodities, this.slowdown);
     if (this.highRates) { this.highRates.us *= 0.99; this.highRates.ecb *= 0.99; }
     const usTarget = 3.25 + (this.highRates?.us || 0) - 1.5 * this.slowdown;

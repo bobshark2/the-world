@@ -234,6 +234,7 @@ export const EVENTS = {
       H.confidence(g, -0.4);
       H.growth(g, -0.8, 12);
       g.world.slowdown = 1; // central banks abroad cut rates
+      g.world.cycleShock = (g.world.cycleShock || 0) - 0.02; // and other economies really do slow (worldEcon.js)
       H.sector(g, 'manufacturing', -3, 12);
       H.sector(g, 'tourism', -3, 12);
       return {

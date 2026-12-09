@@ -74,7 +74,8 @@ export function mapValues(game) {
     const importer = clamp(1 - rents / 4, 0, 1);
     const fighting = war.get(n.iso) || 0;
     const unrest = Math.max((n.unrest || 0) / 100, n.puppet?.unrest || 0);
-    const growth = 1.2 + 3.4 * (1 - wealth) + 1.2 * wobble(n.iso, 1)
+    const x = n.econ; // their real economy, once it has run a month (worldEcon.js)
+    const growth = x ? x.growth * 100 : 1.2 + 3.4 * (1 - wealth) + 1.2 * wobble(n.iso, 1)
       - 2.6 * slow
       + 0.08 * rents * oilMove * 10 - 0.25 * importer * oilMove * 10 * (0.5 + 0.5 * wealth)
       - 2.2 * fighting - 3 * unrest
@@ -83,9 +84,9 @@ export function mapValues(game) {
       + C.oilInflation * oilMove * 10 * (0.4 + 0.6 * importer)
       + C.foodInflation * foodMove * 10 * (1.2 - 0.8 * wealth)
       + 1.5 * fighting;
-    const unemployment = clamp((st.unemployment ?? 6) + 1.1 * slow + 1.2 * fighting + 2 * unrest, 0.5, 45);
+    const unemployment = clamp((st.unemployment ?? 6) + (x ? -40 * x.gap : 1.1 * slow) + 1.2 * fighting + 2 * unrest, 0.5, 45);
     const debtPct = (st.debtPct ?? 50) + 4 * fighting;
-    const rating = ratingFor(creditRisk({ debtPct, deficitPct: 3 + fighting, inflation, growth, gdpPerPerson: st.gdp / Math.max(1, st.population) }));
+    const rating = x?.state === 'default' ? 'D' : ratingFor(creditRisk({ debtPct, deficitPct: 3 + fighting, inflation, growth, gdpPerPerson: st.gdp / Math.max(1, st.population) }));
     out[n.iso] = { growth, inflation, unemployment, debtPct, rating, wealth: st.gdp / Math.max(1, st.population), trade: share.get(n.iso) || 0, relation: n.relation, kin: kin.get(n.iso) || 0, claim: claim.get(n.iso) || 0, mig: signedLog(mig.get(n.iso) || 0) };
   }
   const e = game.economy;
@@ -148,7 +149,7 @@ export const MAP_MODES = [
   { key: 'relations', icon: '🤝', label: 'Relations', hint: 'How each country feels about you',
     value: (v) => v.relation, color: (x) => (x === null || x === undefined ? null : relationColor(x)),
     legend: { stops: [[-100, '#d64545'], [0, '#8a8f99'], [100, '#3fb56b']], ticks: [[-100, 'Hostile'], [0, 'Neutral'], [100, 'Friendly']] } },
-  { key: 'growth', icon: '📈', label: 'Growth', hint: 'Yearly growth: yours live, others estimated from the start and world events',
+  { key: 'growth', icon: '📈', label: 'Growth', hint: 'Growth over the last year, for every country: recessions, crises and booms',
     value: (v) => v.growth, color: scale(GROWTH), legend: { stops: GROWTH, ticks: [[-4, '−4%'], [0, '0'], [3, '3%'], [6, '6%+']] } },
   { key: 'inflation', icon: '🔥', label: 'Inflation', hint: 'Yearly price rises',
     value: (v) => v.inflation, color: scale(INFL), legend: { stops: INFL, ticks: [[0, '0'], [5, '5%'], [12, '12%'], [40, '40%+']] } },

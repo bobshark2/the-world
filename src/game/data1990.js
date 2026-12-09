@@ -14,6 +14,7 @@ import { EURO_AREA, ADOPTED, PEGS, EXTRA, ANCHORS } from './currency.js';
 import { PEOPLES } from './peoplesData.js';
 import { PRISON_RATE, JUSTICE_LAWS } from './justice.js';
 import { TFR, FAMILY_LAWS } from './births.js';
+import { TREND } from './worldEcon.js';
 import MILITARY from '../data/military.json' with { type: 'json' };
 import CURRENCY_DATA from '../data/currency.json' with { type: 'json' };
 import SECTOR_DATA from '../data/sectors.json' with { type: 'json' };
@@ -392,3 +393,6 @@ swapEntries(TFR, {
   NOR: 1.93, KAZ: 2.7, UZB: 4.1, MYS: 3.5, DZA: 4.7, MAR: 4.0, IRQ: 5.9, AFG: 7.5, ZAF: 3.7, KEN: 6.0, CUB: 1.8,
 });
 swapEntries(FAMILY_LAWS, { KOR: { childcare: 1 }, SGP: { familyHousing: 1 }, HUN: { familyTax: 1 }, RUS: undefined, POL: undefined, CHN: undefined, JPN: undefined });
+
+// Trend growth in 1990: Japan before its lost decades, China and the tigers racing, the Soviet bloc collapsing.
+swapEntries(TREND, { CHN: 0.095, JPN: 0.03, KOR: 0.075, IND: 0.055, DEU: 0.025, ITA: 0.018, FRA: 0.02, GBR: 0.022, USA: 0.03, RUS: -0.04, UKR: -0.06, POL: 0.02, VNM: 0.07, IDN: 0.065, THA: 0.07, MYS: 0.08, TUR: 0.04, BRA: 0.02, ARG: 0.035, IRN: 0.03, ETH: 0.03, NGA: 0.03, VEN: 0.02, SAU: 0.03, ARE: 0.05 });

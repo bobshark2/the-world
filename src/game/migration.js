@@ -13,6 +13,7 @@
 // you choose to take them in, set a quota, close the border, or pay a third country to keep them.
 // Emigration: the skilled leave poor, repressive or war-torn countries, which costs productivity; those
 // abroad send money home. Tunables: econConfig.js POP.illegal, POP.refugee and POP.drain.
+import { econPush } from './worldEcon.js';
 import { POP } from './econConfig.js';
 import { PEOPLES, defaultMajority } from './peoplesData.js';
 import { markOther } from './timeline.js';
@@ -116,6 +117,7 @@ export const MigrationMethods = {
     if ((this.wars || []).some((w) => !w.over && w.defender === iso)) v += P.war;
     const s = this.peoples.shocks?.[iso];
     if (s && this.month < s.until) v += P.crisis;
+    v += econPush(n); // a slump or a financial crash at home (worldEcon.js)
     return v;
   },
 

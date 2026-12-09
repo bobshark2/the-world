@@ -97,27 +97,68 @@ export function socialPush(e, kind) {
   return x;
 }
 
+const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+const LK = S.links;
+const lim = (v) => clamp(v, -LK.clamp, LK.clamp);
+/** How the low-paid are doing: log of their real take-home against a normal 1.5% a year rise (negative = poorer). */
+export function povertyGap(e) {
+  const soc = e.society;
+  if (!soc?.takeHome0) return 0;
+  return Math.log(soc.takeHome('low', e) / (soc.takeHome0.low * 1.015 ** (e.month / 12)));
+}
+/** Home prices against incomes, vs the start (log). */
+export const housingGap = (e) => (e.society?.priceToIncome0 ? Math.log(e.society.priceToIncome / e.society.priceToIncome0) : 0);
+const aiOut = (e) => e.social?.ai.displaced || 0;
+const mindUp = (e) => (e.social ? e.social.mind.v - e.social.mind.v0 : 0);
+
+/** Why each problem is where it is (log-points of its target, vs its trend). Shown in the Country tab. */
+export function overdoseDrivers(e) {
+  return {
+    policy: socialPush(e, 'overdose'),
+    jobs: S.overdose.unemployment * (e.unemployment - e.start.unemployment),
+    ai: lim(LK.aiOverdose * aiOut(e)),
+    mind: lim(LK.mindOverdose * mindUp(e)),
+    poverty: lim(LK.povertyOverdose * povertyGap(e)),
+  };
+}
+export function mindDrivers(e) {
+  return {
+    policy: socialPush(e, 'mind'),
+    jobs: S.mind.unemployment * (e.unemployment - e.start.unemployment),
+    ai: lim(LK.aiMind * aiOut(e)),
+    housing: lim(LK.housingMind * housingGap(e)),
+    poverty: lim(LK.povertyMind * povertyGap(e)),
+  };
+}
+export function obesityDrivers(e) {
+  return {
+    policy: socialPush(e, 'obesity'),
+    poverty: lim(LK.povertyObesity * povertyGap(e)),
+  };
+}
+/** Anxious, depressed young adults have fewer children (log-points of fertility). */
+export const mindBirths = (e) => lim(LK.mindBirths * mindUp(e));
+
 /** Monthly: each problem drifts and moves toward its target; AI spreads, raising output and displacing workers. */
 export function stepSituations(e) {
   const s = e.social;
   if (!s) return;
   const year = calendarYear(e);
-  const du = e.unemployment - e.start.unemployment;
   // Overdoses: prescriptions and then fentanyl pushed deaths up for years (waves of new drugs are events).
   const od = s.overdose;
   if (year < S.overdose.drift.until && s.band !== 'poor' && od.base > 1) od.base *= 1 + S.overdose.drift.before / 12;
-  const odT = od.base * Math.exp(socialPush(e, 'overdose') + S.overdose.unemployment * du);
+  const odT = od.base * Math.exp(sum(overdoseDrivers(e)));
   od.v += (odT - od.v) * S.speed;
   // Young people's mental health: worse each year while smartphones and social media spread.
   const mi = s.mind;
   if (year >= S.mind.drift.from && year < S.mind.drift.until) mi.base *= 1 + S.mind.drift[s.band] / 12;
   mi.base = Math.min(mi.base, 45);
-  const miT = mi.base * Math.exp(socialPush(e, 'mind') + S.mind.unemployment * du);
+  const miT = mi.base * Math.exp(sum(mindDrivers(e)));
   mi.v += (miT - mi.v) * S.speed;
   // Obesity: up every year; the new drugs can turn it around.
   const ob = s.obesity;
   ob.base = Math.min(60, ob.base * (1 + (S.obesity.drift[s.band] * (year < 2010 ? 2.5 : 1)) / 12)); // faster in the 1990s and 2000s
-  const obT = ob.base * Math.exp(socialPush(e, 'obesity'));
+  const obT = ob.base * Math.exp(sum(obesityDrivers(e)));
   ob.v += (obT - ob.v) * S.speed;
   // AI: spreads along an S-curve; laws and a tax slow it. Once a job is automated it stays automated.
   const ai = s.ai;

@@ -11,7 +11,7 @@ import { COST_PCT, PROGRAMS, EFFECTS, NEW_TAXES, CRIME, AGEING, POP, JUSTICE, FA
 import { justiceCrime, prisonCost, innocentMood } from './justice.js';
 import { birthsPerYear } from './births.js';
 import { SOCIAL } from './econConfig.js';
-import { socialEffects, socialCrime, obesityCost, drugPrice } from './situations.js';
+import { socialEffects, socialCrime, obesityCost, drugPrice, povertyGap } from './situations.js';
 import { pensionPressure } from './demography.js';
 export const PROGRAM_LABELS = {
   childBenefit: 'Child benefit', unemploymentBenefits: 'Unemployment benefits', basicIncome: 'Basic income',
@@ -175,11 +175,9 @@ export function crimeDrivers(e) {
   const p = e.policy;
   const st = e.start.policy;
   const d = (k) => (p[k] ?? 0) - (st[k] ?? 0);
-  const soc = e.society;
-  const years = e.month / 12;
-  const poverty = soc?.takeHome0 ? CRIME.poverty * Math.log(soc.takeHome('low', e) / (soc.takeHome0.low * 1.015 ** years)) : 0;
   return {
-    economy: CRIME.unemployment * (e.unemployment - e.start.unemployment) + clamp(poverty, ...CRIME.povertyClamp),
+    jobs: CRIME.unemployment * (e.unemployment - e.start.unemployment),
+    poverty: clamp(CRIME.poverty * povertyGap(e), ...CRIME.povertyClamp),
     police: CRIME.policeSize * d('policeSize') + CRIME.policeArms * d('policeArms') + CRIME.surveillance * d('surveillance') + CRIME.profiling * d('profiling'),
     courts: CRIME.mandatoryMinimums * d('mandatoryMinimums') + CRIME.judgeLenient * d('judgeLenient') + CRIME.judgeHarsh * d('judgeHarsh') + at(DRUG_CRIME, p.drugPolicy) - at(DRUG_CRIME, st.drugPolicy),
     welfare: CRIME.welfare * d('unemploymentBenefits'),

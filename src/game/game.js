@@ -6,6 +6,8 @@ import { HistoryMethods } from './history1990.js';
 import { JusticeMethods } from './justice.js';
 import { BirthMethods } from './births.js';
 import { SocialMethods } from './situations.js';
+import { LinkMethods } from './links.js';
+import { WorldEconMethods } from './worldEcon.js';
 import { rand, makeStream, useStream } from './rng.js';
 import { CRISIS, BALANCE, COMPLIANCE } from './econConfig.js';
 import { GROUP_KEYS } from './society.js';
@@ -1815,6 +1817,7 @@ export class Game {
     cur.step(e, this.world, { rating: e.rating, crisis: this.inDebtCrisis, month: this.month });
     if (cur.isAnchor) this.world.usRate = this.bank.rate;
     this.world.step();
+    this.stepWorldEconomy(); // other countries' economies, and what reaches you from them
     this.record();
     const m = this.month;
 
@@ -1840,6 +1843,7 @@ export class Game {
     this.stepJusticeEvents(); // courts, prison riots, the world's view of a crackdown
     this.stepBirthEvents(); // record lows, a birth crisis
     this.stepSocialEvents(); // overdoses, young people's mental health, obesity, AI layoffs
+    this.stepLinks(); // news when one problem starts feeding another
     this.stepKin();
     this.stepCurrency();
     this.stepCycle();
@@ -1920,6 +1924,8 @@ Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(History
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(JusticeMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(BirthMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(SocialMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(LinkMethods));
+Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(WorldEconMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(WarMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(StaffMethods));
 Object.defineProperties(Game.prototype, Object.getOwnPropertyDescriptors(IntelMethods));

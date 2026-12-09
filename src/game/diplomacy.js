@@ -218,7 +218,9 @@ export class Diplomacy {
 
   // ---------- Trade ----------
   weight(n, policy) {
-    let w = n.gdp ** 0.8 / (n.distance / 1000 + 0.6) ** 1.1;
+    // Size for trade: the economy at the start, moved by its slumps and booms (worldEcon.js), not its trend.
+    const size = n.econ && n.gdp0 ? n.gdp0 * Math.exp(n.econ.gap) : n.gdp;
+    let w = size ** 0.8 / (n.distance / 1000 + 0.6) ** 1.1;
     if (this.sharesBloc(n.iso, ['customs'])) w *= 2.1;
     else if (this.freeTrade(n)) w *= 1.6;
     else w *= 1 - 0.015 * (policy?.tariffs ?? 3);

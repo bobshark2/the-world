@@ -31,10 +31,12 @@ import { AID_LEVELS, RESIST_COSTS } from './resistance.js';
 import { AIDE_TRAITS, APPROACHES, TASKS, STAFF_COSTS, astat } from './staff.js';
 import { WORLD_MODES, TARIFF_RATES, TARGETED_LABELS, DIPLO_COSTS, ALLIANCE_BENEFITS, relationLabel, relationColor, describeBenefits } from './diplomacy.js';
 import { serialize, deserialize, hasOpenDecision } from './save.js';
-import { programCosts, PROGRAM_LABELS, REVENUE_LABELS, ADULT_SHARE } from './programs.js';
+import { crimeDrivers, programCosts, PROGRAM_LABELS, REVENUE_LABELS, ADULT_SHARE } from './programs.js';
 import { prisonersOf, occupancy } from './justice.js';
 import { birthsPerYear, fertilityDrivers } from './births.js';
-import { socialPush } from './situations.js';
+import { overdoseDrivers, mindDrivers, obesityDrivers } from './situations.js';
+import { whyLine, connections } from './links.js';
+import { STATE_LABEL } from './worldEcon.js';
 import { forecastBill } from './forecast.js';
 import { COMMODITY_KEYS, COMMODITY_LABELS, change12 } from './commodities.js';
 import { BALANCE, TRADE, CRISIS, REGIME, POP, DEFENCE } from './econConfig.js';
@@ -626,6 +628,7 @@ function renderCountry() {
     ${familyRows(e)}
     ${prisonRows(e)}
     ${socialRows(e)}
+    ${connectionRows(game)}
     <div class="section">Income groups</div>
     ${groupTable(e)}
     <div class="muted small">Yearly income per worker. Take-home is after taxes, plus benefits and pensions. Each group votes, and their approval decides elections.</div>
@@ -641,6 +644,7 @@ function renderCountry() {
     ${row('Government debt', `${money(e.debt, 2)} (${pct(e.debtPct, 0)} of GDP)`)}
     ${row('Inflation', pct(e.inflation))}
     ${row(`Crime <span class="muted">(${START_YEAR} = 100)</span>`, `<span class="${e.crime > 105 ? 'bad' : e.crime < 95 ? 'good' : ''}">${Math.round(e.crime)}</span>`)}
+    ${(() => { const w = whyHtml(crimeDrivers(e), false); return w ? `<div class="muted small why">Why: ${w}</div>` : ''; })()}
     ${row('Interest rate', `${game.bank.rate.toFixed(2)}%`)}
     ${e.currency.isAnchor ? '' : row('GDP at today\'s exchange rate', money(e.gdp * e.currency.q, 2))}
     <div class="muted small">Money is shown in 2026 US dollars${START_YEAR !== 2026 ? ' (adjusted for inflation since ' + START_YEAR + ')' : ''}, at January ${START_YEAR} exchange rates.</div>
@@ -656,14 +660,13 @@ function familyRows(e) {
   const f = e.family;
   if (!f) return '';
   const dr = fertilityDrivers(e);
-  const why = [['Family policy', dr.policy], ['Jobs', dr.jobs], ['Home prices', dr.housing], ['Births brought forward', dr.tempo]]
-    .filter(([, v]) => Math.abs(v) >= 0.005).map(([k, v]) => `${k} <span class="${v > 0 ? 'good' : 'bad'}">${v > 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(0)}%</span>`).join(' · ');
+  const why = whyHtml(dr, true);
   const kids = f.kids + (f.adultsGap || 0);
   return `<div class="section">Births</div>
     ${row('Children per woman', `<span class="${f.tfr < 1.3 ? 'bad' : ''}">${f.tfr.toFixed(2)}</span>`, delta(f.tfr, f.tfr0, { goodWhenUp: true }))}
     ${row('Babies born a year', compact(birthsPerYear(e)))}
     ${Math.abs(kids) >= 1000 ? row(kids > 0 ? 'Extra children since you took office' : 'Children not born since you took office', compact(Math.abs(kids))) : ''}
-    ${why ? `<div class="muted small">Pushing births: ${why}</div>` : ''}
+    ${why ? `<div class="muted small why">Why: ${why}</div>` : ''}
     <div class="muted small">2.1 keeps a population steady. Births drift down year after year as countries get richer; childcare, parental leave, tax breaks, homes for young families, fertility treatment and baby bonuses (Policy tab, Family &amp; births) push them up, a bit. Babies join the workforce twenty years later.</div>`;
 }
 
@@ -671,15 +674,31 @@ function familyRows(e) {
 function socialRows(e) {
   const s = e.social;
   if (!s) return '';
-  const push = (k) => { const v = socialPush(e, k); return Math.abs(v) >= 0.01 ? ` <span class="muted small">laws ${v < 0 ? '−' : '+'}${Math.abs(v * 100).toFixed(0)}%</span>` : ''; };
+  const why = (dr) => { const w = whyHtml(dr, false); return w ? `<div class="muted small why">Why: ${w}</div>` : ''; };
   const ai = s.ai;
   return `<div class="section">Social problems</div>
-    ${row('Overdose deaths', `<span class="${s.overdose.v > 15 ? 'bad' : ''}">${s.overdose.v.toFixed(1)}</span> <span class="muted small">per 100,000 a year</span>${push('overdose')}`, delta(s.overdose.v, s.overdose.v0, { goodWhenUp: false }))}
-    ${row('Young people with depression or anxiety', `<span class="${s.mind.v > 25 ? 'bad' : ''}">${pct(s.mind.v, 0)}</span>${push('mind')}`, delta(s.mind.v, s.mind.v0, { goodWhenUp: false, unit: 'pp' }))}
-    ${row('Adults who are obese', `<span class="${s.obesity.v > 35 ? 'bad' : ''}">${pct(s.obesity.v, 0)}</span>${push('obesity')}`, delta(s.obesity.v, s.obesity.v0, { goodWhenUp: false, unit: 'pp' }))}
+    ${row('Overdose deaths', `<span class="${s.overdose.v > 15 ? 'bad' : ''}">${s.overdose.v.toFixed(1)}</span> <span class="muted small">per 100,000 a year</span>`, delta(s.overdose.v, s.overdose.v0, { goodWhenUp: false }))}
+    ${why(overdoseDrivers(e))}
+    ${row('Young people with depression or anxiety', `<span class="${s.mind.v > 25 ? 'bad' : ''}">${pct(s.mind.v, 0)}</span>`, delta(s.mind.v, s.mind.v0, { goodWhenUp: false, unit: 'pp' }))}
+    ${why(mindDrivers(e))}
+    ${row('Adults who are obese', `<span class="${s.obesity.v > 35 ? 'bad' : ''}">${pct(s.obesity.v, 0)}</span>`, delta(s.obesity.v, s.obesity.v0, { goodWhenUp: false, unit: 'pp' }))}
+    ${why(obesityDrivers(e))}
     ${row('Work done by AI', pct(ai.a * 100, 1), delta(ai.a * 100, ai.a0 * 100, { unit: 'pp' }))}
     ${ai.displaced * 100 >= 0.05 ? row('Lost jobs to AI, still looking', `<span class="${ai.displaced > 0.008 ? 'bad' : ''}">${pct(ai.displaced * 100, 1)}</span> <span class="muted small">of workers</span>`) : ''}
     <div class="muted small">New drugs, phones and social media, junk food and AI change the country whatever you do. Laws under Health &amp; wellbeing and Technology in the Policy tab push back: overdoses cost lives, workers and approval; anxious young people study and work less; obesity fills hospitals; AI raises output per worker but puts people out of work until they retrain.</div>`;
+}
+
+/** "Why: Unemployment +4% · Your laws −6%" — each cause's push on a problem (good is down, or up for births). */
+function whyHtml(dr, upIsGood) {
+  return whyLine(dr).slice(0, 5).map(({ label, v }) => `${esc(label)} <span class="${(v > 0) === upIsGood ? 'good' : 'bad'}">${v > 0 ? '+' : '−'}${Math.abs(Math.expm1(v) * 100).toFixed(0)}%</span>`).join(' · ');
+}
+
+/** The chains running right now: one problem feeding another, and the world feeding you. */
+function connectionRows(g) {
+  const list = connections(g).slice(0, 8);
+  return `<div class="section">How things are connected</div>
+    ${list.length ? list.map((c) => row(`${esc(c.from)} → ${esc(c.to)}`, `<span class="${c.good ? 'good' : 'bad'}">${c.v > 0 ? '+' : '−'}${Math.abs(c.v * 100).toFixed(c.gdp || Math.abs(c.v) < 0.1 ? 1 : 0)}%${c.gdp ? ' of GDP' : ''}</span>`)).join('') : '<div class="muted small">Nothing is feeding anything else much yet.</div>'}
+    <div class="muted small">Problems feed each other: AI layoffs and unemployment leave young people anxious and push up overdoses; anxious young adults have fewer children; low pay brings crime, drugs and obesity; obesity and an older population raise the health bill; slumps abroad cut what you sell. The "Why" lines above show every cause.</div>`;
 }
 
 /** Prisons: how many are held, how packed, and how many did nothing. */
@@ -897,6 +916,38 @@ function tradeStatus(d, n) {
   if (n.tariff) bits.push(`<span class="warn">Your tariffs ${TARGETED_LABELS[n.tariff]}</span>`);
   if (n.theirTariff) bits.push(`<span class="bad">Their tariffs ${TARGETED_LABELS[n.theirTariff]}</span>`);
   return bits.join(' · ') || '<span class="muted">Normal trade</span>';
+}
+
+const STATE_CLS = { recession: 'bad', crisis: 'bad', default: 'bad', slow: 'warn', boom: 'good', normal: '' };
+/** "Growing 2.4%" style label for another country's economy. */
+function econLabel(n) {
+  const x = n.econ;
+  if (!x) return '';
+  return `<span class="${STATE_CLS[x.state] || ''}">${STATE_LABEL[x.state] || ''} ${pct(x.growth * 100, 1)}</span>`;
+}
+function econRow(n) {
+  return n.econ ? row('Their economy', `${econLabel(n)}${n.econ.defaulted ? ' <span class="muted small">· has defaulted on its debts</span>' : ''}`) : '';
+}
+/** The world economy: how the big economies and your partners are doing, and what it does to you. */
+function worldEconHtml(g, partners) {
+  const w = g.world;
+  const all = Object.values(g.diplomacy.nations).filter((n) => n.econ);
+  if (!all.length) return '';
+  const big = [...all].sort((a, b) => b.gdp - a.gdp).slice(0, 6);
+  const trouble = all.filter((n) => ['recession', 'crisis', 'default'].includes(n.econ.state));
+  const fx = g.economy.foreignFx;
+  const gapTxt = w.gap < -0.02 ? '<span class="bad">World recession</span>' : w.gap < -0.008 ? '<span class="warn">Slowing</span>' : w.gap > 0.01 ? '<span class="good">Booming</span>' : 'Steady';
+  const parts = (fx?.parts || []).filter((x) => Math.abs(x.v) >= 0.0005).slice(0, 4);
+  return `<div class="section">World economy</div>
+    ${row('World economy', `${gapTxt} <span class="muted small">(${pct((w.gap || 0) * 100, 1)} vs normal)</span>`)}
+    ${fx ? row('Effect on your output', `<span class="${fx.level < -0.002 ? 'bad' : fx.level > 0.002 ? 'good' : ''}">${pct(fx.level * 100, 1)}</span>`) : ''}
+    ${parts.length ? `<div class="muted small">Biggest effects: ${parts.map((x) => `${esc(x.name)} ${x.v > 0 ? '+' : ''}${(x.v * 100).toFixed(1)}%`).join(', ')}</div>` : ''}
+    ${row('Countries in recession or crisis', `${trouble.length}${trouble.length ? ` <span class="muted small">(${trouble.sort((a, b) => b.gdp - a.gdp).slice(0, 5).map((n) => esc(n.name)).join(', ')}${trouble.length > 5 ? '…' : ''})</span>` : ''}`)}
+    <table class="group-table nations"><thead><tr><th>Biggest economies</th><th>Last year</th></tr></thead><tbody>${big.map((n) => `
+      <tr data-iso="${n.iso}" class="clickable"><td>${esc(n.name)}</td><td>${econLabel(n)}</td></tr>`).join('')}</tbody></table>
+    <table class="group-table nations"><thead><tr><th>Your partners</th><th>Last year</th></tr></thead><tbody>${partners.slice(0, 6).filter((n) => n.econ).map((n) => `
+      <tr data-iso="${n.iso}" class="clickable"><td>${esc(n.name)}</td><td>${econLabel(n)}</td></tr>`).join('')}</tbody></table>
+    <div class="muted small">When your trading partners slump they buy less from you; when they boom you sell more. The more you export, the more it matters. Crises in big or nearby economies also shake lenders and send people your way. Sanctions and wars hurt the countries they hit.</div>`;
 }
 
 function nationRows(list, d, withShare = true) {
@@ -1434,6 +1485,7 @@ function renderWorld() {
     ${row('Tariff income', `${money(rev)}/yr (${pct((rev / e.gdp) * 100, 2)} of GDP)`)}
     ${row('Share of imports paying tariffs', pct(d.tariffBase(p) * 100, 0))}
     <div class="muted small">Trade deals and blocs remove tariffs between members. More trade lifts output a little; tariffs protect factories and farms but make imports dearer.</div>
+    ${worldEconHtml(g, partners)}
     <div class="section">Your blocs and alliances</div>
     ${blocsHtml(g)}
     <div class="section">Join a bloc</div>
@@ -1660,6 +1712,7 @@ export function diplomacyHtml(iso) {
     <div class="section">Relations</div>
     ${row('Leader', `${esc(leader.title)} ${esc(leader.name)}`)}
     ${row('Relations', relSpan(n.relation))}
+    ${econRow(n)}
     ${(() => { const m = game.month; const ties = [n.treaty && '🕊️ Friendship treaty', m < (n.exchangeUntil ?? -1) && '🎭 Cultural exchange', m < (n.exerciseUntil ?? -1) && '🎖️ Joint exercises'].filter(Boolean); return ties.length ? row('Ties', ties.join(' · ')) : ''; })()}
     ${row('Share of your trade', pct(share * 100, share < 0.01 ? 2 : 1))}
     ${row('Trade', tradeStatus(d, n))}

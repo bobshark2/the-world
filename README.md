@@ -253,6 +253,34 @@ Click any other country at any time to see its stats. Drag to rotate the globe, 
 - **World events:** trade wars, embargoes, refugees, aid requests, allies asking you to join sanctions, summit invitations, foreign leaders asking to visit, and new leaders elsewhere.
 - Data: military spending and troop numbers (`scripts/build-military.mjs` → `src/data/military.json`, World Bank/SIPRI); country positions and neighbours (`scripts/build-geo.mjs` → `src/data/geo.json`, from Natural Earth via world-atlas); blocs, deals, sanctions and rivalries are summarised in `src/game/worldData.js`.
 
+## The world economy
+
+Every other country has an economy that moves on its own. They aren't fixed at their starting size.
+
+- **Growth:** each country grows at its own trend (fast for China in the 1990s, slow for Japan, falling for Russia after the Soviet collapse) and goes up and down with a shared world business cycle. Open economies swing more with the world; oil and mining exporters rise and fall with commodity prices.
+- **Recessions, crises and defaults:** countries slip into recession, and now and then into a financial crisis, more likely when their debt is high or the world is already slowing. A crisis in a big economy spreads to the world cycle. Heavily indebted countries in a crisis can default. Some countries have booms.
+- **What you do to them:** sanctions shrink a country's economy in line with how much of its trade you are. Wars shrink the economies of the countries fighting.
+- **What they do to you:**
+  - When your trading partners slump, they buy less from you; when they boom you sell more. The more you export, the more it matters.
+  - A crisis or default in a big partner, or in a large economy, shakes confidence, and poorer borrowers pay more to borrow.
+  - People flee crises and slumps, so more of them reach your border.
+  - A world recession counts as a global slowdown: lower commodity prices, weaker demand.
+- **Where to see it:** the World tab has a **World economy** section: how the world is doing, the effect on your output (and which partners cause it), how many countries are in recession, and how the biggest economies and your partners grew last year. Each country's panel shows its economy's state. The 🗺 Growth map mode shows every country's real growth, and credit ratings show defaults.
+
+## How problems feed each other
+
+Problems don't stay in their own boxes. Each measure on the Country tab (crime, births, overdoses, young people's mental health, obesity) has a **Why** line underneath listing its causes and how much each pushes it, so you can trace the chains:
+
+- **AI layoffs** and **unemployment** leave young people anxious and push overdoses up.
+- **Anxious young people** take more drugs and have fewer children.
+- **Home prices** rising faster than incomes add to young people's anxiety and cut births.
+- **Low pay** (the low-paid's real take-home falling behind) brings crime, overdoses, obesity and anxiety.
+- **Overdoses** mean more crime and fewer workers.
+- **Obesity** and **an older population** push up the health and pensions bill.
+- **Slumps abroad** cut what you sell (see The world economy above).
+
+A **How things are connected** section lists the strongest links running right now, with their size. When a link first gets strong (5% or more), the news reports it, so you learn the chains as they appear. Fixing one problem can ease others: retraining laid-off workers lowers anxiety, which lowers overdoses and lifts births.
+
 ## War and the armed forces
 
 You don't fight battles: you choose the generals and decide what a war is for.
